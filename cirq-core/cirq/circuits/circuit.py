@@ -1916,7 +1916,7 @@ class Circuit(AbstractCircuit):
             if i in moments_by_index:
                 self._moments.append(moments_by_index[i].with_operations(op_lists_by_index[i]))
             else:
-                self._moments.append(Moment(op_lists_by_index[i]))
+                self._moments.append(Moment.from_ops(*op_lists_by_index[i]))
 
     def __copy__(self) -> cirq.Circuit:
         return self.copy()
