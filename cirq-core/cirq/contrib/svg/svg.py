@@ -10,7 +10,7 @@ import matplotlib.textpath
 if TYPE_CHECKING:
     import cirq
 
-QGRAY = '#999999'
+QGRAY = '#aaaaaa'
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
 
