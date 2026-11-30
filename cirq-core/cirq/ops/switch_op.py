@@ -14,80 +14,79 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence, Set
+from collections.abc import Iterable, Sequence, Set
 from types import NotImplementedType
 from typing import Any, cast, TYPE_CHECKING
 
-from cirq import _compat, protocols, value
-from cirq.ops import raw_types
+from cirq import _compat, ops, protocols, value
 
 if TYPE_CHECKING:
     import cirq
-
-
-def _op_or_circuit_op(val: raw_types.Operation | cirq.OP_TREE) -> raw_types.Operation:
-    from cirq.circuits import CircuitOperation, FrozenCircuit
-
-    if isinstance(val, raw_types.Operation):
-        return val
-    val_circuit = FrozenCircuit(val)
-    return CircuitOperation(val_circuit)
 
 
 @value.value_equality
 class Case:
     """One branch of a `cirq.Switch`.
 
-    A `Case` is a pair of values `values` and a sequence of operations `then`. When used with
-    `Switch`, it represents one branch of operations to run when any of its values match the
-    `MeasurementKey` associated with `Switch`.
+    A `Case` is a pair of values `values` and a sequence of operations `then`. It is to be used
+    with `cirq.Switch` as conditional branches in a switch-case style. See `cirq.Switch` for
+    example usage.
     """
 
     values: tuple[value.TParamVal, ...]
-    then: raw_types.Operation
+    then: ops.Operation
 
     def __init__(
-        self, values: tuple[value.TParamVal, ...], then: raw_types.Operation | cirq.OP_TREE
+        self,
+        values: tuple[value.TParamVal, ...],
+        then: ops.Operation | cirq.OP_TREE,
+        *more_then: cirq.Operation | cirq.OP_TREE,
     ):
         if len(values) == 0:
             raise ValueError('Case object needs at least one condition.')
-        self.values = values
-        self.then = _op_or_circuit_op(then)
+        self._values: tuple[value.TParamVal] = tuple(values)
 
-    def get_condition(self, k: cirq.MeasurementKey) -> cirq.OrCondition:
-        """Returns the compiled OrCondition object given a key.
+        if more_then or not isinstance(then, ops.Operation):
+            # Multiple operations: wrap in a CircuitOperation
 
-        Args:
-            k: The key to match against.
-        """
+            # Inline import to prevent circular dependency.
+            from cirq.circuits import Circuit, CircuitOperation
+
+            c = Circuit(then, *more_then)
+            self._then: cirq.Operation = CircuitOperation(c.freeze())
+        else:
+            # Single operation: preserve sub_operation as-is (including nested
+            # While, If, or ClassicallyControlledOperation) so the outer While's
+            # termination condition is not altered.
+            self._then = then
+
+    def condition(self, key: value.MeasurementKey) -> value.OrCondition:
         return value.OrCondition(
             tuple(
-                value.BitMaskKeyCondition(k, target_value=val, equal_target=True)
+                value.BitMaskKeyCondition(key, target_value=val, equal_target=True)
                 for val in self.values
             )
         )
 
-    def check(self, k: cirq.MeasurementKey, classical_data: cirq.ClassicalDataStoreReader) -> bool:
-        """Checks to see if this case matches the evaluated classical data.
+    @property
+    def values(self) -> tuple[value.TParamVal, ...]:
+        return self._values
 
-        Args:
-            k: The key to match against.
-            classical_data: The classical data to evaluate against.
-        """
-        resolved_value = self.get_condition(k).resolve(classical_data)
-        return resolved_value
+    @property
+    def then(self) -> cirq.Operation:
+        return self._then
 
     @_compat.cached_method
     def _is_parameterized_(self) -> bool:
-        return protocols.is_parameterized(self.then)
+        return protocols.is_parameterized(self._then) or protocols.is_parameterized(self._values)
 
     @_compat.cached_method
     def _parameter_names_(self) -> Set[str]:
-        return protocols.parameter_names(self.values) | protocols.parameter_names(self.then)
+        return protocols.parameter_names(self._values) | protocols.parameter_names(self._then)
 
     def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> Case:
         return Case(
-            tuple(protocols.resolve_parameters(val, resolver, recursive) for val in self.values),
+            tuple(protocols.resolve_parameters(val, resolver, recursive) for val in self._values),
             protocols.resolve_parameters(self.then, resolver, recursive),
         )
 
@@ -95,13 +94,8 @@ class Case:
         return f'cirq.Case({self.values!r}, {self.then!r})'
 
     def _qasm_(
-        self, *, args: cirq.QasmArgs | None = None, qubits: Sequence[cirq.Qid] | None = None
+        self, *, args: cirq.QasmArgs, qubits: Sequence[cirq.Qid] | None = None
     ) -> str | None:
-        if args is None:
-            from cirq.protocols.qasm import QasmArgs
-
-            args = QasmArgs()
-
         args.validate_version('3.1')
         return self.qasm(args=args, qubits=qubits)
 
@@ -128,7 +122,7 @@ class Case:
 
 
 @value.value_equality
-class Switch(raw_types.Operation):
+class Switch(ops.Operation):
     """A multi-branch operation for Cirq.
 
     `Switch` is an operation that takes in a `control` clasiscal value, a series of `Case` objects,
@@ -150,10 +144,36 @@ class Switch(raw_types.Operation):
     def __init__(
         self,
         control: str | cirq.MeasurementKey,
-        cases: tuple[Case, ...],
-        default: raw_types.Operation | cirq.OP_TREE | None = None,
+        *cases: tuple[Case, ...],
+        default: ops.Operation | cirq.OP_TREE | None = None,
     ):
         """Initializes the `Switch` operation.
+
+        A `cirq.Switch` operation, used with `cirq.Case`, defines a switch-case style control flow
+        operation, such that:
+            * `cirq.Switch` evaluates a set of `cirq.Case` cases based on a given measurement key.
+            * If values supplied to `cirq.Case` matches the measurement key readout, its
+              `then` clause will run.
+            * If `default` is provided and none of the `cirq.Case` operations are run, then
+              `default` will run.
+
+        Example usage:
+
+        ```
+        q = cirq.LineQubit.range(3)
+        cirq.Switch(
+            'key',
+            cirq.Case(
+                (0, 1, 2),
+                cirq.X(q[0]),
+            ),
+            cirq.Case(
+                (3,),
+                cirq.Z(q[0]),
+            ),
+            default=cirq.Y(q[1]),
+        )
+        ```
 
         Args:
             control: What to switch on. A measurement key (or its string form),
@@ -171,22 +191,33 @@ class Switch(raw_types.Operation):
             ValueError: If no cases are given, two cases share the same integer
                 value, a parameter name collides with a control measurement key,
                 or a branch contains measurements.
-            TypeError: If `control` or a case value has an unsupported type.
         """
         self._control: value.MeasurementKey = (
             control if isinstance(control, value.MeasurementKey) else value.MeasurementKey(control)
         )
-        self._cases: tuple[Case, ...] = tuple(cases)
-        if default is not None:
-            default = _op_or_circuit_op(default)
-        self._default: raw_types.Operation | None = default
 
-        if not self._cases:
+        if not cases:
             raise ValueError('At least one case must be provided.')
-
+        self._cases: tuple[Case, ...] = tuple(cases)
         qubits: Set[cirq.Qid] = {q for c in self._cases for q in c.then.qubits}
+
         if default is not None:
+            # Wrap `default` into an operation, or `None`.
+            if isinstance(default, ops.Operation):
+                pass
+            elif isinstance(default, Iterable):
+                # Multiple operations: wrap in a CircuitOperation
+
+                # Inline import to prevent circular dependency.
+                from cirq.circuits import Circuit, CircuitOperation
+
+                default = CircuitOperation(Circuit(*default).freeze())
+            else:
+                raise ValueError(
+                    f'Expected `Operation` or iterable of operations for `default`. Got {type(default)}'
+                )
             qubits |= set(default.qubits)
+        self._default: ops.Operation | None = default
         self._qubits = tuple(sorted(qubits))
 
     @property
@@ -200,17 +231,17 @@ class Switch(raw_types.Operation):
         return self._cases
 
     @property
-    def default(self) -> raw_types.Operation | None:
+    def default(self) -> ops.Operation | None:
         """The operation run when no case matches, if any."""
         return self._default
-
-    def _branches(self) -> list[raw_types.Operation]:
-        ops = [c.then for c in self._cases]
-        return ops if self._default is None else [*ops, self._default]
 
     @property
     def qubits(self) -> tuple[cirq.Qid, ...]:
         return self._qubits
+
+    def _branches(self) -> list[ops.Operation]:
+        ops = [c.then for c in self._cases]
+        return ops if self._default is None else [*ops, self._default]
 
     def with_qubits(self, *new_qubits: cirq.Qid) -> Switch:
         old = self.qubits
@@ -226,9 +257,9 @@ class Switch(raw_types.Operation):
         if self.default is not None:
             qubit_mapping = [qmap[q] for q in self.default.qubits]
             new_default = self.default.with_qubits(*qubit_mapping)
-        return Switch(self.control, tuple(new_cases), new_default)
+        return Switch(self.control, *new_cases, default=new_default)
 
-    def without_classical_controls(self) -> raw_types.Operation:
+    def without_classical_controls(self) -> ops.Operation:
         from cirq.circuits import CircuitOperation, FrozenCircuit
 
         if len(self._branches()) == 1:
@@ -262,11 +293,11 @@ class Switch(raw_types.Operation):
         case_conditions = []
         decomposed = []
         for c in self.cases:
-            case_condition = c.get_condition(self.control)
+            case_condition = c.condition(self.control)
             case_conditions.append(case_condition)
             decomposed.append(c.then.with_classical_controls(case_condition))
         if self.default is not None:
-            # Implement the "default" condition as "none of the case conditions".
+            # Implement the "default" classical condition as "none of the case conditions".
             decomposed.append(
                 self.default.with_classical_controls(
                     value.OrCondition(tuple(case_conditions), invert=True)
@@ -277,7 +308,7 @@ class Switch(raw_types.Operation):
     def _act_on_(self, sim_state: cirq.SimulationStateBase) -> bool:
         acted = False
         for c in self.cases:
-            if c.check(self.control, sim_state.classical_data):
+            if c.condition(self.control).resolve(sim_state.classical_data):
                 protocols.act_on(c.then, sim_state)
                 acted = True
         if not acted and self._default is not None:
@@ -286,7 +317,9 @@ class Switch(raw_types.Operation):
 
     @_compat.cached_method
     def _is_parameterized_(self) -> bool:
-        return any(protocols.is_parameterized(c) for c in self._branches())
+        return any(protocols.is_parameterized(c) for c in self.cases) or (
+            self.default is not None and protocols.is_parameterized(self.default)
+        )
 
     @_compat.cached_method
     def _parameter_names_(self) -> Set[str]:
@@ -302,7 +335,7 @@ class Switch(raw_types.Operation):
             if self.default is not None
             else None
         )
-        return Switch(self.control, new_cases, new_default)
+        return Switch(self.control, *new_cases, default=new_default)
 
     def _value_equality_values_(self) -> Any:
         return self._control, self._cases, self._default
@@ -312,7 +345,7 @@ class Switch(raw_types.Operation):
 
     @classmethod
     def _from_json_dict_(cls, control, cases, default=None, **kwargs) -> Switch:
-        return cls(control, cases, default)
+        return cls(control, *cases, default=default)
 
     def _draw_circuit_diagram(self, args: cirq.CircuitDiagramInfoArgs | None = None) -> str:
         from cirq.circuits import Circuit, CircuitOperation
@@ -366,7 +399,7 @@ class Switch(raw_types.Operation):
             circuit_headers.append('Default:')
             circuit_displays.append(default_circuit_display.split('\n'))
         lines = [''] + [
-            '...' for _ in range(max(len(circuit_display) for circuit_display in circuit_displays))
+            '' for _ in range(max(len(circuit_display) for circuit_display in circuit_displays))
         ]
 
         # Draw the "Switch" header
@@ -375,9 +408,7 @@ class Switch(raw_types.Operation):
         for idx in range(len(lines)):
             lines[idx] = lines[idx].ljust(len(switch_line)) + '|'
 
-        for circuit_idx, (circuit_header, circuit_display) in enumerate(
-            zip(circuit_headers, circuit_displays)
-        ):
+        for circuit_header, circuit_display in zip(circuit_headers, circuit_displays):
             circuit_lines = [circuit_header, *circuit_display]
             max_len = max(len(line) for line in circuit_lines)
             circuit_lines = [line.ljust(max_len) for line in circuit_lines]
@@ -395,9 +426,11 @@ class Switch(raw_types.Operation):
         return self._draw_circuit_diagram()
 
     def __repr__(self) -> str:
-        cases = ''.join([f'\n    {repr(c)},' for c in self.cases]).replace('\n', '\n    ')
-        default = '' if self._default is None else f'\n    default={self._default!r}'
-        return f'cirq.Switch({self._control!r}, ({cases}\n    ),{default}\n)'
+        args = [repr(self._control), *(repr(c) for c in self.cases)]
+        if self._default is not None:
+            args.append(f'default={self._default!r}')
+        body = ''.join('\n    ' + arg.replace('\n', '\n    ') + ',' for arg in args)
+        return f'cirq.Switch({body}\n)'
 
     def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> tuple[str, ...]:
         circuit_diagram_qubits = args.known_qubits
@@ -411,13 +444,8 @@ class Switch(raw_types.Operation):
         return (circuit_diagram, *other_lines, *empty_measure_lines)
 
     def _qasm_(
-        self, *, args: cirq.QasmArgs | None = None, qubits: Sequence[cirq.Qid] | None = None
+        self, *, args: cirq.QasmArgs, qubits: Sequence[cirq.Qid] | None = None
     ) -> str | None:
-        if args is None:
-            from cirq.protocols.qasm import QasmArgs
-
-            args = QasmArgs()
-
         args.validate_version('3.1')
         return self.qasm(args=args, qubits=qubits)
 
