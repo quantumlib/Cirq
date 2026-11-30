@@ -11,7 +11,7 @@ import pytest
 
 import cirq
 from cirq.contrib.svg import circuit_to_svg, SVGCircuit
-from cirq.contrib.svg.svg import DOUBLED_LINE_OFFSET, QBLUE, tdd_to_svg
+from cirq.contrib.svg.svg import DOUBLED_LINE_OFFSET, tdd_to_svg
 
 
 def test_svg() -> None:
