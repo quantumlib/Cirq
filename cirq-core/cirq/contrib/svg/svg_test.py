@@ -154,7 +154,9 @@ def test_tdd_to_svg_black_horizontal_lines() -> None:
 
     root = ET.fromstring(tdd_to_svg(tdd))
     ys = {el.text: float(el.attrib['y']) for el in root.findall(f'{_SVG_NS}text') if el.text}
-    lines = sorted((el.attrib for el in root.findall(f'{_SVG_NS}line')), key=lambda a: float(a['y1']))
+    lines = sorted(
+        (el.attrib for el in root.findall(f'{_SVG_NS}line')), key=lambda a: float(a['y1'])
+    )
     offset = DOUBLED_LINE_OFFSET
     assert [float(a['y1']) for a in lines] == pytest.approx(
         [ys['0:'], ys['1:'] - offset, ys['1:'] + offset]
