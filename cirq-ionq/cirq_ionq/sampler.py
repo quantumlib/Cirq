@@ -56,8 +56,8 @@ class Sampler(cirq.Sampler):
 
         Args:
             service: The service used to create this sample.
-            target: Where to run the job. Can be 'qpu' or 'simulator'. If this is not specified,
-                there must be a default target set on `service`.
+            target: Where to run the job, for example 'simulator' or 'qpu.forte-1'. If this is
+                not specified, there must be a default target set on `service`.
             seed: If the target is `simulation` the seed for generating results. If None, this
                 will be `np.random`, if an int, will be `np.random.RandomState(int)`, otherwise
                 must be a modulate similar to `np.random`.
