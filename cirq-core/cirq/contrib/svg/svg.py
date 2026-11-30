@@ -213,7 +213,7 @@ def tdd_to_svg(
 
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
-        t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="3" />'
+        t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
 
     for (xi, yi), v in tdd.entries.items():
         yi = yi_map[yi]
@@ -233,10 +233,10 @@ def tdd_to_svg(
             continue
 
         if v.text == '@':
-            t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 4}" />'
+            t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
             continue
         if v.text == '×':
-            t += _text(x, y + 3, '×', fontsize=40)
+            t += _text(x, y + 1.5, '×', fontsize=20)
             continue
         if v.text == '':
             continue
