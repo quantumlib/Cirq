@@ -33,9 +33,6 @@ class Case:
     example usage.
     """
 
-    values: tuple[value.TParamVal, ...]
-    then: ops.Operation
-
     def __init__(
         self,
         values: tuple[value.TParamVal, ...],
