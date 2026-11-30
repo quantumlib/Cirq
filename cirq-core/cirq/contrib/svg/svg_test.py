@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 
 import IPython.display
 import numpy as np
@@ -10,6 +11,7 @@ import pytest
 
 import cirq
 from cirq.contrib.svg import circuit_to_svg, SVGCircuit
+from cirq.contrib.svg.svg import DOUBLED_LINE_OFFSET, QBLUE, tdd_to_svg
 
 
 def test_svg() -> None:
@@ -106,3 +108,58 @@ def test_named_qubit_name_is_quoted():
     svg_circuit = SVGCircuit(cirq.Circuit(cirq.I(q)))
     svg = svg_circuit._repr_svg_()
     assert "&lt;a, &amp;b, &gt;c, some name" in svg
+
+
+_SVG_NS = '{http://www.w3.org/2000/svg}'
+
+
+def test_svg_classical_controls_doubled_lines() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(
+        cirq.CNOT(q0, q1), cirq.measure(q0, key='m'), cirq.Z(q1).with_classical_controls('m')
+    )
+    root = ET.fromstring(circuit_to_svg(circuit))
+    lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
+    horiz = sorted((a for a in lines if a['y1'] == a['y2']), key=lambda a: float(a['y1']))
+    vert = sorted((a for a in lines if a['x1'] == a['x2']), key=lambda a: float(a['x1']))
+    texts = {
+        el.text.strip(): (float(el.attrib['x']), float(el.attrib['y']))
+        for el in root.findall(f'{_SVG_NS}text')
+        if el.text
+    }
+    offset = DOUBLED_LINE_OFFSET
+    y0, y1, ym = texts['0:'][1], texts['1:'][1], texts['m:'][1]
+
+    assert len(horiz) + len(vert) == len(lines)
+    assert [float(a['y1']) for a in horiz] == pytest.approx([y0, y1, ym - offset, ym + offset])
+    assert len({(a['x1'], a['x2']) for a in horiz}) == 1
+    assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
+
+    x_cnot, x_meas, x_ctrl = texts['X'][0], texts['M'][0], texts['^'][0]
+    assert [float(a['x1']) for a in vert] == pytest.approx(
+        [x_cnot, x_meas - offset, x_meas + offset, x_ctrl - offset, x_ctrl + offset]
+    )
+    assert [float(a['y1']) for a in vert] == pytest.approx([y0, y0, y0, y1, y1])
+    assert [float(a['y2']) for a in vert] == pytest.approx([y1, ym, ym, ym, ym])
+    assert all(a['stroke'] == 'black' for a in vert)
+    assert [a['stroke-width'] for a in vert] == ['3', '1', '1', '1', '1']
+
+
+def test_tdd_to_svg_black_horizontal_lines() -> None:
+    tdd = cirq.TextDiagramDrawer()
+    tdd.write(0, 0, '0:')
+    tdd.write(0, 1, '1:')
+    tdd.horizontal_line(0, 1, 2, doubled=False)
+    tdd.horizontal_line(1, 1, 2, doubled=True)
+
+    root = ET.fromstring(tdd_to_svg(tdd))
+    ys = {el.text: float(el.attrib['y']) for el in root.findall(f'{_SVG_NS}text') if el.text}
+    lines = sorted((el.attrib for el in root.findall(f'{_SVG_NS}line')), key=lambda a: float(a['y1']))
+    offset = DOUBLED_LINE_OFFSET
+    assert [float(a['y1']) for a in lines] == pytest.approx(
+        [ys['0:'], ys['1:'] - offset, ys['1:'] + offset]
+    )
+    assert all(
+        a['y1'] == a['y2'] and a['stroke'] == 'black' and a['stroke-width'] == '1' for a in lines
+    )
+    assert len({(a['x1'], a['x2']) for a in lines}) == 1
