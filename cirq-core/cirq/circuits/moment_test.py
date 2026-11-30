@@ -14,9 +14,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 import numpy as np
 import pytest
 import sympy
+from sympy.utilities.iterables import multiset_partitions
 
 import cirq
 import cirq.testing
@@ -683,6 +687,447 @@ def test_text_diagram_does_not_depend_on_insertion_order() -> None:
     m1, m2 = cirq.Moment(ops), cirq.Moment(ops[::-1])
     assert m1 == m2
     assert str(m1) == str(m2)
+
+
+class _Letters(cirq.Gate):
+    """A gate drawn as a different letter on each qubit, so that diagrams can be decoded."""
+
+    def __init__(self, letters: Sequence[str]) -> None:
+        self._letters = tuple(letters)
+
+    def _num_qubits_(self) -> int:
+        return len(self._letters)
+
+    def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> tuple[str, ...]:
+        return self._letters
+
+
+# The sides (up, down, left, right) on which each wire character continues. All other
+# characters (symbols, crossings, and ASCII corners and junctions) do not show where they
+# point, so a reader has to assume that they join whatever touches them.
+_WIRE_SIDES = {
+    '─': 'LR',
+    '│': 'UD',
+    '┌': 'DR',
+    '┐': 'DL',
+    '└': 'UR',
+    '┘': 'UL',
+    '├': 'UDR',
+    '┤': 'UDL',
+    '┬': 'DLR',
+    '┴': 'ULR',
+    '-': 'LR',
+    '|': 'UD',
+}
+_STEPS = {'U': (0, -1, 'D'), 'D': (0, 1, 'U'), 'L': (-1, 0, 'R'), 'R': (1, 0, 'L')}
+
+
+def _decode(diagram: str) -> set[frozenset[str]]:
+    """Follows the wires of a moment diagram to find the groups of letters they join."""
+    lines = diagram.splitlines()
+    left = max(lines[1].find('┼'), lines[1].find('+')) + 1
+    assert left > 0, f'Missing header intersection in:\n{diagram}'
+    chars = {
+        (x, y): char
+        for y, line in enumerate(lines[2:])
+        for x, char in enumerate(line[left:])
+        if char != ' '
+    }
+
+    def joined(x: int, y: int) -> dict[str, tuple[int, int]]:
+        neighbors: dict[str, tuple[int, int]] = {}
+        for side in _WIRE_SIDES.get(chars[x, y], 'UDLR'):
+            dx, dy, back = _STEPS[side]
+            pos = (x + dx, y + dy)
+            if (other := chars.get(pos)) is not None and back in _WIRE_SIDES.get(other, 'UDLR'):
+                neighbors[side] = pos
+        return neighbors
+
+    def group(start: tuple[int, int]) -> frozenset[str]:
+        stack = [(start, '')]
+        seen: set[tuple[tuple[int, int], str]] = set()
+        while stack:
+            state = stack.pop()
+            if state in seen:
+                continue
+            seen.add(state)
+            pos, direction = state
+            neighbors = joined(*pos)
+            if len(neighbors) == 4 and not chars[pos].isalpha():
+                neighbors = {direction: neighbors[direction]}  # Wires cross without joining.
+            stack.extend((neighbor, side) for side, neighbor in neighbors.items())
+        return frozenset(chars[pos] for pos, _ in seen if chars[pos].isalpha())
+
+    return {group(pos) for pos, char in chars.items() if char.isalpha()}
+
+
+def test_decode_reads_misleading_diagrams_as_misleading() -> None:
+    # Shows that the reader used below can fail: a symbol that touches a corner or another
+    # symbol reads as joined to it, unlike in the operations that the diagrams came from.
+    corner = r"""
+    0 1  2
+ -+--------
+0 | a-\b c
+  |   |
+1 | d e  f
+  |
+""".strip('\n')
+    assert _decode(corner) == {frozenset(g) for g in ('abe', 'c', 'd', 'f')}  # Not {a, e}, {b}.
+    fused = """
+  ╷ 0
+╶─┼────
+0 │ ac
+  │ │
+1 │ b
+  │
+""".strip('\n')
+    assert _decode(fused) == {frozenset('abc')}  # Not {a, b}, {c}.
+
+
+@pytest.mark.parametrize('use_unicode_characters', [True, False])
+@pytest.mark.parametrize(
+    'qubits',
+    [
+        cirq.LineQubit.range(6),
+        cirq.NamedQubit.range(6, prefix='q'),
+        cirq.GridQubit.rect(2, 3),
+        cirq.GridQubit.rect(3, 2),
+        [cirq.GridQubit(r, c) for r, c in [(0, 1), (0, 2), (1, 0), (1, 1), (2, 0), (2, 2)]],
+        [*cirq.GridQubit.rect(2, 2), *cirq.NamedQubit.range(2, prefix='q')],
+    ],
+    ids=['line', 'named', 'grid2x3', 'grid3x2', 'grid3x3', 'mixed'],
+)
+def test_text_diagram_wires_join_only_the_qubits_of_each_operation(
+    qubits: list[cirq.Qid], use_unicode_characters: bool
+) -> None:
+    # Regression test for https://github.com/quantumlib/Cirq/issues/3913. Tries every
+    # way of grouping the qubits into operations, and reads each diagram back.
+    names = dict(zip('abcdef', qubits, strict=True))
+    all_at_diagrams = set()
+    for groups in multiset_partitions('abcdef'):
+        grouped = [(group, [names[c] for c in group]) for group in groups]
+        moment = cirq.Moment(_Letters(group).on(*qs) for group, qs in grouped)
+        diagram = moment.to_text_diagram(use_unicode_characters=use_unicode_characters)
+        assert _decode(diagram) == {frozenset(group) for group in groups}, diagram
+        assert use_unicode_characters or diagram.isascii()
+        # Controlled Zs draw every qubit as @, so only the wires can tell these apart.
+        moment = cirq.Moment(cirq.Z.controlled(len(qs) - 1).on(*qs) for _, qs in grouped)
+        all_at_diagrams.add(moment.to_text_diagram(use_unicode_characters=use_unicode_characters))
+    assert len(all_at_diagrams) == 203  # The number of ways to group 6 qubits.
+
+
+def _overlapping_diagram_cases() -> list[Any]:
+    line = cirq.LineQubit.range(6)
+    named = cirq.NamedQubit.range(4, prefix='q')
+    qutrit = cirq.LineQid.range(4, dimension=3)
+    grid = cirq.GridQubit
+    cccx = cirq.X.controlled(3)
+
+    def case(case_id: str, ops: list[cirq.Operation], expected: str, **kwargs: Any) -> Any:
+        return pytest.param(ops, kwargs, expected, id=case_id)
+
+    return [
+        case(
+            'line_nested',
+            [cirq.CNOT(line[0], line[3]), cirq.CNOT(line[1], line[2])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @─────X
+  │   @─X
+  │
+            """,
+        ),
+        case(
+            'line_crossing',
+            [cirq.CNOT(line[0], line[2]), cirq.CNOT(line[1], line[3])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @───X
+  │   @───X
+  │
+            """,
+        ),
+        case(
+            'line_one_4q_gate',
+            [cccx.on(*line[:4])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @─@─@─X
+  │
+            """,
+        ),
+        case(
+            'line_two_2q_gates',
+            [cirq.CNOT(line[0], line[3]), cirq.CZ(line[1], line[2])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @─────X
+  │   @─@
+  │
+            """,
+        ),
+        case(
+            'line_lane_reuse',
+            [cirq.CNOT(line[0], line[2]), cirq.CNOT(line[1], line[3]), cirq.CZ(line[4], line[5])],
+            """
+  ╷ 0 1 2 3 4 5
+╶─┼─────────────
+0 │ @───X   @─@
+  │   @───X
+  │
+            """,
+        ),
+        case(
+            'line_unconnected_gate',
+            [
+                cirq.ParallelGate(cirq.X, 2).on(line[0], line[3]),
+                cirq.Z(line[1]),
+                cirq.ISWAP(line[2], line[4]) ** 0.5,
+            ],
+            """
+  ╷ 0 1 2         3 4
+╶─┼───────────────────────
+0 │ X Z           X
+  │     iSwap^0.5───iSwap
+  │
+            """,
+        ),
+        case(
+            'line_measurements',
+            [cirq.measure(line[0], line[2], key='m1'), cirq.measure(line[1], line[3], key='m2')],
+            """
+  ╷ 0       1       2 3
+╶─┼─────────────────────
+0 │ M('m1')─────────M
+  │         M('m2')───M
+  │
+            """,
+        ),
+        case(
+            'line_qutrits',
+            [
+                cirq.IdentityGate(qid_shape=(3, 3)).on(*qutrit[0::2]),
+                cirq.IdentityGate(qid_shape=(3, 3)).on(*qutrit[1::2]),
+            ],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ I───I
+  │   I───I
+  │
+            """,
+        ),
+        case(
+            'line_extra_qubit_adds_no_empty_column',
+            [cirq.CNOT(line[0], line[2]), cirq.X(line[1])],
+            """
+  ╷ 0 1 2
+╶─┼───────
+0 │ @───X
+  │   X
+  │
+            """,
+            extra_qubits=[grid(0, 1)],
+        ),
+        case(
+            'line_forwards_diagram_args',
+            [cirq.CNOT(line[0], line[2]).with_tags('t'), cirq.rx(0.123456).on(line[1])],
+            """
+  ╷ 0 1         2
+╶─┼───────────────
+0 │ @───────────X
+  │   Rx(0.04π)
+  │
+            """,
+            include_tags=False,
+            precision=2,
+        ),
+        case(
+            'named_crossing',
+            [cirq.CZ(named[0], named[2]), cirq.CZ(named[1], named[3])],
+            """
+   ╷ None
+╶──┼───────
+q0 │ @
+   │ │
+q1 │ │   @
+   │ │   │
+q2 │ @   │
+   │     │
+q3 │     @
+   │
+            """,
+        ),
+        case(
+            'named_nested_ascii',
+            [cirq.CZ(named[0], named[3]), cirq.CZ(named[1], named[2])],
+            """
+     None
+ --+-------
+q0 | @
+   | |
+q1 | |   @
+   | |   |
+q2 | |   @
+   | |
+q3 | @
+   |
+            """,
+        ),
+        case(
+            'grid_crossing_diagonals',
+            [cirq.CNOT(grid(0, 0), grid(1, 1)), cirq.CNOT(grid(0, 1), grid(1, 0))],
+            """
+  ╷ 0  1
+╶─┼───────
+0 │ @──┐
+  │  ┌─┼@
+  │  │ │
+1 │  │ X
+  │  X
+  │
+            """,
+        ),
+        case(
+            'grid_bend_avoids_later_symbol',
+            [cirq.ISWAP(grid(0, 0), grid(1, 1)), cirq.X(grid(0, 1))],
+            """
+  ╷ 0     1
+╶─┼─────────────
+0 │ iSwap X
+  │ │
+1 │ └─────iSwap
+  │
+            """,
+        ),
+        case(
+            'grid_bend_blocked_both_ways',
+            [cirq.ISWAP(grid(0, 0), grid(1, 1)), cirq.X(grid(0, 1)), cirq.Z(grid(1, 0))],
+            """
+  ╷ 0     1
+╶─┼──────────────
+0 │ iSwap─┐
+  │       │    X
+  │       │
+1 │ Z     iSwap
+  │
+            """,
+        ),
+        case(
+            'grid_one_4q_gate',
+            [cccx.on(grid(1, 0), grid(1, 2), grid(2, 1), grid(0, 2))],
+            """
+  ╷ 0 1 2
+╶─┼───────
+0 │ ┌───X
+  │ │
+1 │ @─┬─@
+  │   │
+2 │   @
+  │
+            """,
+        ),
+        case(
+            'grid_two_2q_gates',
+            [cirq.CZ(grid(1, 0), grid(1, 2)), cirq.CNOT(grid(2, 1), grid(0, 2))],
+            """
+  ╷ 0 1 2
+╶─┼───────
+0 │   ┌─X
+  │   │
+1 │ @─┼─@
+  │   │
+2 │   @
+  │
+            """,
+        ),
+        case(
+            'grid_symbol_beside_junction_ascii',
+            [cirq.X(grid(0, 1)), cirq.CCX(grid(0, 2), grid(0, 0), grid(1, 1))],
+            """
+    0 1  2
+ -+--------
+0 |   X
+  | @--+-@
+  |    |
+1 |    X
+  |
+            """,
+        ),
+        case(
+            'grid_symbol_beside_corner_ascii',
+            [
+                cirq.CZ(grid(0, 0), grid(1, 1)),
+                cirq.X(grid(0, 1)),
+                cirq.Y(grid(0, 2)),
+                cirq.Z(grid(1, 0)),
+                cirq.H(grid(1, 2)),
+            ],
+            r"""
+    0 1  2
+ -+--------
+0 | @-\  Y
+  |   |X
+  |   |
+1 | Z @  H
+  |
+            """,
+        ),
+        case(
+            'mixed_qubits_sharing_a_cell',
+            [cirq.CZ(grid(0, 0), grid(1, 0)), cirq.CNOT(line[0], line[1])],
+            """
+  ╷ 0  1
+╶─┼──────
+0 │ @
+  │ │@─X
+  │ │
+1 │ @
+  │
+            """,
+        ),
+        case(
+            'all_qubits_sharing_a_cell',
+            [cirq.X(line[0]), cirq.Y(line[1]), cirq.Z(line[2]), cirq.global_phase_operation(-1)],
+            """
+  ╷ 0
+╶─┼─────
+0 │ X
+  │  Y
+  │   Z
+  │
+            """,
+            xy_breakdown_func=lambda _: (0, 0),
+        ),
+    ]
+
+
+@pytest.mark.parametrize('ops, kwargs, expected', _overlapping_diagram_cases())
+def test_text_diagram_of_overlapping_operations(
+    ops: list[cirq.Operation], kwargs: dict[str, Any], expected: str
+) -> None:
+    kwargs = {'use_unicode_characters': not expected.isascii(), **kwargs}
+    cirq.testing.assert_has_diagram(cirq.Moment(ops), expected, **kwargs)
+    cirq.testing.assert_has_diagram(cirq.Moment(reversed(ops)), expected, **kwargs)
+
+
+def test_text_diagram_without_qubits() -> None:
+    assert str(cirq.Moment()) == '  ╷\n╶─┼─'
+    assert str(cirq.Moment(cirq.global_phase_operation(-1))) == '  ╷\n╶─┼─'
+
+
+def test_text_diagram_of_crossing_circuit_operations() -> None:
+    # CircuitOperations draw multi-line Unicode symbols even in ASCII mode, so the reader
+    # above cannot check them. Each of two overlapping ones must still get its own wire row.
+    a, b, c, d = cirq.LineQubit.range(4)
+    op = cirq.CircuitOperation(cirq.FrozenCircuit(cirq.CZ(a, b)))
+    for pairs in ([(a, c), (b, d)], [(a, d), (b, c)]):
+        diagram = str(cirq.Moment(op.with_qubits(*pair) for pair in pairs))
+        assert [line.count('#2') for line in diagram.splitlines() if '#2' in line] == [1, 1]
 
 
 def test_commutes_moment_and_operation() -> None:
