@@ -43,7 +43,7 @@ class Case:
         *more_then: cirq.Operation | cirq.OP_TREE,
     ):
         if len(values) == 0:
-            raise ValueError('Case object needs at least one condition.')
+            raise ValueError("Case object needs at least one condition.")
         self._values: tuple[value.TParamVal] = tuple(values)
 
         if more_then or not isinstance(then, ops.Operation):
@@ -91,30 +91,30 @@ class Case:
         )
 
     def __repr__(self) -> str:
-        return f'cirq.Case({self.values!r}, {self.then!r})'
+        return f"cirq.Case({self.values!r}, {self.then!r})"
 
     def _qasm_(
         self, *, args: cirq.QasmArgs, qubits: Sequence[cirq.Qid] | None = None
     ) -> str | None:
-        args.validate_version('3.1')
+        args.validate_version("3.1")
         return self.qasm(args=args, qubits=qubits)
 
     def qasm(
         self, *, args: cirq.QasmArgs | None = None, qubits: Sequence[cirq.Qid] | None = None
     ) -> str | None:
-        int_const_list_expr = ', '.join(str(val) for val in self.values)
+        int_const_list_expr = ", ".join(str(val) for val in self.values)
 
         ops_qasm = protocols.qasm(self.then, args=args, qubits=qubits)
         if ops_qasm is None:
             return None  # pragma: no cover
-        ops_qasm = ''.join(f'\n    {line}' for line in ops_qasm.strip().split('\n'))
-        return f'case {int_const_list_expr} {{{ops_qasm}\n}}'
+        ops_qasm = "".join(f"\n    {line}" for line in ops_qasm.strip().split("\n"))
+        return f"case {int_const_list_expr} {{{ops_qasm}\n}}"
 
     def _value_equality_values_(self) -> Any:
         return self.values, self.then
 
     def _json_dict_(self) -> dict[str, Any]:
-        return {'values': self.values, 'then': self.then}
+        return {"values": self.values, "then": self.then}
 
     @classmethod
     def _from_json_dict_(cls, values, then, **kwargs) -> Case:
@@ -144,7 +144,7 @@ class Switch(ops.Operation):
     def __init__(
         self,
         control: str | cirq.MeasurementKey,
-        *cases: tuple[Case, ...],
+        *cases: Case,
         default: ops.Operation | cirq.OP_TREE | None = None,
     ):
         """Initializes the `Switch` operation.
@@ -197,7 +197,7 @@ class Switch(ops.Operation):
         )
 
         if not cases:
-            raise ValueError('At least one case must be provided.')
+            raise ValueError("At least one case must be provided.")
         self._cases: tuple[Case, ...] = tuple(cases)
         qubits: Set[cirq.Qid] = {q for c in self._cases for q in c.then.qubits}
 
@@ -214,7 +214,8 @@ class Switch(ops.Operation):
                 default = CircuitOperation(Circuit(*default).freeze())
             else:
                 raise ValueError(
-                    f'Expected `Operation` or iterable of operations for `default`. Got {type(default)}'
+                    f"Expected `Operation` or iterable of operations for `default`."
+                    f"Got {type(default)}"
                 )
             qubits |= set(default.qubits)
         self._default: ops.Operation | None = default
@@ -246,7 +247,7 @@ class Switch(ops.Operation):
     def with_qubits(self, *new_qubits: cirq.Qid) -> Switch:
         old = self.qubits
         if len(new_qubits) != len(old):
-            raise ValueError(f'Expected {len(old)} qubits, got {len(new_qubits)}.')
+            raise ValueError(f"Expected {len(old)} qubits, got {len(new_qubits)}.")
         qmap = dict(zip(old, new_qubits))
         new_cases = []
         for c in self.cases:
@@ -341,7 +342,7 @@ class Switch(ops.Operation):
         return self._control, self._cases, self._default
 
     def _json_dict_(self) -> dict[str, Any]:
-        return {'control': self._control, 'cases': self._cases, 'default': self._default}
+        return {"control": self._control, "cases": self._cases, "default": self._default}
 
     @classmethod
     def _from_json_dict_(cls, control, cases, default=None, **kwargs) -> Switch:
@@ -385,8 +386,8 @@ class Switch(ops.Operation):
                 c.then.circuit if isinstance(c.then, CircuitOperation) else Circuit(c.then)
             )
             case_circuit_display = case_circuit.to_text_diagram(qubit_order=circuit_diagram_qubits)
-            circuit_headers.append(f'Case {c.values}:')
-            circuit_displays.append(case_circuit_display.split('\n'))
+            circuit_headers.append(f"Case {c.values}:")
+            circuit_displays.append(case_circuit_display.split("\n"))
         if self.default is not None:
             default_circuit = (
                 self.default.circuit
@@ -396,17 +397,17 @@ class Switch(ops.Operation):
             default_circuit_display = default_circuit.to_text_diagram(
                 qubit_order=circuit_diagram_qubits
             )
-            circuit_headers.append('Default:')
-            circuit_displays.append(default_circuit_display.split('\n'))
-        lines = [''] + [
-            '' for _ in range(max(len(circuit_display) for circuit_display in circuit_displays))
+            circuit_headers.append("Default:")
+            circuit_displays.append(default_circuit_display.split("\n"))
+        lines = [""] + [
+            "" for _ in range(max(len(circuit_display) for circuit_display in circuit_displays))
         ]
 
         # Draw the "Switch" header
-        switch_line = f'Switch({self.control.name}, '
+        switch_line = f"Switch({self.control.name}, "
         lines[0] = switch_line
         for idx in range(len(lines)):
-            lines[idx] = lines[idx].ljust(len(switch_line)) + '|'
+            lines[idx] = lines[idx].ljust(len(switch_line)) + "|"
 
         for circuit_header, circuit_display in zip(circuit_headers, circuit_displays):
             circuit_lines = [circuit_header, *circuit_display]
@@ -414,13 +415,13 @@ class Switch(ops.Operation):
             circuit_lines = [line.ljust(max_len) for line in circuit_lines]
             for idx in range(len(lines)):
                 lines[idx] += (
-                    ' '
-                    + (circuit_lines[idx] if idx < len(circuit_lines) else ''.ljust(max_len))
-                    + ' |'
+                    " "
+                    + (circuit_lines[idx] if idx < len(circuit_lines) else "".ljust(max_len))
+                    + " |"
                 )
 
-        lines[-1] += ')'
-        return '\n'.join(lines)
+        lines[-1] += ")"
+        return "\n".join(lines)
 
     def __str__(self) -> str:
         return self._draw_circuit_diagram()
@@ -428,9 +429,9 @@ class Switch(ops.Operation):
     def __repr__(self) -> str:
         args = [repr(self._control), *(repr(c) for c in self.cases)]
         if self._default is not None:
-            args.append(f'default={self._default!r}')
-        body = ''.join('\n    ' + arg.replace('\n', '\n    ') + ',' for arg in args)
-        return f'cirq.Switch({body}\n)'
+            args.append(f"default={self._default!r}")
+        body = "".join("\n    " + arg.replace("\n", "\n    ") + "," for arg in args)
+        return f"cirq.Switch({body}\n)"
 
     def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> tuple[str, ...]:
         circuit_diagram_qubits = args.known_qubits
@@ -438,15 +439,15 @@ class Switch(ops.Operation):
             return ()  # pragma: no cover
 
         circuit_diagram = self._draw_circuit_diagram(args)
-        other_lines = tuple(f'#{idx + 1}' for idx in range(1, len(circuit_diagram_qubits)))
-        empty_measure_lines = tuple('' for _ in self._control_keys_())
+        other_lines = tuple(f"#{idx + 1}" for idx in range(1, len(circuit_diagram_qubits)))
+        empty_measure_lines = tuple("" for _ in self._control_keys_())
 
         return (circuit_diagram, *other_lines, *empty_measure_lines)
 
     def _qasm_(
         self, *, args: cirq.QasmArgs, qubits: Sequence[cirq.Qid] | None = None
     ) -> str | None:
-        args.validate_version('3.1')
+        args.validate_version("3.1")
         return self.qasm(args=args, qubits=qubits)
 
     def qasm(self, *, args: cirq.QasmArgs, qubits: Sequence[cirq.Qid] | None = None) -> str | None:
@@ -462,15 +463,15 @@ class Switch(ops.Operation):
             return None  # pragma: no cover
 
         def extend(text: str, spaces: int) -> str:
-            padding = ' ' * spaces
-            return ''.join(f'{padding}{line}\n' for line in text.split('\n'))
+            padding = " " * spaces
+            return "".join(f"{padding}{line}\n" for line in text.split("\n"))
 
-        cases_expr = '\n'.join(cast(list[str], cases_exprs))  # make mypy happy
+        cases_expr = "\n".join(cast(list[str], cases_exprs))  # make mypy happy
         if self.default is not None:
             if default_expr is None:
                 return None
-            default_expr = ''.join(f'\n    {line}' for line in default_expr.strip().split('\n'))
-            default_expr = f'default {{{default_expr}\n}}'
-            return f'switch ({control_expr}) {{\n{extend(cases_expr, 4)}{extend(default_expr, 4)}}}'
+            default_expr = "".join(f"\n    {line}" for line in default_expr.strip().split("\n"))
+            default_expr = f"default {{{default_expr}\n}}"
+            return f"switch ({control_expr}) {{\n{extend(cases_expr, 4)}{extend(default_expr, 4)}}}"
 
-        return f'switch ({control_expr}) {{\n{extend(cases_expr, 4)}}}'
+        return f"switch ({control_expr}) {{\n{extend(cases_expr, 4)}}}"
