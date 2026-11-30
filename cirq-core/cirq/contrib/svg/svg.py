@@ -10,7 +10,7 @@ import matplotlib.textpath
 if TYPE_CHECKING:
     import cirq
 
-QBLUE = '#1967d2'
+QGRAY = '#999999'
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
 
@@ -199,8 +199,8 @@ def tdd_to_svg(
         y = row_starts[yi] + row_heights[yi] / 2
 
         if xi1 == 0:
-            # qubits start at far left and their wires shall be blue
-            stroke = QBLUE
+            # Qubits start at far left and their wires shall be gray.
+            stroke = QGRAY
         else:
             stroke = 'black'  # pragma: no cover
         t += f'<line x1="{x1}" x2="{x2}" y1="{y}" y2="{y}" stroke="{stroke}" stroke-width="1" />'
