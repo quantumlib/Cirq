@@ -13,6 +13,9 @@ if TYPE_CHECKING:
 QBLUE = '#1967d2'
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
+# Half-spacing between paired strokes of a doubled line; paired with
+# stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
+DOUBLED_LINE_OFFSET = 1.5
 
 
 def fixup_text(text: str) -> str:
@@ -35,6 +38,16 @@ def _get_text_width(t: str) -> float:
     tp = matplotlib.textpath.TextPath((0, 0), t, size=14, prop=FONT)
     bb = tp.get_extents()
     return bb.width + 10
+
+
+def _line(
+    x1: float, y1: float, x2: float, y2: float, stroke: str = 'black', strokewidth: float = 1
+) -> str:
+    """Draw an SVG <line> segment."""
+    return (
+        f'<line x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}" '
+        f'stroke="{stroke}" stroke-width="{strokewidth}" />'
+    )
 
 
 def _rect(
@@ -189,7 +202,7 @@ def tdd_to_svg(
     #             col_starts and row_starts
     # t += _debug_spacing(col_starts, row_starts)
 
-    for yi, xi1, xi2, _, _ in tdd.horizontal_lines:
+    for yi, xi1, xi2, _, doubled in tdd.horizontal_lines:
         xi1 = cast(int, xi1)
         xi2 = cast(int, xi2)
         x1 = col_starts[xi1] + col_widths[xi1] / 2
@@ -199,13 +212,31 @@ def tdd_to_svg(
         y = row_starts[yi] + row_heights[yi] / 2
 
         if xi1 == 0:
-            # qubits start at far left and their wires shall be blue
+            # Qubit and classical wires start at far left and shall be blue.
             stroke = QBLUE
         else:
-            stroke = 'black'  # pragma: no cover
-        t += f'<line x1="{x1}" x2="{x2}" y1="{y}" y2="{y}" stroke="{stroke}" stroke-width="1" />'
+            stroke = 'black'
+        if doubled:
+            t += _line(
+                x1,
+                y - DOUBLED_LINE_OFFSET,
+                x2,
+                y - DOUBLED_LINE_OFFSET,
+                stroke=stroke,
+                strokewidth=1,
+            )
+            t += _line(
+                x1,
+                y + DOUBLED_LINE_OFFSET,
+                x2,
+                y + DOUBLED_LINE_OFFSET,
+                stroke=stroke,
+                strokewidth=1,
+            )
+        else:
+            t += _line(x1, y, x2, y, stroke=stroke, strokewidth=1)
 
-    for xi, yi1, yi2, _, _ in tdd.vertical_lines:
+    for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
         yi1 = yi_map[yi1]
         yi2 = yi_map[yi2]
         y1 = row_starts[yi1] + row_heights[yi1] / 2
@@ -213,7 +244,12 @@ def tdd_to_svg(
 
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
-        t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="3" />'
+        if doubled:
+            # Use stroke-width="1" so the paired lines stay separated by a clear gap.
+            t += _line(x - DOUBLED_LINE_OFFSET, y1, x - DOUBLED_LINE_OFFSET, y2, strokewidth=1)
+            t += _line(x + DOUBLED_LINE_OFFSET, y1, x + DOUBLED_LINE_OFFSET, y2, strokewidth=1)
+        else:
+            t += _line(x, y1, x, y2, strokewidth=3)
 
     for (xi, yi), v in tdd.entries.items():
         yi = yi_map[yi]
