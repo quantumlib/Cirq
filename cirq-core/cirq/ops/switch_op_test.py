@@ -72,7 +72,7 @@ def test_init_default_multiple_operations() -> None:
 def test_init_invalid_default_raises() -> None:
     q = cirq.LineQubit(0)
     with pytest.raises(ValueError, match='Expected `Operation` or iterable of operations'):
-        _ = cirq.Switch('m', cirq.Case((0,), cirq.X(q)), default=5)  # type: ignore
+        _ = cirq.Switch('m', cirq.Case((0,), cirq.X(q)), default=5)  # type: ignore[arg-type]
 
 
 def test_init_errors() -> None:
