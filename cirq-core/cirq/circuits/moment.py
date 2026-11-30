@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import collections
 import itertools
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from functools import cached_property
@@ -637,34 +638,18 @@ class Moment:
 
         # Figure out where to place everything.
         qs = self._qubit_to_op.keys() | set(extra_qubits)
-        points = {xy_breakdown_func(q) for q in qs}
-        x_keys = sorted({pt[0] for pt in points}, key=_SortByValFallbackToType)
-        y_keys = sorted({pt[1] for pt in points}, key=_SortByValFallbackToType)
-        x_map = {x_key: x + 2 for x, x_key in enumerate(x_keys)}
-        y_map = {y_key: y + 2 for y, y_key in enumerate(y_keys)}
-        qubit_positions = {}
-        for q in qs:
-            a, b = xy_breakdown_func(q)
-            qubit_positions[q] = x_map[a], y_map[b]
+        points = {q: xy_breakdown_func(q) for q in qs}
+        x_keys = sorted({x for x, _ in points.values()}, key=_SortByValFallbackToType)
+        y_keys = sorted({y for _, y in points.values()}, key=_SortByValFallbackToType)
+        x_map = {x_key: x for x, x_key in enumerate(x_keys)}
+        y_map = {y_key: y for y, y_key in enumerate(y_keys)}
+        cells = {q: (x_map[a], y_map[b]) for q, (a, b) in points.items()}
 
-        diagram = text_diagram_drawer.TextDiagramDrawer()
-
-        def cleanup_key(key: Any) -> Any:
-            if isinstance(key, float) and key == int(key):
-                return str(int(key))
-            return str(key)
-
-        # Add table headers.
-        for key, x in x_map.items():
-            diagram.write(x, 0, cleanup_key(key))
-        for key, y in y_map.items():
-            diagram.write(0, y, cleanup_key(key))
-        diagram.horizontal_line(1, 0, len(x_map) + 2)
-        diagram.vertical_line(1, 0, len(y_map) + 2)
-        diagram.force_vertical_padding_after(0, 0)
-        diagram.force_vertical_padding_after(1, 0)
-
-        # Add operations.
+        # Put each operation in the first lane where it overlaps no other operation.
+        occupied = {cells[q] for q in self._qubit_to_op}
+        lanes: dict[int, set[_Slot]] = collections.defaultdict(set)
+        lane_of: dict[cirq.Qid, int] = {}
+        placed = []
         for op in self._sorted_operations_():
             args = protocols.CircuitDiagramInfoArgs(
                 known_qubits=op.qubits,
@@ -676,23 +661,59 @@ class Moment:
             )
             info = circuit_diagram_info_protocol._op_info_with_fallback(op, args=args)
             symbols = info._wire_symbols_including_formatted_exponent(args)
-            for label, q in zip(symbols, op.qubits):
-                x, y = qubit_positions[q]
-                diagram.write(x, y, label)
-            if info.connected:
-                for q1, q2 in zip(op.qubits, op.qubits[1:]):
-                    # Sort to get a more consistent orientation for diagonals.
-                    # This reduces how often lines overlap in the diagram.
-                    q1, q2 = sorted([q1, q2])
+            op_cells = [cells[q] for q in op.qubits]
+            # Try first the bend that passes over the fewest qubits of other operations (both
+            # bends pass over the operation's own qubits). Ties keep the horizontal-first bend.
+            routes = sorted(
+                dict.fromkeys(_route(op_cells, info.connected, bend) for bend in (False, True)),
+                key=lambda route: len(occupied & {(x, y) for x, y, _ in route[1]}),
+            )
+            lane, (wires, slots) = next(
+                (lane, route)
+                for lane in itertools.count()
+                for route in routes
+                if lanes[lane].isdisjoint(route[1])
+            )
+            lanes[lane] |= slots
+            lane_of.update(dict.fromkeys(op.qubits, lane))
+            placed.append((lane, list(zip(op_cells, symbols)), wires))
 
-                    x1, y1 = qubit_positions[q1]
-                    x2, y2 = qubit_positions[q2]
-                    if x1 != x2:
-                        diagram.horizontal_line(y1, x1, x2)
-                    if y1 != y2:
-                        diagram.vertical_line(x2, y1, y2)
+        # Every lane gets its own columns and rows, so wires in different lanes can only
+        # cross at right angles. Lanes that a row or column does not use take no space.
+        cols = _numbered({(cells[q][0], lane) for q, lane in lane_of.items()}, len(x_keys))
+        rows = _numbered({(cells[q][1], lane) for q, lane in lane_of.items()}, len(y_keys))
 
-        return diagram.render()
+        diagram = text_diagram_drawer.TextDiagramDrawer()
+
+        def cleanup_key(key: Any) -> Any:
+            if isinstance(key, float) and key == int(key):
+                return str(int(key))
+            return str(key)
+
+        # Add table headers, packing together the lanes that share a header.
+        for x, group in itertools.groupby(cols, key=lambda col: col[0]):
+            first, *rest = (cols[col] for col in group)
+            diagram.write(first, 0, cleanup_key(x_keys[x]))
+            for col in rest:
+                diagram.force_horizontal_padding_after(col - 1, 0)
+        for y, group in itertools.groupby(rows, key=lambda row: row[0]):
+            first, *rest = (rows[row] for row in group)
+            diagram.write(0, first, cleanup_key(y_keys[y]))
+            for row in rest:
+                diagram.force_vertical_padding_after(row - 1, 0)
+        diagram.horizontal_line(1, 0, len(cols) + 2)
+        diagram.vertical_line(1, 0, len(rows) + 2)
+        diagram.force_vertical_padding_after(0, 0)
+        diagram.force_vertical_padding_after(1, 0)
+
+        # Add operations.
+        for lane, labels, wires in placed:
+            for (x, y), label in labels:
+                diagram.write(cols[x, lane], rows[y, lane], label)
+            for (x1, y1), (x2, y2) in wires:
+                diagram.grid_line(cols[x1, lane], rows[y1, lane], cols[x2, lane], rows[y2, lane])
+
+        return diagram.render(use_unicode_characters=use_unicode_characters)
 
     def _commutes_(self, other: Any, *, atol: float = 1e-8) -> bool | NotImplementedType:
         """Determines whether Moment commutes with the other Moment or Operation.
@@ -728,3 +749,43 @@ class _SortByValFallbackToType:
             t1 = type(self.value)
             t2 = type(other.value)
             return str(t1) < str(t2)
+
+
+_Cell = tuple[int, int]
+_Wire = tuple[_Cell, _Cell]
+_Slot = tuple[int, int, bool]
+
+
+def _numbered(used: set[_Cell], num_keys: int) -> dict[_Cell, int]:
+    """Numbers (key, lane) pairs in sorted order, leaving room for the table headers.
+
+    A key that no operation uses, such as that of an extra qubit, gets only lane 0.
+    """
+    unused_keys = set(range(num_keys)) - {key for key, _ in used}
+    lanes = used | {(key, 0) for key in unused_keys}
+    return {lane: i for i, lane in enumerate(sorted(lanes), start=2)}
+
+
+def _route(
+    cells: Sequence[_Cell], connected: bool, vertical_first: bool
+) -> tuple[tuple[_Wire, ...], frozenset[_Slot]]:
+    """Returns the wires that join an operation's cells, and the slots it occupies.
+
+    Wires join the cells in row-major order, bending at a corner where a step is
+    diagonal. This order ensures that the wires of one operation never cross.
+
+    A slot is an `(x, y, is_vertical)` triple. Symbols, wire ends and corners
+    occupy both slots of their cell; wire interiors occupy one; perpendicular
+    wires may cross. Two operations whose slots are disjoint thus share no cell,
+    except where their wires cross at right angles.
+    """
+    wires: list[_Wire] = []
+    ordered = sorted(cells, key=lambda cell: cell[::-1]) if connected else []
+    for (x1, y1), (x2, y2) in itertools.pairwise(ordered):
+        corner = (x1, y2) if vertical_first else (x2, y1)
+        wires += [(a, b) for a, b in (((x1, y1), corner), (corner, (x2, y2))) if a != b]
+    slots = {(x, y, axis) for x, y in itertools.chain(cells, *wires) for axis in (False, True)}
+    for (x1, y1), (x2, y2) in map(sorted, wires):
+        # Every wire is straight, so it is vertical exactly when its ends share an x.
+        slots |= {(x, y, x1 == x2) for x in range(x1, x2 + 1) for y in range(y1, y2 + 1)}
+    return tuple(wires), frozenset(slots)
