@@ -18,17 +18,13 @@ DEFAULT_BOX_PADDING = 5.0  # Minimum inner padding in px on each side of a gate 
 
 _SINGLE_CHAR_FONTSIZE = 18
 _MULTI_CHAR_FONTSIZE = 14
-_BOX_STROKE_WIDTH = 1
-# Minimum content height (glyph height + box stroke) before adding 2 * box_padding.
-# Covers all standard Cirq gate glyphs (18px capitals and 14px descenders/parentheses)
-# without border clipping at box_padding=0 while keeping standard circuits at a uniform
-# integer box height (26px at DEFAULT_BOX_PADDING=5.0).
+# Minimum content height (glyph height + 1 px box stroke) before adding 2 * box_padding. Covers all
+# standard Cirq gate glyphs (18px capitals and 14px descenders & parentheses) without border
+# clipping at box_padding=0 while keeping standard circuits at a uniform integer box height.
 _MIN_BOX_CONTENT_HEIGHT = 16.0
 # Decoupled from box_padding so compact boxes do not shrink control dots below
 # the 5 px radius when ref_boxheight is derived.
 _CONTROL_RADIUS = 5.0
-# Margin in px on each side of qubit labels (column 0).
-_QUBIT_LABEL_PADDING = 5.0
 # Wire symbols drawn as fixed-size marks rather than boxed text.
 _UNBOXED_SYMBOLS = ('@', '×')
 
@@ -81,10 +77,7 @@ def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[f
 
 
 def _get_text_width(
-    t: str,
-    fontsize: float = _MULTI_CHAR_FONTSIZE,
-    padding: float = _QUBIT_LABEL_PADDING,
-    stroke_width: float = 0.0,
+    t: str, fontsize: float = _MULTI_CHAR_FONTSIZE, padding: float = 5, stroke_width: float = 0.0
 ) -> float:
     """Return the width in px of `t` plus `stroke_width` and `padding` on each side."""
     if t == '':  # in case of an empty moment
@@ -101,7 +94,7 @@ def _derive_box_height(tdd: cirq.TextDiagramDrawer, box_padding: float) -> float
             continue
         _, text_h = _get_text_extents(v.text, fontsize=_fontsize(v.text))
         max_boxed_h = max(max_boxed_h, text_h)
-    content_height = max(_MIN_BOX_CONTENT_HEIGHT, max_boxed_h + _BOX_STROKE_WIDTH)
+    content_height = max(_MIN_BOX_CONTENT_HEIGHT, max_boxed_h + 1)
     return content_height + 2 * box_padding
 
 
@@ -111,7 +104,7 @@ def _rect(
     boxwidth: float,
     boxheight: float,
     fill: str = 'white',
-    strokewidth: float = _BOX_STROKE_WIDTH,
+    strokewidth: float = 1,
 ):
     """Draw an SVG <rect> rectangle."""
     return (
@@ -151,10 +144,7 @@ def _fit_horizontal(
             tw = 0.0
         else:
             tw = _get_text_width(
-                v.text,
-                fontsize=_fontsize(v.text),
-                padding=box_padding,
-                stroke_width=_BOX_STROKE_WIDTH,
+                v.text, fontsize=_fontsize(v.text), padding=box_padding, stroke_width=1
             )
         col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
 

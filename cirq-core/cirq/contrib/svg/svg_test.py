@@ -236,11 +236,12 @@ def test_wide_labels_and_non_clipping_invariant(box_padding: float) -> None:
     pairs = _rect_text_pairs(root, stroked=True)
     assert len(pairs) == 10
 
-    stroke_w = svg_module._BOX_STROKE_WIDTH
     for rect, text in pairs:
         label = text.text or ''
         fontsize = int(text.attrib['font-size'].removesuffix('px'))
         ink_w, ink_h = svg_module._get_text_extents(label, fontsize=fontsize)
+        stroke_w = float(rect.attrib['stroke-width'])
+        assert stroke_w == pytest.approx(1.0)
         box_w = float(rect.attrib['width'])
         box_h = float(rect.attrib['height'])
         assert box_h >= ink_h + stroke_w + 2 * box_padding - 1e-9
@@ -259,8 +260,8 @@ def test_tall_unicode_symbol_expands_box_height_at_zero_padding() -> None:
     rect, _ = pairs[0]
     box_w = float(rect.attrib['width'])
     box_h = float(rect.attrib['height'])
-    assert box_h >= ink_h + svg_module._BOX_STROKE_WIDTH - 1e-9
-    assert box_w >= ink_w + svg_module._BOX_STROKE_WIDTH - 1e-9
+    assert box_h >= ink_h + 1 - 1e-9
+    assert box_w >= ink_w + 1 - 1e-9
     assert box_w == pytest.approx(box_h)
 
 
@@ -303,9 +304,9 @@ def test_xml_entities_escaped_after_measurement() -> None:
     assert text.text == '<a'
     normalized_w, _ = svg_module._get_text_extents('<a', fontsize=14)
     escaped_w, _ = svg_module._get_text_extents('&lt;a', fontsize=14)
-    expected_w = max(16.0, normalized_w + svg_module._BOX_STROKE_WIDTH)
+    expected_w = max(16.0, normalized_w + 1)
     assert float(rect.attrib['width']) == pytest.approx(expected_w)
-    assert float(rect.attrib['width']) < escaped_w + svg_module._BOX_STROKE_WIDTH
+    assert float(rect.attrib['width']) < escaped_w + 1
 
 
 def test_multi_qubit_column_alignment() -> None:
@@ -390,7 +391,7 @@ def test_qubit_labels_do_not_inflate_box_height_and_keep_fixed_margin() -> None:
     q_rect_zero, _ = _rect_text_pairs(root_zero, stroked=False)[0]
     q_rect_wide, _ = _rect_text_pairs(root_wide, stroked=False)[0]
     ink_w, _ = svg_module._get_text_extents('∫_very_long_qubit_label_name: ', fontsize=14)
-    expected_q_width = ink_w + 2 * svg_module._QUBIT_LABEL_PADDING
+    expected_q_width = ink_w + 2 * 5
     assert float(q_rect_zero.attrib['width']) == pytest.approx(expected_q_width)
     assert float(q_rect_wide.attrib['width']) == pytest.approx(expected_q_width)
 
