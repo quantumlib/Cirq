@@ -778,6 +778,14 @@ def _route(
     occupy both slots of their cell; wire interiors occupy one; perpendicular
     wires may cross. Two operations whose slots are disjoint thus share no cell,
     except where their wires cross at right angles.
+
+    Returns:
+        A `(wires, slots)` tuple where:
+            - `wires`: a tuple of `(start_cell, end_cell)` endpoint pairs for
+              each horizontal or vertical wire segment.
+            - `slots`: a `frozenset` of `(x, y, is_vertical)` triples covering
+              every grid position occupied by the operation's symbols or along
+              its wire segments (not just endpoints).
     """
     wires: list[_Wire] = []
     ordered = sorted(cells, key=lambda cell: cell[::-1]) if connected else []
