@@ -102,7 +102,7 @@ When running a job, there are several parameters that can be provided:
 * `param_resolver`: A `cirq.ParamResolver` to resolve parameters in `circuit`.
 * `seed`: For `simulation` jobs, specify the seed for simulating results. If None, this will be `np.random`, if an int, will be `np.random.RandomState(int)`, otherwise must be a modulate similar to `np.random`.
 * `error_mitigation`: A dictionary of error mitigation settings. Valid keys include:
-  - 'debias': Set to true to turn on [debiasing](https://ionq.com/resources/debiasing-and-sharpening), which can improve circuit performance by removing qubit-specific noise. _Debiasing is on by default for Aria-class systems._
+  - 'debiasing': Set to true to turn on [debiasing](https://ionq.com/resources/debiasing-and-sharpening), which can improve circuit performance by removing qubit-specific noise. _Debiasing is on by default for Aria-class systems._
 * `sharpen`: Get sharpened results from debiasing. Off by default. Will generally return more accurate results if your expected output distribution has peaks.
 * `extra_query_params`: A dictionary that specifies additional parameters to be provided in the request. (Currently unused)
 
@@ -114,7 +114,7 @@ result = service.run(
     circuit=circuit,
     repetitions=100,
     target='qpu.forte-1',
-    error_mitigation={'debias': True},
+    error_mitigation={'debiasing': True},
     sharpen=True,
 )
 ```

@@ -460,6 +460,7 @@ class Service:
         start: datetime.datetime | None = None,
         end: datetime.datetime | None = None,
         limit: int = 100,
+        *,
         target: str | None = None,
     ) -> Sequence[calibration.Calibration]:
         """List calibrations of a QPU via the API, most recent first.

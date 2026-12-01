@@ -676,7 +676,7 @@ def test_ionq_client_list_jobs(mock_get):
         'User-Agent': client._user_agent(),
     }
     mock_get.assert_called_with(
-        'http://example.com/v0.4/jobs', headers=expected_headers, params={'limit': 250}
+        'http://example.com/v0.4/jobs', headers=expected_headers, params={'limit': 100}
     )
 
 
@@ -696,7 +696,7 @@ def test_ionq_client_list_jobs_status(mock_get):
     mock_get.assert_called_with(
         'http://example.com/v0.4/jobs',
         headers=expected_headers,
-        params={'limit': 250, 'status': 'canceled'},
+        params={'limit': 100, 'status': 'canceled'},
     )
 
 
@@ -717,8 +717,17 @@ def test_ionq_client_list_jobs_limit(mock_get):
         'User-Agent': client._user_agent(),
     }
     mock_get.assert_called_with(
-        'http://example.com/v0.4/jobs', headers=expected_headers, params={'limit': 250}
+        'http://example.com/v0.4/jobs', headers=expected_headers, params={'limit': 2}
     )
+
+
+@mock.patch('requests.get')
+def test_ionq_client_list_jobs_batch_size_capped(mock_get):
+    mock_get.return_value.ok = True
+    mock_get.return_value.json.return_value = {'jobs': [], 'next': None}
+    client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
+    client.list_jobs(limit=1000, batch_size=1000)
+    assert mock_get.call_args.kwargs['params'] == {'limit': 250}
 
 
 @mock.patch('requests.get')
@@ -756,10 +765,10 @@ def test_ionq_client_list_jobs_batches_does_not_divide_total(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.side_effect = [
         {'jobs': [{'id': '1'}, {'id': '2'}], 'next': 'a'},
-        {'jobs': [{'id': '3'}], 'next': None},
+        {'jobs': [{'id': '3'}]},
     ]
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.list_jobs(batch_size=2)
+    response = client.list_jobs(limit=3, batch_size=2)
     assert response == [{'id': '1'}, {'id': '2'}, {'id': '3'}]
 
     expected_headers = {
@@ -772,7 +781,7 @@ def test_ionq_client_list_jobs_batches_does_not_divide_total(mock_get):
         [
             mock.call(url, headers=expected_headers, params={'limit': 2}),
             mock.call().json(),
-            mock.call(url, headers=expected_headers, params={'limit': 2, 'next': 'a'}),
+            mock.call(url, headers=expected_headers, params={'limit': 1, 'next': 'a'}),
             mock.call().json(),
         ]
     )
@@ -1060,7 +1069,7 @@ def test_ionq_client_list_calibrations_dates(mock_get):
     mock_get.assert_called_with(
         'http://example.com/v0.4/backends/qpu.forte-1/characterizations',
         headers=expected_headers,
-        params={'limit': 10, 'page': 1, 'start': 1284286794000, 'end': 1284286795000},
+        params={'limit': 10, 'page': 1, 'start': '2010-09-12', 'end': '2010-09-12'},
     )
 
 

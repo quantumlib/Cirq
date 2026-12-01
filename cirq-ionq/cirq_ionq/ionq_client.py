@@ -259,18 +259,20 @@ class _IonQClient:
         Raises:
             IonQException: If the API call fails.
         """
-        params: dict[str, Any] = {'limit': batch_size}
+        params: dict[str, Any] = {}
         if status:
             params['status'] = status
         jobs: list[dict[str, Any]] = []
         while len(jobs) < limit:
+            # The API returns at most 250 jobs per page.
+            params = {**params, 'limit': min(batch_size, limit - len(jobs), 250)}
 
             def request():
                 return requests.get(f'{self.url}/jobs', headers=self.headers, params=params)
 
             response = self._make_request(request, {}).json()
             jobs.extend(response['jobs'])
-            if response['next'] is None:
+            if not response.get('next'):
                 break
             params = {**params, 'next': response['next']}
         return jobs[:limit]
@@ -333,6 +335,7 @@ class _IonQClient:
         start: datetime.datetime | None = None,
         end: datetime.datetime | None = None,
         limit: int = 100,
+        *,
         target: str | None = None,
     ) -> list[dict]:
         """Lists calibrations of a QPU from the IonQ API, most recent first.
@@ -352,11 +355,10 @@ class _IonQClient:
         url = f'{self.url}/backends/{self._target(target)}/characterizations'
         # The API returns at most 10 calibrations per page.
         params: dict[str, Any] = {'limit': min(limit, 10)}
-        epoch = datetime.datetime.fromtimestamp(0, datetime.UTC)
         if start:
-            params['start'] = int((start - epoch).total_seconds() * 1000)
+            params['start'] = start.astimezone(datetime.UTC).date().isoformat()
         if end:
-            params['end'] = int((end - epoch).total_seconds() * 1000)
+            params['end'] = end.astimezone(datetime.UTC).date().isoformat()
         calibrations: list[dict] = []
         page = 1
         while len(calibrations) < limit:
