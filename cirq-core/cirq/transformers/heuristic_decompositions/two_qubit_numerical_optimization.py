@@ -214,7 +214,7 @@ def _template_infidelity_and_gradient(
     """
     blocks = params.reshape(num_layers + 1, 2, 3)
     u3s = _u3_matrix(blocks)
-    ks = np.einsum('nij,nkl->nikjl', u3s[:, 0], u3s[:, 1]).reshape(num_layers + 1, 4, 4)
+    ks = np.einsum('nij,nkl->nikjl', u3s[:, 0], u3s[:, 1]).reshape((num_layers + 1, 4, 4))
 
     # precomputes all terms before and after a given layer
     prefix = [np.eye(4, dtype=complex)]
