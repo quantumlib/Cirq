@@ -10,7 +10,6 @@ import matplotlib.textpath
 if TYPE_CHECKING:
     import cirq
 
-QBLUE = '#1967d2'
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
 # Half-spacing between paired strokes of a doubled line; paired with
@@ -211,30 +210,7 @@ def tdd_to_svg(
         yi = yi_map[yi]
         y = row_starts[yi] + row_heights[yi] / 2
 
-        if xi1 == 0:
-            # Qubit and classical wires start at far left and shall be blue.
-            stroke = QBLUE
-        else:
-            stroke = 'black'
-        if doubled:
-            t += _line(
-                x1,
-                y - DOUBLED_LINE_OFFSET,
-                x2,
-                y - DOUBLED_LINE_OFFSET,
-                stroke=stroke,
-                strokewidth=1,
-            )
-            t += _line(
-                x1,
-                y + DOUBLED_LINE_OFFSET,
-                x2,
-                y + DOUBLED_LINE_OFFSET,
-                stroke=stroke,
-                strokewidth=1,
-            )
-        else:
-            t += _line(x1, y, x2, y, stroke=stroke, strokewidth=1)
+        t += f'<line x1="{x1}" x2="{x2}" y1="{y}" y2="{y}" stroke="black" stroke-width="1" />'
 
     for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
         yi1 = yi_map[yi1]
@@ -244,12 +220,7 @@ def tdd_to_svg(
 
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
-        if doubled:
-            # Use stroke-width="1" so the paired lines stay separated by a clear gap.
-            t += _line(x - DOUBLED_LINE_OFFSET, y1, x - DOUBLED_LINE_OFFSET, y2, strokewidth=1)
-            t += _line(x + DOUBLED_LINE_OFFSET, y1, x + DOUBLED_LINE_OFFSET, y2, strokewidth=1)
-        else:
-            t += _line(x, y1, x, y2, strokewidth=3)
+        t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
 
     for (xi, yi), v in tdd.entries.items():
         yi = yi_map[yi]
@@ -269,10 +240,10 @@ def tdd_to_svg(
             continue
 
         if v.text == '@':
-            t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 4}" />'
+            t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
             continue
         if v.text == '×':
-            t += _text(x, y + 3, '×', fontsize=40)
+            t += _text(x, y + 1.5, '×', fontsize=20)
             continue
         if v.text == '':
             continue

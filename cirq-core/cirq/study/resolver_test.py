@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import fractions
+import re
 
 import numpy as np
 import pytest
@@ -200,18 +201,20 @@ def test_resolution_of_unknown_formulas() -> None:
     assert r.value_of(sympy.sin(a), recursive=False) == sympy.sin(b - 2)
 
 
-def test_does_not_eval_param_dict_keys() -> None:
+@pytest.mark.parametrize('expr_str', ['exec("assert False")', '[1]'])
+def test_does_not_eval_param_dict_keys(expr_str: str) -> None:
     a = sympy.Symbol('a')
-    r = cirq.ParamResolver({a: sympy.pi / 4, 'exec("assert False")': 0})
-    with pytest.warns(UserWarning, match="Casting param_dict key"):
+    r = cirq.ParamResolver({a: sympy.pi / 4, expr_str: 0})
+    with pytest.warns(UserWarning, match=f"Casting param_dict key.*{re.escape(expr_str)}"):
         resolved = r.value_of(sympy.sin(a), recursive=False)
     assert np.allclose(resolved, np.sqrt(0.5))
 
 
-def test_does_not_eval_param_dict_vals() -> None:
+@pytest.mark.parametrize('expr_str', ['exec("assert False")', '[1]'])
+def test_does_not_eval_param_dict_vals(expr_str: str) -> None:
     a = sympy.Symbol('a')
-    r = cirq.ParamResolver({a: 'exec("assert False")'})
-    with pytest.warns(UserWarning, match="Casting param_dict value"):
+    r = cirq.ParamResolver({a: expr_str})
+    with pytest.warns(UserWarning, match=f"Casting param_dict value.*{re.escape(expr_str)}"):
         resolved = r.value_of(sympy.sin(a), recursive=False)
     assert isinstance(resolved, sympy.Expr)
 
