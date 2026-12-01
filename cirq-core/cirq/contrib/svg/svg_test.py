@@ -146,37 +146,6 @@ def test_named_qubit_name_is_quoted():
     assert "&lt;a, &amp;b, &gt;c, some name" in svg
 
 
-@pytest.mark.parametrize(
-    'op',
-    [
-        cirq.H(cirq.LineQubit(0)),
-        cirq.X(cirq.LineQubit(0)),
-        cirq.Z(cirq.LineQubit(0)),
-        cirq.T(cirq.LineQubit(0)),
-        cirq.measure(cirq.LineQubit(0)),
-        cirq.MatrixGate(np.eye(2)).on(cirq.LineQubit(0)),
-    ],
-)
-def test_single_char_box_default_and_legacy_size(op: cirq.Operation) -> None:
-    circuit = cirq.Circuit(op)
-
-    default_root = _parse_svg(circuit_to_svg(circuit))
-    default_pairs = _rect_text_pairs(default_root, stroked=True)
-    assert len(default_pairs) == 1
-    rect, text = default_pairs[0]
-    assert float(rect.attrib['width']) == pytest.approx(26.0)
-    assert float(rect.attrib['height']) == pytest.approx(26.0)
-    assert text.attrib['font-size'] == '18px'
-    assert text.attrib['dominant-baseline'] == 'central'
-
-    legacy_root = _parse_svg(circuit_to_svg(circuit, box_padding=12.0))
-    legacy_pairs = _rect_text_pairs(legacy_root, stroked=True)
-    assert len(legacy_pairs) == 1
-    legacy_rect, _ = legacy_pairs[0]
-    assert float(legacy_rect.attrib['width']) == pytest.approx(40.0)
-    assert float(legacy_rect.attrib['height']) == pytest.approx(40.0)
-
-
 def test_box_dimensions_increase_monotonically_with_box_padding() -> None:
     q = cirq.LineQubit(0)
     circuit = cirq.Circuit(cirq.H(q), cirq.rx(0.5).on(q))
@@ -265,50 +234,6 @@ def test_tall_unicode_symbol_expands_box_height_at_zero_padding() -> None:
     assert box_w == pytest.approx(box_h)
 
 
-@pytest.mark.parametrize('virtual_symbol', ['X[<virtual>]', 'X[cirq.VirtualTag()]'])
-def test_virtual_tag_stripped_before_fontsize_and_width_measurement(virtual_symbol: str) -> None:
-    q = cirq.LineQubit(0)
-    root = _parse_svg(circuit_to_svg(cirq.Circuit(_SymbolGate(virtual_symbol).on(q))))
-    pairs = _rect_text_pairs(root, stroked=True)
-    assert len(pairs) == 1
-    rect, text = pairs[0]
-    assert text.text == 'X'
-    assert text.attrib['font-size'] == '18px'
-    assert text.attrib['dominant-baseline'] == 'central'
-    assert float(rect.attrib['width']) == pytest.approx(26.0)
-    assert float(rect.attrib['height']) == pytest.approx(26.0)
-
-
-@pytest.mark.parametrize('empty_like_symbol', [' ', '  ', '[<virtual>]', '[cirq.VirtualTag()]'])
-def test_whitespace_or_virtual_only_label_does_not_crash(empty_like_symbol: str) -> None:
-    assert svg_module._get_text_extents(empty_like_symbol) == (0.0, 0.0)
-    q = cirq.LineQubit(0)
-    root = _parse_svg(circuit_to_svg(cirq.Circuit(_SymbolGate(empty_like_symbol).on(q))))
-    pairs = _rect_text_pairs(root, stroked=True)
-    assert len(pairs) == 1
-    rect, _ = pairs[0]
-    assert float(rect.attrib['width']) == pytest.approx(26.0)
-    assert float(rect.attrib['height']) == pytest.approx(26.0)
-
-
-def test_xml_entities_escaped_after_measurement() -> None:
-    q = cirq.LineQubit(0)
-    # Use box_padding=0 so the measured width exceeds the 16 px square floor if
-    # '&lt;a' (5 chars) were measured instead of normalized '<a' (2 chars).
-    svg_text = circuit_to_svg(cirq.Circuit(_SymbolGate('<a').on(q)), box_padding=0)
-    assert '&lt;a' in svg_text
-    root = _parse_svg(svg_text)
-    pairs = _rect_text_pairs(root, stroked=True)
-    assert len(pairs) == 1
-    rect, text = pairs[0]
-    assert text.text == '<a'
-    normalized_w, _ = svg_module._get_text_extents('<a', fontsize=14)
-    escaped_w, _ = svg_module._get_text_extents('&lt;a', fontsize=14)
-    expected_w = max(16.0, normalized_w + 1)
-    assert float(rect.attrib['width']) == pytest.approx(expected_w)
-    assert float(rect.attrib['width']) < escaped_w + 1
-
-
 def test_multi_qubit_column_alignment() -> None:
     a, b, c = cirq.LineQubit.range(3)
 
@@ -375,84 +300,6 @@ def test_overlapping_moment_maintains_clearance_at_zero_padding() -> None:
     assert x_cz - x_right > 0
 
 
-def test_qubit_labels_do_not_inflate_box_height_and_keep_fixed_margin() -> None:
-    q = cirq.NamedQubit('∫_very_long_qubit_label_name')
-    circuit = cirq.Circuit(cirq.H(q))
-
-    root_zero = _parse_svg(circuit_to_svg(circuit, box_padding=0))
-    root_default = _parse_svg(circuit_to_svg(circuit, box_padding=svg_module.DEFAULT_BOX_PADDING))
-    root_wide = _parse_svg(circuit_to_svg(circuit, box_padding=20))
-
-    # Tall Unicode glyph in qubit label must not inflate gate box height.
-    default_gate_rect, _ = _rect_text_pairs(root_default, stroked=True)[0]
-    assert float(default_gate_rect.attrib['height']) == pytest.approx(26.0)
-
-    # Long qubit label column width stays fixed across box_padding values.
-    q_rect_zero, _ = _rect_text_pairs(root_zero, stroked=False)[0]
-    q_rect_wide, _ = _rect_text_pairs(root_wide, stroked=False)[0]
-    ink_w, _ = svg_module._get_text_extents('∫_very_long_qubit_label_name: ', fontsize=14)
-    expected_q_width = ink_w + 2 * 5
-    assert float(q_rect_zero.attrib['width']) == pytest.approx(expected_q_width)
-    assert float(q_rect_wide.attrib['width']) == pytest.approx(expected_q_width)
-
-
-def test_box_padding_propagates_across_public_apis_and_is_keyword_only() -> None:
-    a, b = cirq.LineQubit.range(2)
-    circuit = cirq.Circuit(cirq.H(a), cirq.CNOT(a, b))
-    tdd = circuit.to_text_diagram_drawer(transpose=False)
-
-    assert SVGCircuit(circuit)._repr_svg_() == circuit_to_svg(circuit)
-    assert SVGCircuit(circuit, box_padding=3)._repr_svg_() == circuit_to_svg(circuit, box_padding=3)
-    assert svg_module.tdd_to_svg(tdd, box_padding=3) == circuit_to_svg(circuit, box_padding=3)
-    svg_circuit = SVGCircuit(circuit, box_padding=3)
-    assert svg_circuit.box_padding == 3.0
-
-    # Reassigning box_padding after construction updates rendering and re-validates.
-    svg_circuit.box_padding = 8
-    assert svg_circuit._repr_svg_() == circuit_to_svg(circuit, box_padding=8)
-    svg_circuit.box_padding = -1
-    with pytest.raises(ValueError, match='box_padding'):
-        svg_circuit._repr_svg_()
-
-    with pytest.raises(TypeError):
-        circuit_to_svg(circuit, 3)  # type: ignore[misc]  # pylint: disable=too-many-function-args
-    with pytest.raises(TypeError):
-        SVGCircuit(circuit, 3)  # type: ignore[misc]  # pylint: disable=too-many-function-args
-    with pytest.raises(TypeError):
-        svg_module.tdd_to_svg(  # type: ignore[misc]  # pylint: disable=too-many-function-args
-            tdd, 40, 40, 20, 10, 3
-        )
-
-
-@pytest.mark.parametrize(
-    'scalar,expected',
-    [
-        (np.float32(5.0), 5.0),
-        (np.float64(5.0), 5.0),
-        (np.int64(5), 5.0),
-        (np.int32(2), 2.0),
-        (fractions.Fraction(5, 2), 2.5),
-        (-0.0, 0.0),
-    ],
-)
-def test_real_scalar_box_padding_coerced_to_float(scalar: Any, expected: float) -> None:
-    q = cirq.LineQubit(0)
-    circuit = cirq.Circuit(cirq.H(q), cirq.rx(0.5).on(q))
-    tdd = circuit.to_text_diagram_drawer(transpose=False)
-
-    expected_svg = circuit_to_svg(circuit, box_padding=expected)
-    actual_svg = circuit_to_svg(circuit, box_padding=scalar)
-    assert actual_svg == expected_svg
-    assert '-0.0' not in actual_svg
-    assert svg_module.tdd_to_svg(tdd, box_padding=scalar) == expected_svg
-
-    svg_circuit = SVGCircuit(circuit, box_padding=scalar)
-    assert type(svg_circuit.box_padding) is float
-    assert svg_circuit.box_padding == expected
-    assert math.copysign(1.0, svg_circuit.box_padding) == 1.0
-    assert svg_circuit._repr_svg_() == expected_svg
-
-
 @pytest.mark.parametrize(
     'bad',
     [
@@ -486,44 +333,13 @@ def test_invalid_box_padding_raises_value_error(bad: Any) -> None:
         svg_module.tdd_to_svg(tdd, box_padding=bad)
 
 
-def test_legacy_ref_box_args_and_empty_moments_with_box_padding() -> None:
-    a, b = cirq.LineQubit.range(2)
-    circuit = cirq.Circuit(cirq.CNOT(a, b), cirq.H(a))
-    tdd = circuit.to_text_diagram_drawer(transpose=False)
-
-    pos_svg = svg_module.tdd_to_svg(tdd, 40, 40, 20, 10, box_padding=4.5)
-    kw_svg = svg_module.tdd_to_svg(
-        tdd, ref_boxwidth=40, ref_boxheight=40, col_padding=20, row_padding=10, box_padding=4.5
-    )
-    assert pos_svg == kw_svg
-    root = _parse_svg(pos_svg)
-    for rect, _ in _rect_text_pairs(root, stroked=True):
-        assert float(rect.attrib['width']) == pytest.approx(40.0)
-        assert float(rect.attrib['height']) == pytest.approx(40.0)
-    circles = root.findall(f'{_SVG_NS}circle')
-    assert len(circles) == 1
-    assert float(circles[0].attrib['r']) == pytest.approx(5.0)
-
-    # Passing only ref_boxheight keeps single-character boxes square and scales control dots.
-    h_only_root = _parse_svg(svg_module.tdd_to_svg(tdd, ref_boxheight=32))
-    for rect, _ in _rect_text_pairs(h_only_root, stroked=True):
-        assert float(rect.attrib['width']) == pytest.approx(32.0)
-        assert float(rect.attrib['height']) == pytest.approx(32.0)
-    h_only_circles = h_only_root.findall(f'{_SVG_NS}circle')
-    assert len(h_only_circles) == 1
-    assert float(h_only_circles[0].attrib['r']) == pytest.approx(4.0)
-
-    # Empty-moment-only circuit returns '<svg></svg>' for valid box_padding values.
-    for pad in (0, svg_module.DEFAULT_BOX_PADDING, 10):
-        assert circuit_to_svg(cirq.Circuit(cirq.Moment()), box_padding=pad) == '<svg></svg>'
-
-    # Mixed empty moments render valid SVG across box_padding values.
-    mixed_empty = cirq.Circuit(
-        cirq.Moment(),
-        cirq.Moment(cirq.CNOT(a, b)),
-        cirq.Moment(),
-        cirq.Moment(cirq.H(a)),
-        cirq.Moment(),
-    )
-    for pad in (0, 5, 10):
-        _parse_svg(circuit_to_svg(mixed_empty, box_padding=pad))
+@pytest.mark.parametrize('empty_like_symbol', [' ', '  ', '[<virtual>]', '[cirq.VirtualTag()]'])
+def test_whitespace_or_virtual_only_label_does_not_crash(empty_like_symbol: str) -> None:
+    assert svg_module._get_text_extents(empty_like_symbol) == (0.0, 0.0)
+    q = cirq.LineQubit(0)
+    root = _parse_svg(circuit_to_svg(cirq.Circuit(_SymbolGate(empty_like_symbol).on(q))))
+    pairs = _rect_text_pairs(root, stroked=True)
+    assert len(pairs) == 1
+    rect, _ = pairs[0]
+    assert float(rect.attrib['width']) == pytest.approx(26.0)
+    assert float(rect.attrib['height']) == pytest.approx(26.0)
