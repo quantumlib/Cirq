@@ -401,10 +401,10 @@ def test_svg_tight_layouts_and_large_crossing_gap() -> None:
     tdd_tight.vertical_line(1, 0, 2)
     tdd_tight.vertical_line(2, 0, 2)
 
-    # d = 6 < 7.5 px: openings overlap and merge into a single clean gap; all segments x2 > x1.
-    h_merged, v_merged = _parse_svg_lines(tdd_to_svg(tdd_tight, ref_boxwidth=6, col_padding=6))
+    # d = 8 < 9.5 px: openings overlap and merge into a single clean gap; all segments x2 > x1.
+    h_merged, v_merged = _parse_svg_lines(tdd_to_svg(tdd_tight, ref_boxwidth=8, col_padding=8))
     vxs = sorted(v_merged)
-    assert vxs[1] - vxs[0] == pytest.approx(6.0)
+    assert vxs[1] - vxs[0] == pytest.approx(8.0)
     segs_merged = next(iter(h_merged.values()))
     assert len(segs_merged) == 2
     assert all(x2 > x1 for x1, x2, _, _ in segs_merged)
@@ -413,10 +413,10 @@ def test_svg_tight_layouts_and_large_crossing_gap() -> None:
     assert gap_lo == pytest.approx(vxs[0] - expected_half)
     assert gap_hi == pytest.approx(vxs[1] + expected_half)
 
-    # d = 8 > 7.5 px: small positive-length inter-column segment (0.5 px) is preserved.
-    h_kept, v_kept = _parse_svg_lines(tdd_to_svg(tdd_tight, ref_boxwidth=8, col_padding=8))
+    # d = 10 > 9.5 px: small positive-length inter-column segment (0.5 px) is preserved.
+    h_kept, v_kept = _parse_svg_lines(tdd_to_svg(tdd_tight, ref_boxwidth=10, col_padding=10))
     vxs_kept = sorted(v_kept)
-    assert vxs_kept[1] - vxs_kept[0] == pytest.approx(8.0)
+    assert vxs_kept[1] - vxs_kept[0] == pytest.approx(10.0)
     segs_kept = next(iter(h_kept.values()))
     assert len(segs_kept) == 3
     assert segs_kept[1][1] - segs_kept[1][0] == pytest.approx(0.5)

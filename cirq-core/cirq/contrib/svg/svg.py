@@ -16,7 +16,7 @@ FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
 # Clear space (px) left in a horizontal wire on each side of a vertical line
 # that crosses it without interacting.
-CROSSING_GAP = 3.0
+CROSSING_GAP = 4.0
 HORIZONTAL_LINE_STROKE_WIDTH = 1
 VERTICAL_LINE_STROKE_WIDTH = 1.5
 
