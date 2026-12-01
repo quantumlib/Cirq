@@ -12,7 +12,6 @@ import matplotlib.textpath
 if TYPE_CHECKING:
     import cirq
 
-QBLUE = '#1967d2'
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
 # Clear space (px) left in a horizontal wire on each side of a vertical line
@@ -300,7 +299,6 @@ def tdd_to_svg(
         x1 = col_x(xi1)
         x2 = col_x(xi2)
         y = row_y(yi)
-        stroke = QBLUE if xi1 == 0 else 'black'
 
         crossing_cols = _crossing_columns(tdd, yi, xi1, xi2) if crossing_gap > 0 else set()
         if crossing_cols:
@@ -311,9 +309,7 @@ def tdd_to_svg(
             # crossing_gap=0 and crossing-free wires stay byte-identical to main.
             segments = [(x1, x2)]
         for seg_x1, seg_x2 in segments:
-            t += _line(
-                seg_x1, y, seg_x2, y, stroke=stroke, strokewidth=HORIZONTAL_LINE_STROKE_WIDTH
-            )
+            t += _line(seg_x1, y, seg_x2, y, strokewidth=HORIZONTAL_LINE_STROKE_WIDTH)
 
     for xi, yi1, yi2, _, _ in tdd.vertical_lines:
         x = col_x(xi)

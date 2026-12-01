@@ -214,7 +214,7 @@ def test_svg_basic_crossing_gap() -> None:
     assert q1_segs[1][0] == pytest.approx(vx + expected_half)
     assert q1_segs[1][0] - q1_segs[0][1] == pytest.approx(2 * expected_half)
     for _, _, stroke, stroke_width in q1_segs:
-        assert stroke == svg_module.QBLUE
+        assert stroke == 'black'
         assert stroke_width == str(svg_module.HORIZONTAL_LINE_STROKE_WIDTH)
 
 
@@ -302,28 +302,25 @@ def test_svg_classical_controls_and_doubled_line_consistency() -> None:
 
     h_lines, _ = _parse_svg_lines(tdd_to_svg(tdd))
 
-    # Filter to blue qubit/classical wires (exclude top/bottom black moment-group brackets).
-    blue_rows = sorted(
-        y
-        for y, segs in h_lines.items()
-        if all(stroke == svg_module.QBLUE for _, _, stroke, _ in segs)
-    )
+    # Exclude top and bottom moment-group bracket rows, keeping qubit and classical wires.
+    all_rows = sorted(h_lines)
+    wire_rows = all_rows[1:-1]
     # Rows correspond to q0, q1, q2, q3, key 'a', key 'b'.
-    assert len(blue_rows) == 6
+    assert len(wire_rows) == 6
     # q1 crossed by measure(q0->a) and CNOT(q0, q3): 2 crossings -> 3 segments.
-    assert len(h_lines[blue_rows[1]]) == 3
+    assert len(h_lines[wire_rows[1]]) == 3
     # q2 crossed by measure(q0->a), measure(q1->b), and CNOT(q0, q3): 3 crossings -> 4 segments.
-    assert len(h_lines[blue_rows[2]]) == 4
+    assert len(h_lines[wire_rows[2]]) == 4
     # q3 crossed by measure(q0->a), measure(q1->b), and X(q2)|a: 3 crossings -> 4 segments.
-    assert len(h_lines[blue_rows[3]]) == 4
+    assert len(h_lines[wire_rows[3]]) == 4
     # Classical wire 'a' is crossed by measure(q1->b) and Z(q3)|b, unbroken at its own '@' / '^'.
-    assert len(h_lines[blue_rows[4]]) == 3
+    assert len(h_lines[wire_rows[4]]) == 3
     # Classical wire 'b' is bottom-most wire; never crossed.
-    assert len(h_lines[blue_rows[5]]) == 1
+    assert len(h_lines[wire_rows[5]]) == 1
 
     expected_gap = 2 * (svg_module.VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP)
     total_gaps = 0
-    for y in blue_rows:
+    for y in wire_rows:
         for gap_lo, gap_hi in _gap_intervals(h_lines[y]):
             assert gap_hi - gap_lo == pytest.approx(expected_gap)
             total_gaps += 1
@@ -337,20 +334,15 @@ def test_svg_dense_interleaved_moment_with_brackets() -> None:
     )
     h_lines, _ = _parse_svg_lines(tdd_to_svg(tdd))
 
-    black_rows = [
-        segs for segs in h_lines.values() if all(stroke == 'black' for _, _, stroke, _ in segs)
-    ]
-    # Top and bottom moment-group brackets are black and stay unbroken (1 segment each).
-    assert len(black_rows) == 2
-    assert all(len(segs) == 1 for segs in black_rows)
+    all_rows = sorted(h_lines)
+    # Top and bottom moment-group brackets stay unbroken (1 segment each).
+    assert len(all_rows) == 7
+    assert len(h_lines[all_rows[0]]) == 1
+    assert len(h_lines[all_rows[-1]]) == 1
 
-    blue_rows = sorted(
-        y
-        for y, segs in h_lines.items()
-        if all(stroke == svg_module.QBLUE for _, _, stroke, _ in segs)
-    )
+    wire_rows = all_rows[1:-1]
     # Crossing counts per wire: q0=0, q1=1 (CNOT), q2=2 (CNOT+CZ), q3=1 (CZ), q4=0.
-    assert [len(h_lines[y]) for y in blue_rows] == [1, 2, 3, 2, 1]
+    assert [len(h_lines[y]) for y in wire_rows] == [1, 2, 3, 2, 1]
 
 
 def test_svg_custom_crossing_gap_and_zero_parity() -> None:
