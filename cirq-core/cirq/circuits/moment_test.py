@@ -14,13 +14,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 import pytest
 import sympy
-from sympy.utilities.iterables import multiset_partitions
 
 import cirq
 import cirq.testing
@@ -723,6 +721,18 @@ def _overlapping_diagram_cases() -> list[Any]:
             """,
         ),
         case(
+            'line_three_lanes',
+            [cirq.CNOT(line[0], line[3]), cirq.CNOT(line[1], line[4]), cirq.CNOT(line[2], line[5])],
+            """
+  ╷ 0 1 2 3 4 5
+╶─┼─────────────
+0 │ @─────X
+  │   @─────X
+  │     @─────X
+  │
+            """,
+        ),
+        case(
             'line_one_4q_gate',
             [cccx.on(*line[:4])],
             """
@@ -994,8 +1004,7 @@ def test_text_diagram_without_qubits() -> None:
 
 
 def test_text_diagram_of_crossing_circuit_operations() -> None:
-    # CircuitOperations draw multi-line Unicode symbols even in ASCII mode, so the reader
-    # above cannot check them. Each of two overlapping ones must still get its own wire row.
+    # Each of two overlapping CircuitOperations must get its own wire row.
     a, b, c, d = cirq.LineQubit.range(4)
     op = cirq.CircuitOperation(cirq.FrozenCircuit(cirq.CZ(a, b)))
     for pairs in ([(a, c), (b, d)], [(a, d), (b, c)]):
