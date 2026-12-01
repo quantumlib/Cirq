@@ -18,7 +18,7 @@ DEFAULT_BOX_PADDING = 5.0  # Minimum inner padding in px on each side of a gate 
 
 _SINGLE_CHAR_FONTSIZE = 18
 _MULTI_CHAR_FONTSIZE = 14
-# Minimum content height (glyph height + 1 px box stroke) before adding 2 * box_padding. Covers all
+# Minimum content height (glyph height + 1 px box stroke) before adding 2 * box_padding. Covers
 # standard Cirq gate glyphs (18px capitals and 14px descenders & parentheses) without border
 # clipping at box_padding=0 while keeping standard circuits at a uniform integer box height.
 _MIN_BOX_CONTENT_HEIGHT = 16.0
@@ -312,6 +312,7 @@ def tdd_to_svg(
 
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
+
         t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
 
     for (xi, yi), v in tdd.entries.items():
