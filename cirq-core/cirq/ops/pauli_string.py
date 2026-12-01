@@ -1438,9 +1438,8 @@ class MutablePauliString(Generic[TKey]):
             and not isinstance(other, str)
             and not isinstance(other, linear_combinations.PauliSum)
         ):
-            if sign == +1:
-                other = iter(reversed(list(other)))
-            for item in other:
+            other_in_imul_order = reversed(list(other)) if sign == +1 else other
+            for item in other_in_imul_order:
                 if self._imul_helper(cast(PAULI_STRING_LIKE, item), sign) is NotImplemented:
                     return NotImplemented
         else:
