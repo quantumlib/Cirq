@@ -22,7 +22,7 @@
     "jsdom": "^29.1.1",
     "pixelmatch": "^7.0.0",
     "pngjs": "^7.0.0",
-    "puppeteer": "^24.23.0",
+    "puppeteer": "^25.18.1",
     "rimraf": "^6.0.1",
     "temp": "^0.9.4",
     "three": "^0.186.1",
