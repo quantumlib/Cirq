@@ -40,9 +40,28 @@ def _get_text_width(t: str) -> float:
 
 
 def _line(
-    x1: float, y1: float, x2: float, y2: float, stroke: str = 'black', strokewidth: float = 1
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    stroke: str = 'black',
+    strokewidth: float = 1,
+    *,
+    doubled: bool = False,
 ) -> str:
-    """Draw an SVG <line> segment."""
+    """Draw an SVG <line> segment, or two parallel segments if doubled.
+
+    When `doubled` is True, assumes an axis-aligned segment and returns two
+    concatenated `<line>` elements offset by ±DOUBLED_LINE_OFFSET along the
+    perpendicular axis. Callers must ensure `strokewidth < 2 * DOUBLED_LINE_OFFSET`
+    to preserve a visible gap between the paired lines.
+    """
+    if doubled:
+        # Lines in circuit diagrams are axis-aligned; offset perpendicular to the line.
+        dx, dy = (0.0, DOUBLED_LINE_OFFSET) if y1 == y2 else (DOUBLED_LINE_OFFSET, 0.0)
+        return _line(
+            x1 - dx, y1 - dy, x2 - dx, y2 - dy, stroke=stroke, strokewidth=strokewidth
+        ) + _line(x1 + dx, y1 + dy, x2 + dx, y2 + dy, stroke=stroke, strokewidth=strokewidth)
     return (
         f'<line x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}" '
         f'stroke="{stroke}" stroke-width="{strokewidth}" />'
@@ -210,7 +229,7 @@ def tdd_to_svg(
         yi = yi_map[yi]
         y = row_starts[yi] + row_heights[yi] / 2
 
-        t += f'<line x1="{x1}" x2="{x2}" y1="{y}" y2="{y}" stroke="black" stroke-width="1" />'
+        t += _line(x1, y, x2, y, doubled=doubled)
 
     for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
         yi1 = yi_map[yi1]
@@ -220,7 +239,9 @@ def tdd_to_svg(
 
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
-        t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
+
+        # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
+        t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
 
     for (xi, yi), v in tdd.entries.items():
         yi = yi_map[yi]
