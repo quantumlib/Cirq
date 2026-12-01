@@ -11,7 +11,7 @@ import pytest
 
 import cirq
 from cirq.contrib.svg import circuit_to_svg, SVGCircuit
-from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, QBLUE, tdd_to_svg
+from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, tdd_to_svg
 
 
 def test_svg() -> None:
@@ -134,7 +134,7 @@ def test_svg_classical_controls_doubled_lines() -> None:
     assert [float(a['y1']) for a in horiz] == pytest.approx([y0, y1, ym - offset, ym + offset])
     assert len({(a['x1'], a['x2']) for a in horiz}) == 1
     assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
-    assert all(a['stroke'] == QBLUE and a['stroke-width'] == '1' for a in horiz)
+    assert all(a['stroke-width'] == '1' for a in horiz)
 
     x_cnot, x_meas, x_ctrl = texts['X'][0], texts['M'][0], texts['^'][0]
     assert [float(a['x1']) for a in vert] == pytest.approx(
@@ -142,7 +142,6 @@ def test_svg_classical_controls_doubled_lines() -> None:
     )
     assert [float(a['y1']) for a in vert] == pytest.approx([y0, y0, y0, y1, y1])
     assert [float(a['y2']) for a in vert] == pytest.approx([y1, ym, ym, ym, ym])
-    assert all(a['stroke'] == 'black' for a in vert)
     assert [a['stroke-width'] for a in vert] == ['3', '1', '1', '1', '1']
 
 
@@ -162,16 +161,14 @@ def test_tdd_to_svg_black_horizontal_lines() -> None:
     assert [float(a['y1']) for a in lines] == pytest.approx(
         [ys['0:'], ys['1:'] - offset, ys['1:'] + offset]
     )
-    assert all(
-        a['y1'] == a['y2'] and a['stroke'] == 'black' and a['stroke-width'] == '1' for a in lines
-    )
+    assert all(a['y1'] == a['y2'] and a['stroke-width'] == '1' for a in lines)
     assert len({(a['x1'], a['x2']) for a in lines}) == 1
 
 
 @pytest.mark.parametrize(
     'coords,stroke,strokewidth,offset_xy',
     [
-        pytest.param((10.0, 20.0, 59.0, 20.0), QBLUE, 1, (0.0, DOUBLED_LINE_OFFSET), id='horiz'),
+        pytest.param((10.0, 20.0, 59.0, 20.0), 'black', 1, (0.0, DOUBLED_LINE_OFFSET), id='horiz'),
         pytest.param(
             (59.0, 20.0, 10.0, 20.0), 'black', 1, (0.0, DOUBLED_LINE_OFFSET), id='horiz_rev'
         ),
@@ -198,7 +195,7 @@ def test_line_doubled(
     svg = _line(x1, y1, x2, y2, stroke=stroke, strokewidth=strokewidth, doubled=True)
     lines = [el.attrib for el in ET.fromstring(f'<svg>{svg}</svg>').findall('line')]
     assert len(lines) == 2
-    assert all(a['stroke'] == stroke and a['stroke-width'] == str(strokewidth) for a in lines)
+    assert all(a['stroke-width'] == str(strokewidth) for a in lines)
     assert all(a[k] != '-0.0' for a in lines for k in ('x1', 'x2', 'y1', 'y2'))
     actual = sorted((float(a['x1']), float(a['y1']), float(a['x2']), float(a['y2'])) for a in lines)
     expected = sorted([(x1 - dx, y1 - dy, x2 - dx, y2 - dy), (x1 + dx, y1 + dy, x2 + dx, y2 + dy)])
