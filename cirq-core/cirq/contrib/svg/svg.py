@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import numbers
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -13,9 +15,26 @@ if TYPE_CHECKING:
 QBLUE = '#1967d2'
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
+DEFAULT_BOX_PADDING = 5.0  # Minimum inner padding in px on each side of a gate label.
+
+_SINGLE_CHAR_FONTSIZE = 18
+_MULTI_CHAR_FONTSIZE = 14
+_BOX_STROKE_WIDTH = 1
+# Minimum content height (glyph height + box stroke) before adding 2 * box_padding.
+# Covers all standard Cirq gate glyphs (18px capitals and 14px descenders/parentheses)
+# without border clipping at box_padding=0 while keeping standard circuits at a uniform
+# integer box height (26px at DEFAULT_BOX_PADDING=5.0).
+_MIN_BOX_CONTENT_HEIGHT = 16.0
+# Decoupled from box_padding so compact boxes do not shrink control dots below
+# the 5 px radius when ref_boxheight is derived.
+_CONTROL_RADIUS = 5.0
+# Margin in px on each side of qubit labels (column 0).
+_QUBIT_LABEL_PADDING = 5.0
+# Wire symbols drawn as fixed-size marks rather than boxed text.
+_UNBOXED_SYMBOLS = ('@', '×')
 
 
-def fixup_text(text: str) -> str:
+def _normalize_text(text: str) -> str:
     if '\n' in text:
         # https://github.com/quantumlib/Cirq/issues/4499
         # TODO: Visualize Custom MatrixGate
@@ -23,18 +42,68 @@ def fixup_text(text: str) -> str:
     # https://github.com/quantumlib/Cirq/issues/2905
     text = text.replace('[<virtual>]', '')
     text = text.replace('[cirq.VirtualTag()]', '')
+    return text
+
+
+def fixup_text(text: str) -> str:
+    text = _normalize_text(text)
     text = text.replace('&', '&amp;')
     text = text.replace('<', '&lt;').replace('>', '&gt;')
     return text
 
 
-def _get_text_width(t: str) -> float:
+def _validate_box_padding(box_padding: float) -> float:
+    """Return `box_padding` as a validated float, or raise ValueError."""
+    if not isinstance(box_padding, bool) and isinstance(box_padding, numbers.Real):
+        try:
+            value = float(box_padding)
+        except OverflowError as exc:
+            raise ValueError(
+                f'box_padding must be a finite, non-negative real number: {box_padding!r}'
+            ) from exc
+        if math.isfinite(value) and math.isfinite(2.0 * value) and value >= 0:
+            return 0.0 if value == 0 else value
+    raise ValueError(f'box_padding must be a finite, non-negative real number: {box_padding!r}')
+
+
+def _fontsize(text: str) -> int:
+    """Return the font size in px used to draw a boxed gate label."""
+    return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
+
+
+def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[float, float]:
+    """Return the measured (width, height) ink extents in px of normalized text `t`."""
+    normalized = _normalize_text(t)
+    if not normalized.strip():
+        return 0.0, 0.0
+    tp = matplotlib.textpath.TextPath((0, 0), normalized, size=fontsize, prop=FONT)
+    bb = tp.get_extents()
+    return float(bb.width), float(bb.height)
+
+
+def _get_text_width(
+    t: str,
+    fontsize: float = _MULTI_CHAR_FONTSIZE,
+    padding: float = _QUBIT_LABEL_PADDING,
+    stroke_width: float = 0.0,
+) -> float:
+    """Return the width in px of `t` plus `stroke_width` and `padding` on each side."""
     if t == '':  # in case of an empty moment
         return EMPTY_MOMENT_COLWIDTH
-    t = fixup_text(t)
-    tp = matplotlib.textpath.TextPath((0, 0), t, size=14, prop=FONT)
-    bb = tp.get_extents()
-    return bb.width + 10
+    text_w, _ = _get_text_extents(t, fontsize=fontsize)
+    return text_w + stroke_width + 2 * padding
+
+
+def _derive_box_height(tdd: cirq.TextDiagramDrawer, box_padding: float) -> float:
+    """Derive a uniform gate box height in px for `tdd` from `box_padding`."""
+    max_boxed_h = 0.0
+    for (xi, _), v in tdd.entries.items():
+        if xi == 0 or v.text == '' or v.text in _UNBOXED_SYMBOLS:
+            continue
+        _, text_h = _get_text_extents(v.text, fontsize=_fontsize(v.text))
+        max_boxed_h = max(max_boxed_h, text_h)
+    content_height = max(_MIN_BOX_CONTENT_HEIGHT, max_boxed_h + _BOX_STROKE_WIDTH)
+    return content_height + 2 * box_padding
 
 
 def _rect(
@@ -43,7 +112,7 @@ def _rect(
     boxwidth: float,
     boxheight: float,
     fill: str = 'white',
-    strokewidth: float = 1,
+    strokewidth: float = _BOX_STROKE_WIDTH,
 ):
     """Draw an SVG <rect> rectangle."""
     return (
@@ -52,17 +121,19 @@ def _rect(
     )
 
 
-def _text(x: float, y: float, text: str, fontsize: int = 14):
+def _text(
+    x: float, y: float, text: str, fontsize: int = _MULTI_CHAR_FONTSIZE, baseline: str = 'middle'
+):
     """Draw SVG <text> text."""
     return (
-        f'<text x="{x}" y="{y}" dominant-baseline="middle" '
+        f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
         f'font-family="{FONT}">{fixup_text(text)}</text>'
     )
 
 
 def _fit_horizontal(
-    tdd: cirq.TextDiagramDrawer, ref_boxwidth: float, col_padding: float
+    tdd: cirq.TextDiagramDrawer, ref_boxwidth: float, col_padding: float, box_padding: float
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
 
@@ -74,9 +145,19 @@ def _fit_horizontal(
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
     for (xi, _), v in tdd.entries.items():
-        tw = _get_text_width(v.text)
-        if tw > col_widths[xi]:
-            col_widths[xi] = max(ref_boxwidth, tw)
+        if xi == 0 or v.text == '':
+            # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
+            tw = _get_text_width(v.text)
+        elif v.text in _UNBOXED_SYMBOLS:
+            tw = 0.0
+        else:
+            tw = _get_text_width(
+                v.text,
+                fontsize=_fontsize(v.text),
+                padding=box_padding,
+                stroke_width=_BOX_STROKE_WIDTH,
+            )
+        col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
 
     for i in range(len(col_widths)):
         # horizontal_padding seems to only zero-out certain paddings
@@ -168,16 +249,50 @@ def _debug_spacing(col_starts, row_starts):  # pragma: no cover
 
 def tdd_to_svg(
     tdd: cirq.TextDiagramDrawer,
-    ref_boxwidth: float = 40,
-    ref_boxheight: float = 40,
+    ref_boxwidth: float | None = None,
+    ref_boxheight: float | None = None,
     col_padding: float = 20,
     row_padding: float = 10,
+    *,
+    box_padding: float = DEFAULT_BOX_PADDING,
 ) -> str:
+    """Render a text diagram drawer as SVG.
+
+    All lengths are in SVG user units (px).
+
+    Args:
+        tdd: The diagram to render.
+        ref_boxwidth: Minimum width of a gate box. When None (default),
+            derived from the resolved box height so single-character gates
+            render as squares.
+        ref_boxheight: Height of every gate box. When None (default),
+            derived from `box_padding` and the tallest boxed label.
+        col_padding: Horizontal space between adjacent columns.
+        row_padding: Vertical space between adjacent rows.
+        box_padding: Minimum inner whitespace (in SVG px) between a gate's
+            label and each inner border of its box. The vertical minimum
+            applies when `ref_boxheight` is None; an explicit `ref_boxheight`
+            fixes box height directly.
+
+    Returns:
+        An SVG string representing the diagram.
+
+    Raises:
+        ValueError: If `box_padding` is not a finite, non-negative real number
+            (or is a boolean).
+    """
+    box_padding = _validate_box_padding(box_padding)
+    control_radius = _CONTROL_RADIUS if ref_boxheight is None else ref_boxheight / 8
+    resolved_boxheight = (
+        _derive_box_height(tdd, box_padding) if ref_boxheight is None else ref_boxheight
+    )
+    resolved_boxwidth = resolved_boxheight if ref_boxwidth is None else ref_boxwidth
+
     row_starts, row_heights, yi_map = _fit_vertical(
-        tdd=tdd, ref_boxheight=ref_boxheight, row_padding=row_padding
+        tdd=tdd, ref_boxheight=resolved_boxheight, row_padding=row_padding
     )
     col_starts, col_widths = _fit_horizontal(
-        tdd=tdd, ref_boxwidth=ref_boxwidth, col_padding=col_padding
+        tdd=tdd, ref_boxwidth=resolved_boxwidth, col_padding=col_padding, box_padding=box_padding
     )
 
     t = (
@@ -221,7 +336,7 @@ def tdd_to_svg(
         x = col_starts[xi] + col_widths[xi] / 2
         y = row_starts[yi] + row_heights[yi] / 2
 
-        boxheight = ref_boxheight
+        boxheight = resolved_boxheight
         boxwidth = col_widths[xi] - tdd.horizontal_padding.get(xi, col_padding)
         boxx = x - boxwidth / 2
         boxy = y - boxheight / 2
@@ -233,7 +348,7 @@ def tdd_to_svg(
             continue
 
         if v.text == '@':
-            t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
+            t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
             continue
         if v.text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
@@ -242,8 +357,12 @@ def tdd_to_svg(
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
-        fontsize = 14 if len(v.text) > 1 and '\n' not in v.text else 18
-        t += _text(x, y, v.text, fontsize=fontsize)
+        fontsize = _fontsize(v.text)
+        # Single-character uppercase labels sit visibly high under 'middle' once
+        # boxes are compact, so center them with 'central'; multi-character
+        # labels with parentheses/descenders stay balanced under 'middle'.
+        baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
+        t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
 
     t += '</svg>'
     return t
@@ -261,19 +380,51 @@ class SVGCircuit:
     Jupyter will display the result of the last line in a cell. Often,
     this is repr(o) for an object. This class defines a magic method
     which will cause the circuit to be displayed as an SVG image.
+
+    Attributes:
+        circuit: The circuit to display.
+        box_padding: Minimum inner whitespace (in SVG px) between a gate's
+            label and each inner border of its box. Can be reassigned before
+            rendering; re-validated on `_repr_svg_()`.
     """
 
-    def __init__(self, circuit: cirq.Circuit):
+    def __init__(self, circuit: cirq.Circuit, *, box_padding: float = DEFAULT_BOX_PADDING):
+        """Inits SVGCircuit.
+
+        Args:
+            circuit: The circuit to display.
+            box_padding: Minimum inner whitespace (in SVG px) between a gate's
+                label and each inner border of its box.
+
+        Raises:
+            ValueError: If `box_padding` is not a finite, non-negative real
+                number (or is a boolean).
+        """
         self.circuit = circuit
+        self.box_padding = _validate_box_padding(box_padding)
 
     def _repr_svg_(self) -> str:
-        return circuit_to_svg(self.circuit)
+        return circuit_to_svg(self.circuit, box_padding=self.box_padding)
 
 
-def circuit_to_svg(circuit: cirq.Circuit) -> str:
-    """Render a circuit as SVG."""
+def circuit_to_svg(circuit: cirq.Circuit, *, box_padding: float = DEFAULT_BOX_PADDING) -> str:
+    """Render a circuit as SVG.
+
+    Args:
+        circuit: The circuit to render.
+        box_padding: Minimum inner whitespace (in SVG px) between a gate's
+            label and each inner border of its box.
+
+    Returns:
+        An SVG string representing the circuit.
+
+    Raises:
+        ValueError: If the circuit is empty, or if `box_padding` is not a
+            finite, non-negative real number (or is a boolean).
+    """
     _validate_circuit(circuit)
+    box_padding = _validate_box_padding(box_padding)
     tdd = circuit.to_text_diagram_drawer(transpose=False)
     if len(tdd.horizontal_lines) == 0:  # in circuits with no non-empty moments,return a blank SVG
         return '<svg></svg>'
-    return tdd_to_svg(tdd)
+    return tdd_to_svg(tdd, box_padding=box_padding)
