@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections
+import re
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -12,6 +14,14 @@ if TYPE_CHECKING:
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
+_CONTROL_VALUE_RE = re.compile(r'^\(\d+(?:,\d+)*\)$')
+_CONTROL_WRAPPERS = (('[', ']'), ('(While=', ')'), ('(If=', ')'), ('(conditions=[', '])'))
+_OPEN_FOR_CLOSE = {']': '[', ')': '('}
+
+
+def _strip_virtual_tags(text: str) -> str:
+    # https://github.com/quantumlib/Cirq/issues/2905
+    return text.replace('[<virtual>]', '').replace('[cirq.VirtualTag()]', '')
 
 
 def fixup_text(text: str) -> str:
@@ -19,18 +29,81 @@ def fixup_text(text: str) -> str:
         # https://github.com/quantumlib/Cirq/issues/4499
         # TODO: Visualize Custom MatrixGate
         return '?'
-    # https://github.com/quantumlib/Cirq/issues/2905
-    text = text.replace('[<virtual>]', '')
-    text = text.replace('[cirq.VirtualTag()]', '')
+    text = _strip_virtual_tags(text)
     text = text.replace('&', '&amp;')
     text = text.replace('<', '&lt;').replace('>', '&gt;')
     return text
 
 
+def _matching_open(text: str) -> int:
+    """Return the index of the `[` or `(` matching `text[-1]`, or -1."""
+    if not text or (open_ch := _OPEN_FOR_CLOSE.get(text[-1])) is None:
+        return -1
+    close_ch = text[-1]
+    depth = 0
+    for idx in range(len(text) - 1, -1, -1):
+        if text[idx] == close_ch:
+            depth += 1
+        elif text[idx] == open_ch:
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def _is_quantum_control_symbol(text: str) -> bool:
+    """Return True if `text` is a Cirq quantum control symbol (with optional wrappers)."""
+    # fixup_text replaces multiline labels with '?', so they never render as controls.
+    if '\n' in text:
+        return False
+    # Peel stacked Cirq wrapper suffixes ([tag], (If=...), (While=...), (conditions=[...])).
+    while (start := _matching_open(text)) > 0 and any(
+        text.startswith(pre, start)
+        and text.endswith(suf)
+        and len(text) - start > len(pre) + len(suf)
+        for pre, suf in _CONTROL_WRAPPERS
+    ):
+        text = text[:start]
+    # Standard '@', PauliInteractionGate negated-Z '(-@)', or ProductOfSums values '(0)'/'(0,1)'.
+    if text in ('@', '(-@)') or _CONTROL_VALUE_RE.match(text):
+        return True
+    # SumOfProducts controls: '@(01)', '@(eq)', '@(f(x))' (reject '@(a)+(b)' / '@(01)^0.5').
+    return (
+        text.startswith('@(') and text.endswith(')') and len(text) > 3 and _matching_open(text) == 1
+    )
+
+
+def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float]]:
+    """Return `(x, y)` coordinates of single-target quantum-controlled `X` cells.
+
+    Operates purely on `TextDiagramDrawer` symbols so `svg.py` stays decoupled
+    from `cirq.ops` and supports direct `tdd_to_svg` callers. Requires strictly
+    one `'X'` and at least one quantum control on a vertical connector span
+    (allowing classical-control `'^'` markers alongside quantum controls, while
+    keeping purely classical `X` and multi-`'X'` spans boxed).
+    """
+    by_col: dict[float, list[tuple[float, str]]] = collections.defaultdict(list)
+    for (xi, yi), entry in tdd.entries.items():
+        if xi != 0 and (text := _strip_virtual_tags(entry.text)):
+            by_col[xi].append((yi, text))
+
+    targets: set[tuple[float, float]] = set()
+    for line in tdd.vertical_lines:
+        if line.x == 0 or line.y1 == line.y2:
+            continue
+        y_lo, y_hi = min(line.y1, line.y2), max(line.y1, line.y2)
+        span = [(yi, text) for yi, text in by_col.get(line.x, ()) if y_lo <= yi <= y_hi]
+        x_ys = [yi for yi, text in span if text == 'X']
+        controls = [text for _, text in span if text not in ('X', '^')]
+        if len(x_ys) == 1 and controls and all(_is_quantum_control_symbol(t) for t in controls):
+            targets.add((line.x, x_ys[0]))
+    return targets
+
+
 def _get_text_width(t: str) -> float:
-    if t == '':  # in case of an empty moment
-        return EMPTY_MOMENT_COLWIDTH
     t = fixup_text(t)
+    if t == '':  # in case of an empty moment or virtual-tag-only entry
+        return EMPTY_MOMENT_COLWIDTH
     tp = matplotlib.textpath.TextPath((0, 0), t, size=14, prop=FONT)
     bb = tp.get_extents()
     return bb.width + 10
@@ -57,6 +130,22 @@ def _text(x: float, y: float, text: str, fontsize: int = 14):
         f'<text x="{x}" y="{y}" dominant-baseline="middle" '
         f'text-anchor="middle" font-size="{fontsize}px" '
         f'font-family="{FONT}">{fixup_text(text)}</text>'
+    )
+
+
+def _circled_plus(x: float, y: float, boxwidth: float, boxheight: float) -> str:
+    """Draw a circled-plus (⊕) SVG symbol centered at (x, y)."""
+    # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
+    scale = min(boxwidth, boxheight)
+    r = round(0.225 * scale, 2)
+    sw = round(0.05 * scale, 2)
+    cx, cy = round(x, 2), round(y, 2)
+    return (
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="black" fill="white" stroke-width="{sw}" />'
+        f'<line x1="{round(cx - r, 2)}" y1="{cy}" x2="{round(cx + r, 2)}" y2="{cy}" '
+        f'stroke="black" stroke-width="{sw}" />'
+        f'<line x1="{cx}" y1="{round(cy - r, 2)}" x2="{cx}" y2="{round(cy + r, 2)}" '
+        f'stroke="black" stroke-width="{sw}" />'
     )
 
 
@@ -209,11 +298,12 @@ def tdd_to_svg(
         x = col_starts[xi] + col_widths[xi] / 2
         t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
 
+    controlled_x_targets = _controlled_x_targets(tdd)
     for (xi, yi), v in tdd.entries.items():
-        yi = yi_map[yi]
+        y_idx = yi_map[yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
-        y = row_starts[yi] + row_heights[yi] / 2
+        y = row_starts[y_idx] + row_heights[y_idx] / 2
 
         boxheight = ref_boxheight
         boxwidth = col_widths[xi] - tdd.horizontal_padding.get(xi, col_padding)
@@ -226,13 +316,17 @@ def tdd_to_svg(
             t += _text(x, y, v.text)
             continue
 
-        if v.text == '@':
+        clean_text = _strip_virtual_tags(v.text)
+        if clean_text == '@':
             t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
             continue
-        if v.text == '×':
+        if clean_text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
             continue
-        if v.text == '':
+        if clean_text == '':
+            continue
+        if (xi, yi) in controlled_x_targets:
+            t += _circled_plus(x, y, boxwidth, boxheight)
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
