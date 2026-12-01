@@ -254,6 +254,7 @@ def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
         # Conservative fallback: unbalanced brackets inside a tag are not peeled.
         ('unbalanced_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a]b'))),
         ('tagged_target', cirq.Circuit(cirq.ControlledOperation([a], cirq.X(b).with_tags('t')))),
+        ('multiline_control_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a\nb'))),
     ]
 
 
@@ -313,3 +314,18 @@ def test_circled_plus_geometry_alignment_and_z_order() -> None:
     )
     assert (r_wide, sw_wide) == pytest.approx((r_tall, sw_tall))
     assert r_wide < 9.0
+
+
+def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> None:
+    tdd = cirq.TextDiagramDrawer()
+    tdd.write(0, 0, '@')
+    tdd.write(0, 1, 'X')
+    tdd.write(1, 0, 'X')
+    tdd.horizontal_line(0, 0, 1)
+    tdd.horizontal_line(1, 0, 1)
+    tdd.vertical_line(0, 0, 1)
+    tdd.vertical_line(1, 0, 0)
+
+    root = ET.fromstring(svg_module.tdd_to_svg(tdd))
+    assert _circled_pluses(root) == []
+    assert _boxed_labels(root) == ['X']
