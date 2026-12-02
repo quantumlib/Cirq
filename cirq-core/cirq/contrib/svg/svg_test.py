@@ -123,43 +123,58 @@ def test_named_qubit_name_is_quoted():
     assert "&lt;a, &amp;b, &gt;c, some name" in svg
 
 
-def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit]]:
-    a, b, c = cirq.LineQubit.range(3)
+def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
+    a, b, c, d = cirq.LineQubit.range(4)
     qd0, qd1 = cirq.LineQid(0, dimension=3), cirq.LineQid(1, dimension=2)
     cond = cirq.SympyCondition(sympy.Eq(sympy.Symbol('m') + 1, 2))
     sop = [(0, 1), (1, 0)]
     return [
-        ('cnot', cirq.Circuit(cirq.CNOT(a, b))),
-        ('cnot_reversed', cirq.Circuit(cirq.CNOT(b, a))),
-        ('toffoli_middle', cirq.Circuit(cirq.TOFFOLI(a, c, b))),
-        ('zero_control', cirq.Circuit(cirq.X.controlled(control_values=[0]).on(a, b))),
+        ('cnot', cirq.Circuit(cirq.CNOT(a, b)), 1),
+        ('cnot_reversed', cirq.Circuit(cirq.CNOT(b, a)), 1),
+        (
+            'multiple_cnots',
+            cirq.Circuit(
+                cirq.Moment(cirq.CNOT(a, b), cirq.CNOT(c, d)), cirq.Moment(cirq.CNOT(b, c))
+            ),
+            3,
+        ),
+        ('toffoli_middle', cirq.Circuit(cirq.TOFFOLI(a, c, b)), 1),
+        ('zero_control', cirq.Circuit(cirq.X.controlled(control_values=[0]).on(a, b)), 1),
         (
             'multi_value_qudit',
             cirq.Circuit(
                 cirq.X.controlled(control_values=[[0, 1]], control_qid_shape=(3,)).on(qd0, qd1)
             ),
+            1,
         ),
         (
             'sop_unnamed',
             cirq.Circuit(cirq.X.controlled(control_values=cirq.SumOfProducts(sop)).on(a, b, c)),
+            1,
         ),
         (
             'sop_one_char_name',
             cirq.Circuit(
                 cirq.X.controlled(control_values=cirq.SumOfProducts(sop, name='a')).on(a, b, c)
             ),
+            1,
         ),
         (
             'sop_nested_parens',
             cirq.Circuit(
                 cirq.X.controlled(control_values=cirq.SumOfProducts(sop, name='f(x)')).on(a, b, c)
             ),
+            1,
         ),
-        ('neg_z_x', cirq.Circuit(cirq.PauliInteractionGate(cirq.Z, True, cirq.X, False).on(a, b))),
-        ('virtual_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags(cirq.VirtualTag()))),
-        ('nested_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a[b]'))),
-        ('stacked_while', cirq.Circuit(cirq.While('m', cirq.CNOT(a, b).with_tags('t')))),
-        ('if_sympy', cirq.Circuit(cirq.If(cond, cirq.CNOT(a, b).with_tags('t')))),
+        (
+            'neg_z_x',
+            cirq.Circuit(cirq.PauliInteractionGate(cirq.Z, True, cirq.X, False).on(a, b)),
+            1,
+        ),
+        ('virtual_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags(cirq.VirtualTag())), 1),
+        ('nested_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a[b]')), 1),
+        ('stacked_while', cirq.Circuit(cirq.While('m', cirq.CNOT(a, b).with_tags('t'))), 1),
+        ('if_sympy', cirq.Circuit(cirq.If(cond, cirq.CNOT(a, b).with_tags('t'))), 1),
         (
             'stacked_conditions',
             cirq.Circuit(
@@ -168,20 +183,23 @@ def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit]]:
                 .with_classical_controls(cond)
                 .with_tags('t')
             ),
+            1,
         ),
         (
             'measured_classical',
             cirq.Circuit(cirq.measure(c, key='m'), cirq.If('m', cirq.CNOT(a, b))),
+            1,
         ),
     ]
 
 
 @pytest.mark.parametrize(
-    'circuit', [pytest.param(c, id=name) for name, c in _controlled_x_circuits()]
+    'circuit,expected_count',
+    [pytest.param(c, count, id=name) for name, c, count in _controlled_x_circuits()],
 )
-def test_controlled_x_renders_circled_plus(circuit: cirq.Circuit) -> None:
+def test_controlled_x_renders_circled_plus(circuit: cirq.Circuit, expected_count: int) -> None:
     svg = circuit_to_svg(circuit)
-    assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
+    assert len(_CIRCLED_PLUS_RE.findall(svg)) == expected_count
     boxed = _BOXED_LABEL_RE.findall(svg)
     assert 'X' not in boxed
     assert '@' not in boxed
