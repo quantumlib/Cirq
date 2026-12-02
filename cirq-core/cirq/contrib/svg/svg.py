@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -171,6 +172,8 @@ def tdd_to_svg(
     ref_boxheight: float = 40,
     col_padding: float = 20,
     row_padding: float = 10,
+    *,
+    qudit_rows: Collection[float] = (),
 ) -> str:
     row_starts, row_heights, yi_map = _fit_vertical(
         tdd=tdd, ref_boxheight=ref_boxheight, row_padding=row_padding
@@ -209,8 +212,8 @@ def tdd_to_svg(
         x = col_starts[xi] + col_widths[xi] / 2
         t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
 
-    for (xi, yi), v in tdd.entries.items():
-        yi = yi_map[yi]
+    for (xi, raw_yi), v in tdd.entries.items():
+        yi = yi_map[raw_yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
         y = row_starts[yi] + row_heights[yi] / 2
@@ -228,6 +231,14 @@ def tdd_to_svg(
 
         if v.text == '@':
             t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
+            continue
+        if v.text == '(0)' and raw_yi not in qudit_rows:
+            stroke_width = 1.5
+            r = ref_boxheight / 8 - stroke_width / 2
+            t += (
+                f'<circle cx="{x}" cy="{y}" r="{r}" '
+                f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
+            )
             continue
         if v.text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
@@ -270,4 +281,6 @@ def circuit_to_svg(circuit: cirq.Circuit) -> str:
     tdd = circuit.to_text_diagram_drawer(transpose=False)
     if len(tdd.horizontal_lines) == 0:  # in circuits with no non-empty moments,return a blank SVG
         return '<svg></svg>'
-    return tdd_to_svg(tdd)
+    qubit_ys = sorted({h.y for h in tdd.horizontal_lines if h.x1 == 0 and not h.doubled})
+    qudit_rows = {y for y, q in zip(qubit_ys, sorted(circuit.all_qubits())) if q.dimension != 2}
+    return tdd_to_svg(tdd, qudit_rows=qudit_rows)
