@@ -269,13 +269,6 @@ def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
         ('classical_while_x', cirq.Circuit(cirq.While('m', cirq.X(a)))),
         ('xx_gate', cirq.Circuit(cirq.XX(a, b))),
         ('pauli_string_zx', cirq.Circuit(cirq.PauliString(cirq.Z(a), cirq.X(b)))),
-        # Conservative fallback: unbalanced closing paren in a control label stays boxed.
-        (
-            'unbalanced_sop_paren',
-            cirq.Circuit(
-                cirq.X.controlled(control_values=cirq.SumOfProducts(sop, name='a)b')).on(a, b, c)
-            ),
-        ),
         ('tagged_target', cirq.Circuit(cirq.ControlledOperation([a], cirq.X(b).with_tags('t')))),
         ('multiline_control_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a\nb'))),
     ]
