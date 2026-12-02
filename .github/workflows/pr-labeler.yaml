@@ -47,7 +47,6 @@ jobs:
   label-pr-size:
     if: github.repository_owner == 'quantumlib'
     name: Update PR size labels
-    needs: ['label-pr-area']
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -63,6 +62,7 @@ jobs:
       - name: Check out a copy of the git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: |
             ./dev_tools/ci/size-labeler.sh
 
@@ -78,7 +78,6 @@ jobs:
       github.event.action == 'opened' &&
       github.event.pull_request.user.login == 'dependabot[bot]'
     name: Convert dependabot PR to draft
-    needs: ['label-pr-area']
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -105,6 +104,7 @@ jobs:
       - name: Check out labeler configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{github.event.repository.default_branch}}
           sparse-checkout: |
             .github/labeler.yaml
