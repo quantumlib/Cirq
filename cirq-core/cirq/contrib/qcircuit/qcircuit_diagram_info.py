@@ -14,9 +14,18 @@
 
 from __future__ import annotations
 
-from cirq import ops, protocols
+from cirq import _compat, ops, protocols
+
+_DEPRECATION_DEADLINE = 'v1.9'
+_DEPRECATION_FIX_MSG = (
+    'cirq.contrib.qcircuit is deprecated. Use cirq.contrib.quantikz instead. '
+    'For more details or to provide feedback see '
+    'https://github.com/quantumlib/Cirq/issues/8355.'
+)
+_DEPRECATION_MATCH = r'cirq\.contrib\.qcircuit is deprecated'
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def escape_text_for_latex(text: str) -> str:
     escaped = (
         text.replace('\\', r'\textbackslash{}')
@@ -33,6 +42,7 @@ def escape_text_for_latex(text: str) -> str:
     return r'\text{' + escaped + '}'
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def get_multigate_parameters(args: protocols.CircuitDiagramInfoArgs) -> tuple[int, int] | None:
     if (args.label_map is None) or (args.known_qubits is None):
         return None
@@ -45,6 +55,7 @@ def get_multigate_parameters(args: protocols.CircuitDiagramInfoArgs) -> tuple[in
     return min_index, n_qubits
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def hardcoded_qcircuit_diagram_info(op: ops.Operation) -> protocols.CircuitDiagramInfo | None:
     if not isinstance(op, ops.GateOperation):
         return None
@@ -64,16 +75,19 @@ def hardcoded_qcircuit_diagram_info(op: ops.Operation) -> protocols.CircuitDiagr
     return protocols.CircuitDiagramInfo(symbols) if symbols else None
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def convert_text_diagram_info_to_qcircuit_diagram_info(
     info: protocols.CircuitDiagramInfo,
 ) -> protocols.CircuitDiagramInfo:
-    labels = [escape_text_for_latex(e) for e in info.wire_symbols]
+    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
+        labels = [escape_text_for_latex(e) for e in info.wire_symbols]
     if info.exponent != 1:
         labels[0] += '^{' + str(info.exponent) + '}'
     symbols = tuple(r'\gate{' + l + '}' for l in labels)
     return protocols.CircuitDiagramInfo(symbols)
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def multigate_qcircuit_diagram_info(
     op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
 ) -> protocols.CircuitDiagramInfo | None:
@@ -82,16 +96,17 @@ def multigate_qcircuit_diagram_info(
     ):
         return None
 
-    multigate_parameters = get_multigate_parameters(args)
-    if multigate_parameters is None:
-        return None
+    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
+        multigate_parameters = get_multigate_parameters(args)
+        if multigate_parameters is None:
+            return None
 
-    info = protocols.circuit_diagram_info(op, args, default=None)
+        info = protocols.circuit_diagram_info(op, args, default=None)
 
-    min_index, n_qubits = multigate_parameters
-    name = escape_text_for_latex(
-        str(op.gate).rsplit('**', 1)[0] if isinstance(op, ops.GateOperation) else str(op)
-    )
+        min_index, n_qubits = multigate_parameters
+        name = escape_text_for_latex(
+            str(op.gate).rsplit('**', 1)[0] if isinstance(op, ops.GateOperation) else str(op)
+        )
     if (info is not None) and (info.exponent != 1):
         name += '^{' + str(info.exponent) + '}'
     box = r'\multigate{' + str(n_qubits - 1) + '}{' + name + '}'
@@ -103,6 +118,7 @@ def multigate_qcircuit_diagram_info(
     return protocols.CircuitDiagramInfo(symbols, connected=False)
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def fallback_qcircuit_diagram_info(
     op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
 ) -> protocols.CircuitDiagramInfo:
@@ -113,15 +129,18 @@ def fallback_qcircuit_diagram_info(
         n_qubits = len(op.qubits)
         symbols = tuple(f'#{i + 1}' if i else name for i in range(n_qubits))
         info = protocols.CircuitDiagramInfo(symbols)
-    return convert_text_diagram_info_to_qcircuit_diagram_info(info)
+    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
+        return convert_text_diagram_info_to_qcircuit_diagram_info(info)
 
 
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def get_qcircuit_diagram_info(
     op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
 ) -> protocols.CircuitDiagramInfo:
-    info = hardcoded_qcircuit_diagram_info(op)
-    if info is None:
-        info = multigate_qcircuit_diagram_info(op, args)
-    if info is None:
-        info = fallback_qcircuit_diagram_info(op, args)
+    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
+        info = hardcoded_qcircuit_diagram_info(op)
+        if info is None:
+            info = multigate_qcircuit_diagram_info(op, args)
+        if info is None:
+            info = fallback_qcircuit_diagram_info(op, args)
     return info
