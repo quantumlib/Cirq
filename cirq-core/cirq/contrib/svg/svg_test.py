@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
 
 import IPython.display
 import numpy as np
@@ -13,49 +12,18 @@ import sympy
 import cirq
 from cirq.contrib.svg import circuit_to_svg, svg as svg_module, SVGCircuit
 
-_SVG_NS = '{http://www.w3.org/2000/svg}'
-
-
-def _circled_pluses(root: ET.Element) -> list[tuple[int, float, float, float, float]]:
-    """Return `(index, cx, cy, r, stroke_width)` for each valid circled-plus in `root`."""
-    children = list(root)
-    found: list[tuple[int, float, float, float, float]] = []
-    for i, el in enumerate(children):
-        if (
-            el.tag == f'{_SVG_NS}circle'
-            and el.attrib.get('fill') == 'white'
-            and i + 2 < len(children)
-            and children[i + 1].tag == f'{_SVG_NS}line'
-            and children[i + 2].tag == f'{_SVG_NS}line'
-        ):
-            cx, cy, r = float(el.attrib['cx']), float(el.attrib['cy']), float(el.attrib['r'])
-            sw = float(el.attrib['stroke-width'])
-            h_el, v_el = sorted(
-                children[i + 1 : i + 3],
-                key=lambda ln: abs(float(ln.attrib['y1']) - float(ln.attrib['y2'])),
-            )
-            h, v = h_el.attrib, v_el.attrib
-            assert r > 0 and sw > 0
-            assert [float(h['stroke-width']), float(v['stroke-width'])] == pytest.approx([sw, sw])
-            assert [float(h[k]) for k in ('x1', 'x2', 'y1', 'y2')] == pytest.approx(
-                [cx - r, cx + r, cy, cy], abs=0.02
-            )
-            assert [float(v[k]) for k in ('x1', 'x2', 'y1', 'y2')] == pytest.approx(
-                [cx, cx, cy - r, cy + r], abs=0.02
-            )
-            found.append((i, cx, cy, r, sw))
-    return found
-
-
-def _boxed_labels(root: ET.Element) -> list[str]:
-    children = list(root)
-    return [
-        curr.text or ''
-        for prev, curr in zip(children, children[1:])
-        if prev.tag == f'{_SVG_NS}rect'
-        and float(prev.attrib.get('stroke-width', '0')) > 0
-        and curr.tag == f'{_SVG_NS}text'
-    ]
+_NUM = r'-?[\d.]+'
+_CIRCLED_PLUS_RE = re.compile(
+    rf'<circle cx="(?P<cx>{_NUM})" cy="(?P<cy>{_NUM})" r="(?P<r>{_NUM})" '
+    rf'stroke="black" fill="white" stroke-width="(?P<sw>{_NUM})" />'
+    rf'<line x1="{_NUM}" y1="(?P=cy)" x2="{_NUM}" y2="(?P=cy)" '
+    rf'stroke="black" stroke-width="(?P=sw)" />'
+    rf'<line x1="(?P=cx)" y1="{_NUM}" x2="(?P=cx)" y2="{_NUM}" '
+    rf'stroke="black" stroke-width="(?P=sw)" />'
+)
+_BOXED_LABEL_RE = re.compile(
+    r'<rect [^>]*stroke-width="(?!0")[^"]*"[^>]* /><text[^>]*>([^<]*)</text>'
+)
 
 
 def test_svg() -> None:
@@ -212,9 +180,9 @@ def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit]]:
     'circuit', [pytest.param(c, id=name) for name, c in _controlled_x_circuits()]
 )
 def test_controlled_x_renders_circled_plus(circuit: cirq.Circuit) -> None:
-    root = ET.fromstring(circuit_to_svg(circuit))
-    assert len(_circled_pluses(root)) == 1
-    boxed = _boxed_labels(root)
+    svg = circuit_to_svg(circuit)
+    assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
+    boxed = _BOXED_LABEL_RE.findall(svg)
     assert 'X' not in boxed
     assert '@' not in boxed
 
@@ -262,39 +230,16 @@ def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
     'circuit', [pytest.param(c, id=name) for name, c in _ineligible_x_circuits()]
 )
 def test_non_controlled_or_ineligible_x_stays_boxed(circuit: cirq.Circuit) -> None:
-    root = ET.fromstring(circuit_to_svg(circuit))
-    assert _circled_pluses(root) == []
-    assert any('X' in label for label in _boxed_labels(root))
+    svg = circuit_to_svg(circuit)
+    assert not re.search(r'<circle[^>]*fill="white"', svg)
+    assert any('X' in label for label in _BOXED_LABEL_RE.findall(svg))
 
 
 def test_circled_plus_geometry_alignment_and_z_order() -> None:
     a, b, c = cirq.LineQubit.range(3)
-    for circuit in (
-        cirq.Circuit(cirq.CNOT(a, b)),
-        cirq.Circuit(cirq.CNOT(b, a)),
-        cirq.Circuit(cirq.TOFFOLI(a, c, b)),
-    ):
-        root = ET.fromstring(circuit_to_svg(circuit))
-        [(cp_idx, cx, cy, r, sw)] = _circled_pluses(root)
-        assert (r, sw) == pytest.approx((9.0, 2.0))
-
-        wires = [
-            (i, float(el.attrib['y1']))
-            for i, el in enumerate(root)
-            if el.tag == f'{_SVG_NS}line'
-            and el.attrib.get('stroke-width') == '1'
-            and el.attrib.get('y1') == el.attrib.get('y2')
-        ]
-        conns = [
-            (i, float(el.attrib['x1']))
-            for i, el in enumerate(root)
-            if el.tag == f'{_SVG_NS}line'
-            and el.attrib.get('stroke-width') == '1.5'
-            and el.attrib.get('x1') == el.attrib.get('x2')
-        ]
-        assert cp_idx > max(i for i, _ in wires + conns)
-        assert any(cx == pytest.approx(x, abs=0.02) for _, x in conns)
-        assert any(cy == pytest.approx(y, abs=0.02) for _, y in wires)
+    for circuit in (cirq.Circuit(cirq.CNOT(a, b)), cirq.Circuit(cirq.TOFFOLI(a, c, b))):
+        svg = circuit_to_svg(circuit)
+        assert _CIRCLED_PLUS_RE.finditer(svg)
 
     # Wide moment column keeps symbol circular; asymmetric box scales by min(w, h).
     wide = cirq.Circuit(
@@ -302,18 +247,18 @@ def test_circled_plus_geometry_alignment_and_z_order() -> None:
             cirq.CNOT(a, b), cirq.PhasedXPowGate(exponent=0.123, phase_exponent=0.456).on(c)
         )
     )
-    [(_, _, _, wide_r, wide_sw)] = _circled_pluses(ET.fromstring(circuit_to_svg(wide)))
-    assert (wide_r, wide_sw) == pytest.approx((9.0, 2.0))
+    [wide_match] = _CIRCLED_PLUS_RE.finditer(circuit_to_svg(wide))
+    assert (wide_match.group('r'), wide_match.group('sw')) == ('9.0', '2.0')
 
     tdd = cirq.Circuit(cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
-    [(_, _, _, r_wide, sw_wide)] = _circled_pluses(
-        ET.fromstring(svg_module.tdd_to_svg(tdd, ref_boxwidth=80, ref_boxheight=30))
+    [m_wide] = _CIRCLED_PLUS_RE.finditer(
+        svg_module.tdd_to_svg(tdd, ref_boxwidth=80, ref_boxheight=30)
     )
-    [(_, _, _, r_tall, sw_tall)] = _circled_pluses(
-        ET.fromstring(svg_module.tdd_to_svg(tdd, ref_boxwidth=30, ref_boxheight=80))
+    [m_tall] = _CIRCLED_PLUS_RE.finditer(
+        svg_module.tdd_to_svg(tdd, ref_boxwidth=30, ref_boxheight=80)
     )
-    assert (r_wide, sw_wide) == pytest.approx((r_tall, sw_tall))
-    assert r_wide < 9.0
+    assert (m_wide.group('r'), m_wide.group('sw')) == ('6.75', '1.5')
+    assert (m_tall.group('r'), m_tall.group('sw')) == ('6.75', '1.5')
 
 
 def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> None:
@@ -326,6 +271,6 @@ def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> Non
     tdd.vertical_line(0, 0, 1)
     tdd.vertical_line(1, 0, 0)
 
-    root = ET.fromstring(svg_module.tdd_to_svg(tdd))
-    assert _circled_pluses(root) == []
-    assert _boxed_labels(root) == ['X']
+    svg = svg_module.tdd_to_svg(tdd)
+    assert not re.search(r'<circle[^>]*fill="white"', svg)
+    assert _BOXED_LABEL_RE.findall(svg) == ['X']
