@@ -14,9 +14,11 @@ if TYPE_CHECKING:
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
-_CONTROL_VALUE_RE = re.compile(r'^\(\d+(?:,\d+)*\)$')
-_CONTROL_WRAPPERS = (('[', ']'), ('(While=', ')'), ('(If=', ')'), ('(conditions=[', '])'))
-_OPEN_FOR_CLOSE = {']': '[', ')': '('}
+# Base Cirq quantum control prefixes: '@' (standard / SumOfProducts), '(-@)'
+# (negated-Z PauliInteractionGate), or '(0)'/'(0,1)' (ProductOfSums), followed
+# only by end-of-string or a wrapper/name delimiter ('[' or '('), never '^'.
+_CONTROL_PREFIX_RE = re.compile(r'^(?:@|\(-@\)|\(\d+(?:,\d+)*\))(?=$|[\[(])')
+_CONTROL_END_CHARS = '@)]'
 
 
 def _strip_virtual_tags(text: str) -> str:
@@ -35,42 +37,28 @@ def fixup_text(text: str) -> str:
     return text
 
 
-def _matching_open(text: str) -> int:
-    """Return the index of the `[` or `(` matching `text[-1]`, or -1."""
-    if not text or (open_ch := _OPEN_FOR_CLOSE.get(text[-1])) is None:
-        return -1
-    close_ch = text[-1]
-    depth = 0
-    for idx in range(len(text) - 1, -1, -1):
-        if text[idx] == close_ch:
-            depth += 1
-        elif text[idx] == open_ch:
-            depth -= 1
-            if depth == 0:
-                return idx
-    return -1
-
-
 def _is_quantum_control_symbol(text: str) -> bool:
-    """Return True if `text` is a Cirq quantum control symbol (with optional wrappers)."""
+    """Return True if `text` is a Cirq quantum control symbol without an exponent.
+
+    Relies on Cirq's diagram pipeline appending formatted exponents (`^...`) last,
+    after tags (`[...]`) and classical/control-flow wrappers (`(...)`). Thus
+    unparenthesized exponents fail the trailing-delimiter check, and `)`-terminated
+    exponents (e.g. `^(a + b)`, `^f(t)`) fail the boundary check before `(`.
+    """
     # fixup_text replaces multiline labels with '?', so they never render as controls.
-    if '\n' in text:
+    if '\n' in text or not _CONTROL_PREFIX_RE.match(text) or text[-1] not in _CONTROL_END_CHARS:
         return False
-    # Peel stacked Cirq wrapper suffixes ([tag], (If=...), (While=...), (conditions=[...])).
-    while (start := _matching_open(text)) > 0 and any(
-        text.startswith(pre, start)
-        and text.endswith(suf)
-        and len(text) - start > len(pre) + len(suf)
-        for pre, suf in _CONTROL_WRAPPERS
-    ):
-        text = text[:start]
-    # Standard '@', PauliInteractionGate negated-Z '(-@)', or ProductOfSums values '(0)'/'(0,1)'.
-    if text in ('@', '(-@)') or _CONTROL_VALUE_RE.match(text):
-        return True
-    # SumOfProducts controls: '@(01)', '@(eq)', '@(f(x))' (reject '@(a)+(b)' / '@(01)^0.5').
-    return (
-        text.startswith('@(') and text.endswith(')') and len(text) > 3 and _matching_open(text) == 1
-    )
+    if text[-1] == ')':
+        depth = 0
+        for idx in range(len(text) - 1, -1, -1):
+            if text[idx] == ')':
+                depth += 1
+            elif text[idx] == '(':
+                depth -= 1
+                if depth == 0:
+                    return idx == 0 or text[idx - 1] in _CONTROL_END_CHARS
+        return False
+    return True
 
 
 def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float]]:
