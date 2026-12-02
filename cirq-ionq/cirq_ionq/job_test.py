@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import json
-import warnings
 from unittest import mock
 
 import pytest
@@ -87,17 +86,16 @@ def test_job_results_qpu():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu',
         'metadata': {'shots': 1000, 'measurement0': f'a{chr(31)}0,1'},
-        'warning': {'messages': ['foo', 'bar']},
     }
     job = ionq.Job(mock_client, job_dict)
-    with warnings.catch_warnings(record=True) as w:
-        results = job.results()
-        assert len(w) == 2
-        assert "foo" in str(w[0].message)
-        assert "bar" in str(w[1].message)
+    results = job.results()
+    mock_client.get_results.assert_called_once_with(
+        job_id='my_id', sharpen=None, extra_query_params=None, batch_mode=False
+    )
     expected = ionq.QPUResult({0: 600, 1: 400}, 2, {'a': [0, 1]})
     assert results == expected
 
@@ -111,6 +109,7 @@ def test_batch_job_results_qpu():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.multi-circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu',
         'metadata': {
@@ -120,14 +119,12 @@ def test_batch_job_results_qpu():
             ),
             'qubit_numbers': json.dumps([2, 1]),
         },
-        'warning': {'messages': ['foo', 'bar']},
     }
     job = ionq.Job(mock_client, job_dict)
-    with warnings.catch_warnings(record=True) as w:
-        results = job.results()
-        assert len(w) == 2
-        assert "foo" in str(w[0].message)
-        assert "bar" in str(w[1].message)
+    results = job.results()
+    mock_client.get_results.assert_called_once_with(
+        job_id='my_id', sharpen=None, extra_query_params=None, batch_mode=True
+    )
     expected_0 = ionq.QPUResult({0: 600, 1: 400}, 2, {'a': [0, 1]})
     expected_1 = ionq.QPUResult({1: 1000}, 1, {'a': [0]})
     assert results[0] == expected_0
@@ -140,6 +137,7 @@ def test_job_results_rounding_qpu():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu',
         'metadata': {'shots': 5000, 'measurement0': f'a{chr(31)}0,1'},
@@ -152,15 +150,16 @@ def test_job_results_rounding_qpu():
 
 
 def test_job_results_failed():
-    job_dict = {'id': 'my_id', 'status': 'failed', 'failure': {'error': 'too many qubits'}}
+    failure = {'code': 'InvalidInput', 'message': 'too many qubits'}
+    job_dict = {'id': 'my_id', 'status': 'failed', 'failure': failure}
     job = ionq.Job(None, job_dict)
-    with pytest.raises(RuntimeError, match='too many qubits'):
+    with pytest.raises(RuntimeError, match='InvalidInput: too many qubits'):
         _ = job.results()
     assert job.status() == 'failed'
 
 
 def test_job_results_failed_no_error_message():
-    job_dict = {'id': 'my_id', 'status': 'failed', 'failure': {}}
+    job_dict = {'id': 'my_id', 'status': 'failed', 'failure': None}
     job = ionq.Job(None, job_dict)
     with pytest.raises(RuntimeError, match='failed'):
         _ = job.results()
@@ -173,6 +172,7 @@ def test_job_results_qpu_endianness():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu',
         'metadata': {'shots': 1000},
@@ -190,6 +190,7 @@ def test_batch_job_results_qpu_endianness():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.multi-circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu',
         'metadata': {
@@ -209,6 +210,7 @@ def test_job_results_qpu_target_endianness():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu.target',
         'metadata': {'shots': 1000},
@@ -227,6 +229,7 @@ def test_batch_job_results_qpu_target_endianness():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.multi-circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'qpu.target',
         'metadata': {
@@ -247,6 +250,7 @@ def test_job_results_poll(mock_sleep):
     completed_job = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '1'},
         'backend': 'qpu',
         'metadata': {'shots': 1000},
@@ -273,7 +277,8 @@ def test_job_results_poll_timeout(mock_sleep):
 
 @mock.patch('time.sleep', return_value=None)
 def test_job_results_poll_timeout_with_error_message(mock_sleep):
-    ready_job = {'id': 'my_id', 'status': 'failure', 'failure': {'error': 'too many qubits'}}
+    failure = {'code': 'InvalidInput', 'message': 'too many qubits'}
+    ready_job = {'id': 'my_id', 'status': 'failure', 'failure': failure}
     mock_client = mock.MagicMock()
     mock_client.get_job.return_value = ready_job
     job = ionq.Job(mock_client, ready_job)
@@ -288,6 +293,7 @@ def test_job_results_simulator():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '1'},
         'backend': 'simulator',
         'metadata': {'shots': '100'},
@@ -306,6 +312,7 @@ def test_batch_job_results_simulator():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.multi-circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'simulator',
         'metadata': {
@@ -330,6 +337,7 @@ def test_job_results_simulator_endianness():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'simulator',
         'metadata': {'shots': '100'},
@@ -347,6 +355,7 @@ def test_batch_job_results_simulator_endianness():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.multi-circuit.v1',
         'stats': {'qubits': '2'},
         'backend': 'simulator',
         'metadata': {
@@ -366,6 +375,7 @@ def test_job_sharpen_results():
     job_dict = {
         'id': 'my_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '1'},
         'backend': 'simulator',
         'metadata': {'shots': '100'},
@@ -423,7 +433,7 @@ def test_job_fields_cannot_get_status():
         'backend': 'qpu',
         'name': 'bacon',
         'stats': {'qubits': '5'},
-        'status': 'running',
+        'status': 'started',
         'metadata': {'shots': 1000},
     }
     mock_client = mock.MagicMock()
@@ -445,7 +455,7 @@ def test_job_fields_update_status():
         'backend': 'qpu',
         'name': 'bacon',
         'stats': {'qubits': '5'},
-        'status': 'running',
+        'status': 'started',
         'metadata': {'shots': 1000},
     }
     mock_client = mock.MagicMock()
