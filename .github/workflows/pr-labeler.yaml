@@ -41,7 +41,7 @@ on:
         description: 'Turn on shell script debugging'
         type: boolean
 
-permissions: read-all
+permissions: {}
 
 jobs:
   label-pr-size:
