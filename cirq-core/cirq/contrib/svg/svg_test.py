@@ -131,17 +131,21 @@ def test_svg_classical_controls_doubled_lines() -> None:
     y0, y1, ym = texts['0:'][1], texts['1:'][1], texts['m:'][1]
 
     assert len(horiz) + len(vert) == len(lines)
-    assert [float(a['y1']) for a in horiz] == pytest.approx([y0, y1, ym - offset, ym + offset])
+    assert [float(a['y1']) for a in horiz] == [y0, y1, ym - offset, ym + offset]
     assert len({(a['x1'], a['x2']) for a in horiz}) == 1
     assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
     x_cnot, x_meas, x_ctrl = texts['X'][0], texts['M'][0], texts['^'][0]
-    assert [float(a['x1']) for a in vert] == pytest.approx(
-        [x_cnot, x_meas - offset, x_meas + offset, x_ctrl - offset, x_ctrl + offset]
-    )
-    assert [float(a['y1']) for a in vert] == pytest.approx([y0, y0, y0, y1, y1])
-    assert [float(a['y2']) for a in vert] == pytest.approx([y1, ym, ym, ym, ym])
+    assert [float(a['x1']) for a in vert] == [
+        x_cnot,
+        x_meas - offset,
+        x_meas + offset,
+        x_ctrl - offset,
+        x_ctrl + offset,
+    ]
+    assert [float(a['y1']) for a in vert] == [y0, y0, y0, y1, y1]
+    assert [float(a['y2']) for a in vert] == [y1, ym, ym, ym, ym]
     assert [a['stroke-width'] for a in vert] == ['3', '1', '1', '1', '1']
 
 
@@ -158,9 +162,7 @@ def test_tdd_to_svg_black_horizontal_lines() -> None:
         (el.attrib for el in root.findall(f'{_SVG_NS}line')), key=lambda a: float(a['y1'])
     )
     offset = DOUBLED_LINE_OFFSET
-    assert [float(a['y1']) for a in lines] == pytest.approx(
-        [ys['0:'], ys['1:'] - offset, ys['1:'] + offset]
-    )
+    assert [float(a['y1']) for a in lines] == [ys['0:'], ys['1:'] - offset, ys['1:'] + offset]
     assert all(a['y1'] == a['y2'] and a['stroke-width'] == '1' for a in lines)
     assert len({(a['x1'], a['x2']) for a in lines}) == 1
 
@@ -199,8 +201,7 @@ def test_line_doubled(
     assert all(a[k] != '-0.0' for a in lines for k in ('x1', 'x2', 'y1', 'y2'))
     actual = sorted((float(a['x1']), float(a['y1']), float(a['x2']), float(a['y2'])) for a in lines)
     expected = sorted([(x1 - dx, y1 - dy, x2 - dx, y2 - dy), (x1 + dx, y1 + dy, x2 + dx, y2 + dy)])
-    for got, want in zip(actual, expected):
-        assert got == pytest.approx(want)
+    assert actual == expected
 
 
 def test_line_doubled_zero_length() -> None:
