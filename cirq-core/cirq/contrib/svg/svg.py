@@ -14,11 +14,15 @@ if TYPE_CHECKING:
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
+# Half-spacing between paired strokes of a doubled line; paired with
+# stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
+DOUBLED_LINE_OFFSET = 1.5
 # Clear space (px) left in a horizontal wire on each side of a vertical line
 # that crosses it without interacting.
 CROSSING_GAP = 4.0
 HORIZONTAL_LINE_STROKE_WIDTH = 1
-VERTICAL_LINE_STROKE_WIDTH = 1.5
+VERTICAL_LINE_STROKE_WIDTH = 3
+DOUBLED_VERTICAL_LINE_STROKE_WIDTH = 1
 
 
 def fixup_text(text: str) -> str:
@@ -44,9 +48,28 @@ def _get_text_width(t: str) -> float:
 
 
 def _line(
-    x1: float, y1: float, x2: float, y2: float, stroke: str = 'black', strokewidth: float = 1
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    stroke: str = 'black',
+    strokewidth: float = 1,
+    *,
+    doubled: bool = False,
 ) -> str:
-    """Draw an SVG <line> segment."""
+    """Draw an SVG <line> segment, or two parallel segments if doubled.
+
+    When `doubled` is True, assumes an axis-aligned segment and returns two
+    concatenated `<line>` elements offset by ±DOUBLED_LINE_OFFSET along the
+    perpendicular axis. Callers must ensure `strokewidth < 2 * DOUBLED_LINE_OFFSET`
+    to preserve a visible gap between the paired lines.
+    """
+    if doubled:
+        # Lines in circuit diagrams are axis-aligned; offset perpendicular to the line.
+        dx, dy = (0.0, DOUBLED_LINE_OFFSET) if y1 == y2 else (DOUBLED_LINE_OFFSET, 0.0)
+        return _line(
+            x1 - dx, y1 - dy, x2 - dx, y2 - dy, stroke=stroke, strokewidth=strokewidth
+        ) + _line(x1 + dx, y1 + dy, x2 + dx, y2 + dy, stroke=stroke, strokewidth=strokewidth)
     return (
         f'<line x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}" '
         f'stroke="{stroke}" stroke-width="{strokewidth}" />'
@@ -83,7 +106,9 @@ def _split_segment(
     return segments
 
 
-def _crossing_columns(tdd: cirq.TextDiagramDrawer, y: float, x1: float, x2: float) -> set[float]:
+def _crossing_columns(
+    tdd: cirq.TextDiagramDrawer, y: float, x1: float, x2: float
+) -> dict[float, bool]:
     """Finds columns where vertical lines cross a horizontal line without interacting.
 
     A crossing at ``(x, y)`` is non-interacting when ``(x, y)`` lies strictly
@@ -99,15 +124,15 @@ def _crossing_columns(tdd: cirq.TextDiagramDrawer, y: float, x1: float, x2: floa
         x2: The other raw TDD column endpoint of the horizontal line.
 
     Returns:
-        Set of raw TDD column coordinates where non-interacting vertical lines
-        cross the horizontal line.
+        Mapping from raw TDD column coordinates to whether any crossing
+        vertical line in that column is doubled.
     """
     x_lo, x_hi = (x1, x2) if x1 <= x2 else (x2, x1)
-    columns: set[float] = set()
-    for vx, vy1, vy2, _, _ in tdd.vertical_lines:
+    columns: dict[float, bool] = {}
+    for vx, vy1, vy2, _, v_doubled in tdd.vertical_lines:
         y_lo, y_hi = (vy1, vy2) if vy1 <= vy2 else (vy2, vy1)
         if x_lo < vx < x_hi and y_lo < y < y_hi and (vx, y) not in tdd.entries:
-            columns.add(vx)
+            columns[vx] = columns.get(vx, False) or v_doubled
     return columns
 
 
@@ -293,29 +318,40 @@ def tdd_to_svg(
     #             col_starts and row_starts
     # t += _debug_spacing(col_starts, row_starts)
 
-    half_opening = VERTICAL_LINE_STROKE_WIDTH / 2 + crossing_gap
+    single_half_opening = VERTICAL_LINE_STROKE_WIDTH / 2 + crossing_gap
+    doubled_half_opening = (
+        DOUBLED_LINE_OFFSET + DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2 + crossing_gap
+    )
 
-    for yi, xi1, xi2, _, _ in tdd.horizontal_lines:
+    for yi, xi1, xi2, _, doubled in tdd.horizontal_lines:
         x1 = col_x(xi1)
         x2 = col_x(xi2)
         y = row_y(yi)
 
-        crossing_cols = _crossing_columns(tdd, yi, xi1, xi2) if crossing_gap > 0 else set()
+        crossing_cols = _crossing_columns(tdd, yi, xi1, xi2) if crossing_gap > 0 else {}
         if crossing_cols:
-            cuts = [(col_x(vx) - half_opening, col_x(vx) + half_opening) for vx in crossing_cols]
+            cuts = []
+            for vx, v_doubled in crossing_cols.items():
+                half = doubled_half_opening if v_doubled else single_half_opening
+                cx = col_x(vx)
+                cuts.append((cx - half, cx + half))
             segments = _split_segment(x1, x2, cuts)
         else:
             # Preserve exact endpoint order when no gaps cut the wire so
             # crossing_gap=0 and crossing-free wires stay byte-identical to main.
             segments = [(x1, x2)]
         for seg_x1, seg_x2 in segments:
-            t += _line(seg_x1, y, seg_x2, y, strokewidth=HORIZONTAL_LINE_STROKE_WIDTH)
+            t += _line(
+                seg_x1, y, seg_x2, y, strokewidth=HORIZONTAL_LINE_STROKE_WIDTH, doubled=doubled
+            )
 
-    for xi, yi1, yi2, _, _ in tdd.vertical_lines:
+    for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
         x = col_x(xi)
         y1 = row_y(yi1)
         y2 = row_y(yi2)
-        t += _line(x, y1, x, y2, strokewidth=VERTICAL_LINE_STROKE_WIDTH)
+        # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
+        strokewidth = DOUBLED_VERTICAL_LINE_STROKE_WIDTH if doubled else VERTICAL_LINE_STROKE_WIDTH
+        t += _line(x, y1, x, y2, strokewidth=strokewidth, doubled=doubled)
 
     for (xi, yi), v in tdd.entries.items():
         x = col_x(xi)
