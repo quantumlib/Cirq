@@ -87,10 +87,10 @@ def _split_segment(
     Args:
         start: One endpoint of the span.
         end: The other endpoint of the span.
-        cuts: Gap intervals to remove, each as ``(cut_start, cut_end)``.
+        cuts: Gap intervals to remove, each as `(cut_start, cut_end)`.
 
     Returns:
-        Surviving ``(seg_start, seg_end)`` segments in increasing order.
+        Surviving `(seg_start, seg_end)` segments in increasing order.
     """
     lo, hi = (start, end) if start <= end else (end, start)
     segments: list[tuple[float, float]] = []
@@ -111,10 +111,10 @@ def _crossing_columns(
 ) -> dict[float, bool]:
     """Finds columns where vertical lines cross a horizontal line without interacting.
 
-    A crossing at ``(x, y)`` is non-interacting when ``(x, y)`` lies strictly
-    inside both lines and the diagram has no entry at ``(x, y)``. Endpoints
+    A crossing at `(x, y)` is non-interacting when `(x, y)` lies strictly
+    inside both lines and the diagram has no entry at `(x, y)`. Endpoints
     (T-junctions, moment-group corners) and cells holding any entry (control
-    dots, gate boxes, swap crosses, or empty wire symbols ``''``) represent
+    dots, gate boxes, swap crosses, or empty wire symbols `''`) represent
     interactions and are excluded.
 
     Args:
@@ -282,14 +282,14 @@ def tdd_to_svg(
         col_padding: Default horizontal space between columns, in px.
         row_padding: Vertical space between rows, in px.
         crossing_gap: Clear space in px left in a horizontal line on each side
-            of a vertical line that crosses it without interacting. Pass ``0``
+            of a vertical line that crosses it without interacting. Pass `0`
             to draw horizontal lines unbroken.
 
     Returns:
-        An SVG document string representing ``tdd``.
+        An SVG document string representing `tdd`.
 
     Raises:
-        ValueError: If ``crossing_gap`` is negative or not finite.
+        ValueError: If `crossing_gap` is negative or not finite.
     """
     if not math.isfinite(crossing_gap) or crossing_gap < 0:
         raise ValueError(f'crossing_gap must be finite and non-negative, got {crossing_gap!r}.')
