@@ -46,8 +46,8 @@ jobs:
   label-pr-size:
     if: github.repository_owner == 'quantumlib'
     name: Update PR size labels
-    runs-on: ubuntu-slim
     needs: ['label-pr-area']
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read
@@ -76,8 +76,8 @@ jobs:
       github.event.action == 'opened' &&
       github.event.pull_request.user.login == 'dependabot[bot]'
     name: Convert dependabot PR to draft
-    runs-on: ubuntu-slim
     needs: ['label-pr-area']
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: write
