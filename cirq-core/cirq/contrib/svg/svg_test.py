@@ -173,8 +173,19 @@ def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
         ),
         ('virtual_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags(cirq.VirtualTag())), 1),
         ('nested_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a[b]')), 1),
+        ('unbalanced_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a]b')), 1),
+        ('caret_in_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a^b')), 1),
         ('stacked_while', cirq.Circuit(cirq.While('m', cirq.CNOT(a, b).with_tags('t'))), 1),
         ('if_sympy', cirq.Circuit(cirq.If(cond, cirq.CNOT(a, b).with_tags('t'))), 1),
+        (
+            'xor_condition',
+            cirq.Circuit(
+                cirq.CNOT(a, b).with_classical_controls(
+                    cirq.SympyCondition(sympy.Xor(sympy.Symbol('m'), sympy.Symbol('n')))
+                )
+            ),
+            1,
+        ),
         (
             'stacked_conditions',
             cirq.Circuit(
@@ -207,6 +218,7 @@ def test_controlled_x_renders_circled_plus(circuit: cirq.Circuit, expected_count
 
 def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
     a, b, c = cirq.LineQubit.range(3)
+    sop = [(0, 1), (1, 0)]
     return [
         ('standalone_x', cirq.Circuit(cirq.X(a))),
         ('cnot_pow_half', cirq.Circuit((cirq.CNOT**0.5).on(a, b))),
@@ -216,11 +228,31 @@ def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
             cirq.Circuit((cirq.PauliInteractionGate(cirq.Z, False, cirq.X, False) ** 0.5).on(b, a)),
         ),
         (
+            'reversed_pauli_tagged_nested_pow',
+            cirq.Circuit(
+                (
+                    cirq.PauliInteractionGate(cirq.Z, False, cirq.X, False)
+                    ** (sympy.sin(sympy.Symbol('t')) + 1)
+                )
+                .on(b, a)
+                .with_tags('t')
+            ),
+        ),
+        (
             'reversed_sop_pow_half',
             cirq.Circuit(
-                cirq.ControlledGate(
-                    cirq.X**0.5, control_values=cirq.SumOfProducts([(0, 1), (1, 0)])
-                ).on(b, c, a)
+                cirq.ControlledGate(cirq.X**0.5, control_values=cirq.SumOfProducts(sop)).on(b, c, a)
+            ),
+        ),
+        (
+            'reversed_sop_gateop_pow',
+            # GateOperation bypasses ControlledGate.on() -> ControlledOperation so '^0.5'
+            # attaches to the bottom control wire ('@(10)^0.5'), leaving 'X' bare.
+            cirq.Circuit(
+                cirq.GateOperation(
+                    cirq.ControlledGate(cirq.X**0.5, control_values=cirq.SumOfProducts(sop)),
+                    (b, c, a),
+                )
             ),
         ),
         (
@@ -237,8 +269,13 @@ def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
         ('classical_while_x', cirq.Circuit(cirq.While('m', cirq.X(a)))),
         ('xx_gate', cirq.Circuit(cirq.XX(a, b))),
         ('pauli_string_zx', cirq.Circuit(cirq.PauliString(cirq.Z(a), cirq.X(b)))),
-        # Conservative fallback: unbalanced brackets inside a tag are not peeled.
-        ('unbalanced_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a]b'))),
+        # Conservative fallback: unbalanced closing paren in a control label stays boxed.
+        (
+            'unbalanced_sop_paren',
+            cirq.Circuit(
+                cirq.X.controlled(control_values=cirq.SumOfProducts(sop, name='a)b')).on(a, b, c)
+            ),
+        ),
         ('tagged_target', cirq.Circuit(cirq.ControlledOperation([a], cirq.X(b).with_tags('t')))),
         ('multiline_control_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a\nb'))),
     ]
