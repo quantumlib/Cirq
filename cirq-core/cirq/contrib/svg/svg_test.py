@@ -120,20 +120,38 @@ def test_svg_classical_controls_doubled_lines() -> None:
     )
     root = ET.fromstring(circuit_to_svg(circuit))
     lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
-    horiz = sorted((a for a in lines if a['y1'] == a['y2']), key=lambda a: float(a['y1']))
-    vert = sorted((a for a in lines if a['x1'] == a['x2']), key=lambda a: float(a['x1']))
+    horiz = sorted(
+        (a for a in lines if a['y1'] == a['y2']), key=lambda a: (float(a['y1']), float(a['x1']))
+    )
+    vert = sorted(
+        (a for a in lines if a['x1'] == a['x2']), key=lambda a: (float(a['x1']), float(a['y1']))
+    )
     texts = {
         el.text.strip(): (float(el.attrib['x']), float(el.attrib['y']))
         for el in root.findall(f'{_SVG_NS}text')
         if el.text
     }
+    rects = [el.attrib for el in root.findall(f'{_SVG_NS}rect')]
+    box_half_h = float(rects[0]['height']) / 2
     offset = DOUBLED_LINE_OFFSET
     y0, y1, ym = texts['0:'][1], texts['1:'][1], texts['m:'][1]
 
     assert len(horiz) + len(vert) == len(lines)
-    assert [float(a['y1']) for a in horiz] == [y0, y1, ym - offset, ym + offset]
-    assert len({(a['x1'], a['x2']) for a in horiz}) == 1
-    assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
+    assert [float(a['y1']) for a in horiz] == [
+        y0,
+        y0,
+        y1,
+        y1,
+        y1,
+        ym - offset,
+        ym - offset,
+        ym + offset,
+        ym + offset,
+    ]
+    m_top = [a for a in horiz if float(a['y1']) == ym - offset]
+    m_bot = [a for a in horiz if float(a['y1']) == ym + offset]
+    assert [(a['x1'], a['x2']) for a in m_top] == [(a['x1'], a['x2']) for a in m_bot]
+    assert float(m_bot[0]['y1']) - float(m_top[0]['y1']) > float(m_top[0]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
     x_cnot, x_meas, x_ctrl = texts['X'][0], texts['M'][0], texts['^'][0]
@@ -144,8 +162,20 @@ def test_svg_classical_controls_doubled_lines() -> None:
         x_ctrl - offset,
         x_ctrl + offset,
     ]
-    assert [float(a['y1']) for a in vert] == [y0, y0, y0, y1, y1]
-    assert [float(a['y2']) for a in vert] == [y1, ym, ym, ym, ym]
+    assert [float(a['y1']) for a in vert] == [
+        y0,
+        y0 + box_half_h,
+        y0 + box_half_h,
+        y1 + box_half_h,
+        y1 + box_half_h,
+    ]
+    assert [float(a['y2']) for a in vert] == [
+        y1 - box_half_h,
+        ym,
+        ym,
+        ym - box_half_h,
+        ym - box_half_h,
+    ]
     assert [a['stroke-width'] for a in vert] == ['3', '1', '1', '1', '1']
 
 
