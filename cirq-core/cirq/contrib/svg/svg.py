@@ -18,7 +18,7 @@ EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
 # (negated-Z PauliInteractionGate), or '(0)'/'(0,1)' (ProductOfSums), followed
 # only by end-of-string or a wrapper/name delimiter ('[' or '('), never '^'.
 _CONTROL_PREFIX_RE = re.compile(r'^(?:@|\(-@\)|\(\d+(?:,\d+)*\))(?=$|[\[(])')
-_CONTROL_END_CHARS = '@)]'
+_CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 
 
 def _strip_virtual_tags(text: str) -> str:
@@ -38,27 +38,13 @@ def fixup_text(text: str) -> str:
 
 
 def _is_quantum_control_symbol(text: str) -> bool:
-    """Return True if `text` is a Cirq quantum control symbol without an exponent.
-
-    Relies on Cirq's diagram pipeline appending formatted exponents (`^...`) last,
-    after tags (`[...]`) and classical/control-flow wrappers (`(...)`). Thus
-    unparenthesized exponents fail the trailing-delimiter check, and `)`-terminated
-    exponents (e.g. `^(a + b)`, `^f(t)`) fail the boundary check before `(`.
-    """
-    # fixup_text replaces multiline labels with '?', so they never render as controls.
-    if '\n' in text or not _CONTROL_PREFIX_RE.match(text) or text[-1] not in _CONTROL_END_CHARS:
-        return False
-    if text[-1] == ')':
-        depth = 0
-        for idx in range(len(text) - 1, -1, -1):
-            if text[idx] == ')':
-                depth += 1
-            elif text[idx] == '(':
-                depth -= 1
-                if depth == 0:
-                    return idx == 0 or text[idx - 1] in _CONTROL_END_CHARS
-        return False
-    return True
+    """Return True if `text` is a Cirq quantum control symbol without an exponent."""
+    return (
+        '\n' not in text
+        and _CONTROL_PREFIX_RE.match(text) is not None
+        and text[-1] in '@)]'
+        and _CONTROL_EXPONENT_RE.search(text) is None
+    )
 
 
 def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float]]:
