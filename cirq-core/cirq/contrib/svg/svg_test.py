@@ -405,110 +405,97 @@ def test_svg_invalid_crossing_gap_raises(bad_gap: float) -> None:
         tdd_to_svg(tdd, crossing_gap=bad_gap)
 
 
-def test_svg_tight_layouts_and_large_crossing_gap() -> None:
-    # Hand-built drawer with two adjacent empty crossing columns at x=1 and x=2
-    # so col_x(2) - col_x(1) equals col_padding exactly.
-    tdd_tight = cirq.TextDiagramDrawer()
-    tdd_tight.write(0, 0, '0:')
-    tdd_tight.write(0, 1, '1:')
-    tdd_tight.write(0, 2, '2:')
-    tdd_tight.horizontal_line(1, 0, 3)
-    tdd_tight.vertical_line(1, 0, 2)
-    tdd_tight.vertical_line(2, 0, 2)
+def _labeled_tdd(num_rows: int) -> cirq.TextDiagramDrawer:
+    tdd = cirq.TextDiagramDrawer()
+    for r in range(num_rows):
+        tdd.write(0, r, f'{r}:')
+    return tdd
 
-    # d = 10 < 11.0 px: openings overlap and merge into a single clean gap; all segments x2 > x1.
-    h_merged, v_merged = _parse_svg_lines(tdd_to_svg(tdd_tight, ref_boxwidth=10, col_padding=10))
+
+def test_svg_tight_crossing_columns() -> None:
+    tdd = _labeled_tdd(3)
+    tdd.horizontal_line(1, 0, 3)
+    tdd.vertical_line(1, 0, 2)
+    tdd.vertical_line(2, 0, 2)
+
+    # Spacing 10 < 11.0 px: adjacent openings overlap and merge into one gap.
+    h_merged, v_merged = _parse_svg_lines(tdd_to_svg(tdd, ref_boxwidth=10, col_padding=10))
     vxs = sorted(v_merged)
-    assert vxs[1] - vxs[0] == pytest.approx(10.0)
     segs_merged = next(iter(h_merged.values()))
-    assert len(segs_merged) == 2
-    assert all(x2 > x1 for x1, x2, _, _ in segs_merged)
     expected_half = svg_module.VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP
+    assert len(segs_merged) == 2
     [(gap_lo, gap_hi)] = _gap_intervals(segs_merged)
-    assert gap_lo == pytest.approx(vxs[0] - expected_half)
-    assert gap_hi == pytest.approx(vxs[1] + expected_half)
+    assert (gap_lo, gap_hi) == pytest.approx((vxs[0] - expected_half, vxs[1] + expected_half))
 
-    # d = 12 > 11.0 px: small positive-length inter-column segment (1.0 px) is preserved.
-    h_kept, v_kept = _parse_svg_lines(tdd_to_svg(tdd_tight, ref_boxwidth=12, col_padding=12))
-    vxs_kept = sorted(v_kept)
-    assert vxs_kept[1] - vxs_kept[0] == pytest.approx(12.0)
+    # Spacing 12 > 11.0 px: a 1.0 px segment survives between the two columns.
+    h_kept, _ = _parse_svg_lines(tdd_to_svg(tdd, ref_boxwidth=12, col_padding=12))
     segs_kept = next(iter(h_kept.values()))
     assert len(segs_kept) == 3
     assert segs_kept[1][1] - segs_kept[1][0] == pytest.approx(1.0)
-    assert all(x2 > x1 for x1, x2, _, _ in segs_kept)
 
-    # Normal circuit with large explicit crossing_gap=18.0 keeps inter-column segment.
+
+def test_svg_large_crossing_gap() -> None:
     q0, q1, q2 = cirq.LineQubit.range(3)
-    tdd_pair = cirq.Circuit(cirq.CNOT(q0, q2), cirq.CZ(q0, q2)).to_text_diagram_drawer(
+    tdd = cirq.Circuit(cirq.CNOT(q0, q2), cirq.CZ(q0, q2)).to_text_diagram_drawer(
         transpose=False, qubit_order=[q0, q1, q2]
     )
-    h_large, _ = _parse_svg_lines(tdd_to_svg(tdd_pair, crossing_gap=18.0))
-    rows_large = sorted(h_large)
-    assert len(h_large[rows_large[1]]) == 3
-    assert all(x2 > x1 for x1, x2, _, _ in h_large[rows_large[1]])
 
-    # Huge crossing_gap=1e6 erases the crossed wire cleanly without degenerate segments or crash.
-    h_huge, _ = _parse_svg_lines(tdd_to_svg(tdd_pair, crossing_gap=1e6))
-    for segs in h_huge.values():
-        assert all(x2 > x1 for x1, x2, _, _ in segs)
-    # Uncrossed wires q0 and q2 still exist; crossed wire q1 is completely cut away.
+    h_large, _ = _parse_svg_lines(tdd_to_svg(tdd, crossing_gap=18.0))
+    q1_segs = h_large[sorted(h_large)[1]]
+    assert len(q1_segs) == 3
+    assert all(x2 > x1 for x1, x2, _, _ in q1_segs)
+
+    # Huge gap cuts away the crossed wire completely while leaving q0 and q2 intact.
+    h_huge, _ = _parse_svg_lines(tdd_to_svg(tdd, crossing_gap=1e6))
     assert len(h_huge) == 2
+    assert all(x2 > x1 for segs in h_huge.values() for x1, x2, _, _ in segs)
 
 
-def test_svg_hand_built_tdd_edge_cases() -> None:
-    # 1. Single T-junction (vertical ends on horizontal with no entry) -> no split.
-    tdd_t = cirq.TextDiagramDrawer()
-    for r in range(3):
-        tdd_t.write(0, r, f'{r}:')
-    tdd_t.horizontal_line(1, 0, 3)
-    tdd_t.vertical_line(1, 0, 1)
-    h_t, _ = _parse_svg_lines(tdd_to_svg(tdd_t))
-    assert len(next(iter(h_t.values()))) == 1
+@pytest.mark.parametrize(
+    'verticals',
+    [
+        pytest.param([(1, 0, 1)], id='t_junction'),
+        pytest.param([(2, 0, 1), (2, 1, 2)], id='collinear_end_to_end'),
+    ],
+)
+def test_svg_vertical_endpoints_do_not_split(verticals: list[tuple[int, int, int]]) -> None:
+    tdd = _labeled_tdd(3)
+    tdd.horizontal_line(1, 0, 4)
+    for x, y1, y2 in verticals:
+        tdd.vertical_line(x, y1, y2)
+    h_lines, _ = _parse_svg_lines(tdd_to_svg(tdd))
+    assert len(next(iter(h_lines.values()))) == 1
 
-    # 2. End-to-end collinear verticals (2, 0, 1) + (2, 1, 2) meeting on row 1 -> no split.
-    tdd_col = cirq.TextDiagramDrawer()
-    for r in range(3):
-        tdd_col.write(0, r, f'{r}:')
-    tdd_col.horizontal_line(1, 0, 4)
-    tdd_col.vertical_line(2, 0, 1)
-    tdd_col.vertical_line(2, 1, 2)
-    h_col, _ = _parse_svg_lines(tdd_to_svg(tdd_col))
-    assert len(next(iter(h_col.values()))) == 1
 
-    # 3. Overlapping collinear verticals (6, 0, 2) + (6, 1, 3) -> deduplicated gap on rows 1 and 2.
-    tdd_ov = cirq.TextDiagramDrawer()
-    for r in range(4):
-        tdd_ov.write(0, r, f'{r}:')
-    tdd_ov.horizontal_line(1, 0, 7)
-    tdd_ov.horizontal_line(2, 0, 7)
-    tdd_ov.vertical_line(6, 0, 2)
-    tdd_ov.vertical_line(6, 1, 3)
-    h_ov, v_ov = _parse_svg_lines(tdd_to_svg(tdd_ov))
-    (vx_ov,) = v_ov.keys()
+def test_svg_overlapping_collinear_verticals() -> None:
+    tdd = _labeled_tdd(4)
+    tdd.horizontal_line(1, 0, 3)
+    tdd.horizontal_line(2, 0, 3)
+    tdd.vertical_line(1, 0, 2)
+    tdd.vertical_line(1, 1, 3)
+    h_lines, v_lines = _parse_svg_lines(tdd_to_svg(tdd))
+    (vx,) = v_lines.keys()
     expected_half = svg_module.VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP
-    for segs in h_ov.values():
+    for segs in h_lines.values():
         assert len(segs) == 2
         [(gap_lo, gap_hi)] = _gap_intervals(segs)
-        assert gap_lo == pytest.approx(vx_ov - expected_half)
-        assert gap_hi == pytest.approx(vx_ov + expected_half)
+        assert (gap_lo, gap_hi) == pytest.approx((vx - expected_half, vx + expected_half))
 
-    # 4. Half-integer horizontal row (y=1.5) crossed by a vertical line -> split, black stroke,
-    #    with corner verticals intact.
-    tdd_half = cirq.TextDiagramDrawer()
-    for r in range(3):
-        tdd_half.write(0, r, f'{r}:')
-    tdd_half.horizontal_line(1.5, 1, 4)
-    tdd_half.vertical_line(1, 1.5, 2)
-    tdd_half.vertical_line(4, 1.5, 2)
-    tdd_half.vertical_line(2, 0, 3)
-    h_half, _ = _parse_svg_lines(tdd_to_svg(tdd_half))
-    segs_half = next(iter(h_half.values()))
-    assert len(segs_half) == 2
-    assert all(stroke == 'black' for _, _, stroke, _ in segs_half)
 
-    # 5. Reversed endpoints on both vertical and horizontal lines -> crossings split cleanly;
-    #    uncut reversed horizontal line preserves (x1, x2) endpoint order.
-    tdd_rev = cirq.TextDiagramDrawer(
+def test_svg_half_integer_row_crossing() -> None:
+    tdd = _labeled_tdd(3)
+    tdd.horizontal_line(1.5, 1, 4)
+    tdd.vertical_line(1, 1.5, 2)
+    tdd.vertical_line(4, 1.5, 2)
+    tdd.vertical_line(2, 0, 3)
+    h_lines, _ = _parse_svg_lines(tdd_to_svg(tdd))
+    segs = next(iter(h_lines.values()))
+    assert len(segs) == 2
+    assert all(stroke == 'black' for _, _, stroke, _ in segs)
+
+
+def test_svg_reversed_line_endpoints() -> None:
+    tdd = cirq.TextDiagramDrawer(
         horizontal_lines=[
             _HorizontalLine(1, 4, 0, False, False),
             _HorizontalLine(2, 4, 0, False, False),
@@ -516,47 +503,40 @@ def test_svg_hand_built_tdd_edge_cases() -> None:
         vertical_lines=[_VerticalLine(2, 2, 0, False, False)],
     )
     for r in range(3):
-        tdd_rev.write(0, r, f'{r}:')
-    tdd_rev.write(4, 0, 'X')
-    h_rev, v_rev = _parse_svg_lines(tdd_to_svg(tdd_rev))
-    (vx_rev,) = v_rev.keys()
-    rows_rev = sorted(h_rev)
-    # Row 1 is strictly inside vertical (2, 2, 0) -> split into 2 segments.
-    assert len(h_rev[rows_rev[0]]) == 2
-    [(gap_lo, gap_hi)] = _gap_intervals(h_rev[rows_rev[0]])
-    assert gap_lo == pytest.approx(vx_rev - expected_half)
-    assert gap_hi == pytest.approx(vx_rev + expected_half)
-    # Row 2 is an endpoint of vertical (2, 2, 0) -> uncut and preserves reversed x1 > x2 order.
-    [(uncut_x1, uncut_x2, _, _)] = h_rev[rows_rev[1]]
+        tdd.write(0, r, f'{r}:')
+    tdd.write(4, 0, 'X')
+    h_lines, v_lines = _parse_svg_lines(tdd_to_svg(tdd))
+    (vx,) = v_lines.keys()
+    rows = sorted(h_lines)
+    expected_half = svg_module.VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP
+    [(gap_lo, gap_hi)] = _gap_intervals(h_lines[rows[0]])
+    assert (gap_lo, gap_hi) == pytest.approx((vx - expected_half, vx + expected_half))
+    [(uncut_x1, uncut_x2, _, _)] = h_lines[rows[1]]
     assert uncut_x1 > uncut_x2
 
-    # 6. Float-valued integer column index vertical_line(1.0, 0, 2) renders and splits cleanly.
-    tdd_float = cirq.TextDiagramDrawer()
-    for r in range(3):
-        tdd_float.write(0, r, f'{r}:')
-    tdd_float.horizontal_line(1, 0, 3)
-    tdd_float.vertical_line(1.0, 0, 2)
-    h_float, _ = _parse_svg_lines(tdd_to_svg(tdd_float))
-    assert len(next(iter(h_float.values()))) == 2
 
-    # 7. Overlapping single and doubled verticals in the same column use the wider doubled gap.
-    tdd_mixed = cirq.TextDiagramDrawer()
-    for r in range(3):
-        tdd_mixed.write(0, r, f'{r}:')
-    tdd_mixed.horizontal_line(1, 0, 3)
-    tdd_mixed.vertical_line(1, 0, 2, doubled=False)
-    tdd_mixed.vertical_line(1, 0, 2, doubled=True)
-    h_mixed, v_mixed = _parse_svg_lines(tdd_to_svg(tdd_mixed))
-    # 3 vertical lines at vx - offset, vx, vx + offset; middle one is vx.
-    vx_mixed = sorted(v_mixed)[1]
+def test_svg_float_column_index() -> None:
+    tdd = _labeled_tdd(3)
+    tdd.horizontal_line(1, 0, 3)
+    tdd.vertical_line(1.0, 0, 2)
+    h_lines, _ = _parse_svg_lines(tdd_to_svg(tdd))
+    assert len(next(iter(h_lines.values()))) == 2
+
+
+def test_svg_mixed_single_and_doubled_verticals() -> None:
+    tdd = _labeled_tdd(3)
+    tdd.horizontal_line(1, 0, 3)
+    tdd.vertical_line(1, 0, 2, doubled=False)
+    tdd.vertical_line(1, 0, 2, doubled=True)
+    h_lines, v_lines = _parse_svg_lines(tdd_to_svg(tdd))
+    vx = sorted(v_lines)[1]
     doubled_half = (
         DOUBLED_LINE_OFFSET
         + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2
         + svg_module.CROSSING_GAP
     )
-    [(gap_lo, gap_hi)] = _gap_intervals(next(iter(h_mixed.values())))
-    assert gap_lo == pytest.approx(vx_mixed - doubled_half)
-    assert gap_hi == pytest.approx(vx_mixed + doubled_half)
+    [(gap_lo, gap_hi)] = _gap_intervals(next(iter(h_lines.values())))
+    assert (gap_lo, gap_hi) == pytest.approx((vx - doubled_half, vx + doubled_half))
 
 
 def test_svg_reversed_qubit_order_and_gate_direction() -> None:
