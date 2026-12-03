@@ -24,6 +24,8 @@ _CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 def _strip_virtual_tags(text: str) -> str:
     # https://github.com/quantumlib/Cirq/issues/2905
     return text.replace('[<virtual>]', '').replace('[cirq.VirtualTag()]', '')
+
+
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5

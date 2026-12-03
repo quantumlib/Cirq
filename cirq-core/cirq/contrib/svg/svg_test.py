@@ -12,6 +12,7 @@ import sympy
 
 import cirq
 from cirq.contrib.svg import circuit_to_svg, svg as svg_module, SVGCircuit
+from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, tdd_to_svg
 
 _NUM = r'-?[\d.]+'
 _CIRCLED_PLUS_RE = re.compile(
@@ -25,8 +26,6 @@ _CIRCLED_PLUS_RE = re.compile(
 _BOXED_LABEL_RE = re.compile(
     r'<rect [^>]*stroke-width="(?!0")[^"]*"[^>]* /><text[^>]*>([^<]*)</text>'
 )
-from cirq.contrib.svg import circuit_to_svg, SVGCircuit
-from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, tdd_to_svg
 
 
 def test_svg() -> None:
@@ -325,6 +324,8 @@ def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> Non
     svg = svg_module.tdd_to_svg(tdd)
     assert not re.search(r'<circle[^>]*fill="white"', svg)
     assert _BOXED_LABEL_RE.findall(svg) == ['X']
+
+
 _SVG_NS = '{http://www.w3.org/2000/svg}'
 
 
@@ -334,7 +335,21 @@ def test_svg_classical_controls_doubled_lines() -> None:
         cirq.CNOT(q0, q1), cirq.measure(q0, key='m'), cirq.Z(q1).with_classical_controls('m')
     )
     root = ET.fromstring(circuit_to_svg(circuit))
-    lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
+    # Exclude the two crosshair lines that make up CNOT's circled-plus symbol.
+    cnot_circle = root.find(f'{_SVG_NS}circle[@fill="white"]')
+    assert cnot_circle is not None
+    cx, cy, r = (float(cnot_circle.attrib[k]) for k in ('cx', 'cy', 'r'))
+    crosshairs = {
+        (round(cx - r, 2), cy, round(cx + r, 2), cy),
+        (cx, round(cy - r, 2), cx, round(cy + r, 2)),
+    }
+    all_lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
+    lines = [
+        a
+        for a in all_lines
+        if tuple(float(a[k]) for k in ('x1', 'y1', 'x2', 'y2')) not in crosshairs
+    ]
+    assert len(lines) == len(all_lines) - 2
     horiz = sorted((a for a in lines if a['y1'] == a['y2']), key=lambda a: float(a['y1']))
     vert = sorted((a for a in lines if a['x1'] == a['x2']), key=lambda a: float(a['x1']))
     texts = {
@@ -351,7 +366,7 @@ def test_svg_classical_controls_doubled_lines() -> None:
     assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
-    x_cnot, x_meas, x_ctrl = texts['X'][0], texts['M'][0], texts['^'][0]
+    x_cnot, x_meas, x_ctrl = cx, texts['M'][0], texts['^'][0]
     assert [float(a['x1']) for a in vert] == [
         x_cnot,
         x_meas - offset,
