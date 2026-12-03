@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import collections
 import math
 import numbers
+import re
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -22,11 +24,25 @@ _MULTI_CHAR_FONTSIZE = 14
 # standard Cirq gate glyphs (18px capitals and 14px descenders & parentheses) without border
 # clipping at box_padding=0 while keeping standard circuits at a uniform integer box height.
 _MIN_BOX_CONTENT_HEIGHT = 16.0
-# Decoupled from box_padding so compact boxes do not shrink control dots below
-# the 5 px radius when ref_boxheight is derived.
+# Decoupled from box_padding so compact boxes do not shrink control dots or
+# circled-plus targets when ref_boxwidth/ref_boxheight are derived.
 _CONTROL_RADIUS = 5.0
+_CIRCLED_PLUS_DEFAULT_SCALE = 40.0
 # Wire symbols drawn as fixed-size marks rather than boxed text.
 _UNBOXED_SYMBOLS = ('@', '×')
+# Base Cirq quantum control prefixes: '@' (standard / SumOfProducts), '(-@)'
+# (negated-Z PauliInteractionGate), or '(0)'/'(0,1)' (ProductOfSums), followed
+# only by end-of-string or a wrapper/name delimiter ('[' or '('), never '^'.
+_CONTROL_PREFIX_RE = re.compile(r'^(?:@|\(-@\)|\(\d+(?:,\d+)*\))(?=$|[\[(])')
+_CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
+# Half-spacing between paired strokes of a doubled line; paired with
+# stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
+DOUBLED_LINE_OFFSET = 1.5
+
+
+def _strip_virtual_tags(text: str) -> str:
+    # https://github.com/quantumlib/Cirq/issues/2905
+    return text.replace('[<virtual>]', '').replace('[cirq.VirtualTag()]', '')
 
 
 def _normalize_text(text: str) -> str:
@@ -34,10 +50,7 @@ def _normalize_text(text: str) -> str:
         # https://github.com/quantumlib/Cirq/issues/4499
         # TODO: Visualize Custom MatrixGate
         return '?'
-    # https://github.com/quantumlib/Cirq/issues/2905
-    text = text.replace('[<virtual>]', '')
-    text = text.replace('[cirq.VirtualTag()]', '')
-    return text
+    return _strip_virtual_tags(text)
 
 
 def fixup_text(text: str) -> str:
@@ -45,6 +58,43 @@ def fixup_text(text: str) -> str:
     text = text.replace('&', '&amp;')
     text = text.replace('<', '&lt;').replace('>', '&gt;')
     return text
+
+
+def _is_quantum_control_symbol(text: str) -> bool:
+    """Return True if `text` is a Cirq quantum control symbol without an exponent."""
+    return (
+        '\n' not in text
+        and _CONTROL_PREFIX_RE.match(text) is not None
+        and text[-1] in '@)]'
+        and _CONTROL_EXPONENT_RE.search(text) is None
+    )
+
+
+def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float]]:
+    """Return `(x, y)` coordinates of single-target quantum-controlled `X` cells.
+
+    Operates purely on `TextDiagramDrawer` symbols so `svg.py` stays decoupled
+    from `cirq.ops` and supports direct `tdd_to_svg` callers. Requires strictly
+    one `'X'` and at least one quantum control on a vertical connector span
+    (allowing classical-control `'^'` markers alongside quantum controls, while
+    keeping purely classical `X` and multi-`'X'` spans boxed).
+    """
+    by_col: dict[float, list[tuple[float, str]]] = collections.defaultdict(list)
+    for (xi, yi), entry in tdd.entries.items():
+        if xi != 0 and (text := _strip_virtual_tags(entry.text)):
+            by_col[xi].append((yi, text))
+
+    targets: set[tuple[float, float]] = set()
+    for line in tdd.vertical_lines:
+        if line.x == 0 or line.y1 == line.y2:
+            continue
+        y_lo, y_hi = min(line.y1, line.y2), max(line.y1, line.y2)
+        span = [(yi, text) for yi, text in by_col.get(line.x, ()) if y_lo <= yi <= y_hi]
+        x_ys = [yi for yi, text in span if text == 'X']
+        controls = [text for _, text in span if text not in ('X', '^')]
+        if len(x_ys) == 1 and controls and all(_is_quantum_control_symbol(t) for t in controls):
+            targets.add((line.x, x_ys[0]))
+    return targets
 
 
 def _validate_box_padding(box_padding: float) -> float:
@@ -80,22 +130,59 @@ def _get_text_width(
     t: str, fontsize: float = _MULTI_CHAR_FONTSIZE, padding: float = 5, stroke_width: float = 0.0
 ) -> float:
     """Return the width in px of `t` plus `stroke_width` and `padding` on each side."""
-    if t == '':  # in case of an empty moment
+    if _normalize_text(t) == '':  # in case of an empty moment or virtual-tag-only entry
         return EMPTY_MOMENT_COLWIDTH
     text_w, _ = _get_text_extents(t, fontsize=fontsize)
     return text_w + stroke_width + 2 * padding
 
 
-def _derive_box_height(tdd: cirq.TextDiagramDrawer, box_padding: float) -> float:
+def _derive_box_height(
+    tdd: cirq.TextDiagramDrawer, box_padding: float, controlled_x_targets: set[tuple[float, float]]
+) -> float:
     """Derive a uniform gate box height in px for `tdd` from `box_padding`."""
     max_boxed_h = 0.0
-    for (xi, _), v in tdd.entries.items():
-        if xi == 0 or v.text == '' or v.text in _UNBOXED_SYMBOLS:
+    for (xi, yi), v in tdd.entries.items():
+        clean_text = _strip_virtual_tags(v.text)
+        if (
+            xi == 0
+            or clean_text == ''
+            or clean_text in _UNBOXED_SYMBOLS
+            or (xi, yi) in controlled_x_targets
+        ):
             continue
         _, text_h = _get_text_extents(v.text, fontsize=_fontsize(v.text))
         max_boxed_h = max(max_boxed_h, text_h)
     content_height = max(_MIN_BOX_CONTENT_HEIGHT, max_boxed_h + 1)
     return content_height + 2 * box_padding
+
+
+def _line(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    stroke: str = 'black',
+    strokewidth: float = 1,
+    *,
+    doubled: bool = False,
+) -> str:
+    """Draw an SVG <line> segment, or two parallel segments if doubled.
+
+    When `doubled` is True, assumes an axis-aligned segment and returns two
+    concatenated `<line>` elements offset by ±DOUBLED_LINE_OFFSET along the
+    perpendicular axis. Callers must ensure `strokewidth < 2 * DOUBLED_LINE_OFFSET`
+    to preserve a visible gap between the paired lines.
+    """
+    if doubled:
+        # Lines in circuit diagrams are axis-aligned; offset perpendicular to the line.
+        dx, dy = (0.0, DOUBLED_LINE_OFFSET) if y1 == y2 else (DOUBLED_LINE_OFFSET, 0.0)
+        return _line(
+            x1 - dx, y1 - dy, x2 - dx, y2 - dy, stroke=stroke, strokewidth=strokewidth
+        ) + _line(x1 + dx, y1 + dy, x2 + dx, y2 + dy, stroke=stroke, strokewidth=strokewidth)
+    return (
+        f'<line x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}" '
+        f'stroke="{stroke}" stroke-width="{strokewidth}" />'
+    )
 
 
 def _rect(
@@ -124,8 +211,29 @@ def _text(
     )
 
 
+def _circled_plus(x: float, y: float, boxwidth: float, boxheight: float) -> str:
+    """Draw a circled-plus (⊕) SVG symbol centered at (x, y)."""
+    # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
+    scale = min(boxwidth, boxheight)
+    r = round(0.225 * scale, 2)
+    sw = round(0.05 * scale, 2)
+    cx, cy = round(x, 2), round(y, 2)
+    return (
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="black" fill="white" stroke-width="{sw}" />'
+        f'<line x1="{round(cx - r, 2)}" y1="{cy}" x2="{round(cx + r, 2)}" y2="{cy}" '
+        f'stroke="black" stroke-width="{sw}" />'
+        f'<line x1="{cx}" y1="{round(cy - r, 2)}" x2="{cx}" y2="{round(cy + r, 2)}" '
+        f'stroke="black" stroke-width="{sw}" />'
+    )
+
+
 def _fit_horizontal(
-    tdd: cirq.TextDiagramDrawer, ref_boxwidth: float, col_padding: float, box_padding: float
+    tdd: cirq.TextDiagramDrawer,
+    ref_boxwidth: float,
+    col_padding: float,
+    box_padding: float,
+    controlled_x_targets: set[tuple[float, float]],
+    circled_plus_min_width: float = 0.0,
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
 
@@ -136,12 +244,15 @@ def _fit_horizontal(
     max_xi = max(xi for xi, _ in tdd.entries.keys())
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
-    for (xi, _), v in tdd.entries.items():
-        if xi == 0 or v.text == '':
+    for (xi, yi), v in tdd.entries.items():
+        clean_text = _strip_virtual_tags(v.text)
+        if xi == 0 or clean_text == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
             tw = _get_text_width(v.text)
-        elif v.text in _UNBOXED_SYMBOLS:
+        elif clean_text in _UNBOXED_SYMBOLS:
             tw = 0.0
+        elif (xi, yi) in controlled_x_targets:
+            tw = circled_plus_min_width
         else:
             tw = _get_text_width(
                 v.text, fontsize=_fontsize(v.text), padding=box_padding, stroke_width=1
@@ -271,17 +382,28 @@ def tdd_to_svg(
             (or is a boolean).
     """
     box_padding = _validate_box_padding(box_padding)
+    controlled_x_targets = _controlled_x_targets(tdd)
     control_radius = _CONTROL_RADIUS if ref_boxheight is None else ref_boxheight / 8
     resolved_boxheight = (
-        _derive_box_height(tdd, box_padding) if ref_boxheight is None else ref_boxheight
+        _derive_box_height(tdd, box_padding, controlled_x_targets)
+        if ref_boxheight is None
+        else ref_boxheight
     )
     resolved_boxwidth = resolved_boxheight if ref_boxwidth is None else ref_boxwidth
+    circled_plus_min_width = (
+        0.5 * _CIRCLED_PLUS_DEFAULT_SCALE if ref_boxwidth is None and ref_boxheight is None else 0.0
+    )
 
     row_starts, row_heights, yi_map = _fit_vertical(
         tdd=tdd, ref_boxheight=resolved_boxheight, row_padding=row_padding
     )
     col_starts, col_widths = _fit_horizontal(
-        tdd=tdd, ref_boxwidth=resolved_boxwidth, col_padding=col_padding, box_padding=box_padding
+        tdd=tdd,
+        ref_boxwidth=resolved_boxwidth,
+        col_padding=col_padding,
+        box_padding=box_padding,
+        controlled_x_targets=controlled_x_targets,
+        circled_plus_min_width=circled_plus_min_width,
     )
 
     t = (
@@ -293,7 +415,7 @@ def tdd_to_svg(
     #             col_starts and row_starts
     # t += _debug_spacing(col_starts, row_starts)
 
-    for yi, xi1, xi2, _, _ in tdd.horizontal_lines:
+    for yi, xi1, xi2, _, doubled in tdd.horizontal_lines:
         xi1 = cast(int, xi1)
         xi2 = cast(int, xi2)
         x1 = col_starts[xi1] + col_widths[xi1] / 2
@@ -302,9 +424,9 @@ def tdd_to_svg(
         yi = yi_map[yi]
         y = row_starts[yi] + row_heights[yi] / 2
 
-        t += f'<line x1="{x1}" x2="{x2}" y1="{y}" y2="{y}" stroke="black" stroke-width="1" />'
+        t += _line(x1, y, x2, y, doubled=doubled)
 
-    for xi, yi1, yi2, _, _ in tdd.vertical_lines:
+    for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
         yi1 = yi_map[yi1]
         yi2 = yi_map[yi2]
         y1 = row_starts[yi1] + row_heights[yi1] / 2
@@ -313,13 +435,14 @@ def tdd_to_svg(
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
 
-        t += f'<line x1="{x}" x2="{x}" y1="{y1}" y2="{y2}" stroke="black" stroke-width="1.5" />'
+        # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
+        t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
 
     for (xi, yi), v in tdd.entries.items():
-        yi = yi_map[yi]
+        y_idx = yi_map[yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
-        y = row_starts[yi] + row_heights[yi] / 2
+        y = row_starts[y_idx] + row_heights[y_idx] / 2
 
         boxheight = resolved_boxheight
         boxwidth = col_widths[xi] - tdd.horizontal_padding.get(xi, col_padding)
@@ -332,13 +455,22 @@ def tdd_to_svg(
             t += _text(x, y, v.text)
             continue
 
-        if v.text == '@':
+        clean_text = _strip_virtual_tags(v.text)
+        if clean_text == '@':
             t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
             continue
-        if v.text == '×':
+        if clean_text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
             continue
-        if v.text == '':
+        if clean_text == '':
+            continue
+        if (xi, yi) in controlled_x_targets:
+            if ref_boxheight is None:
+                cp_w = _CIRCLED_PLUS_DEFAULT_SCALE if ref_boxwidth is None else boxwidth
+                cp_h = _CIRCLED_PLUS_DEFAULT_SCALE
+            else:
+                cp_w, cp_h = boxwidth, boxheight
+            t += _circled_plus(x, y, cp_w, cp_h)
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
