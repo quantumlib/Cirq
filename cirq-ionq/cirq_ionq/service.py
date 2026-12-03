@@ -54,8 +54,8 @@ class Service:
                 variable is not set, then this will raise an `EnvironmentError`.
             default_target: Which target to default to using. If set to None, no default is set
                 and target must always be specified in calls. If set, then this default is used,
-                unless a target is specified for a given call. Supports either 'qpu' or
-                'simulator'.
+                unless a target is specified for a given call. For example 'simulator' or
+                'qpu.forte-1'.
             api_version: Version of the api. Defaults to 'v0.4'.
             max_retry_seconds: The number of seconds to retry calls for. Defaults to one hour.
             job_settings: A dictionary of settings which can override behavior for circuits when
@@ -113,7 +113,7 @@ class Service:
             circuit: The circuit to run.
             repetitions: The number of times to run the circuit.
             name: An optional name for the created job. Different from the `job_id`.
-            target: Where to run the job. Can be 'qpu' or 'simulator'.
+            target: Where to run the job, for example 'simulator' or 'qpu.forte-1'.
             param_resolver: A `cirq.ParamResolver` to resolve parameters in  `circuit`.
             seed: If the target is `simulation` the seed for generating results. If None, this
                 will be `np.random`, if an int, will be `np.random.RandomState(int)`, otherwise
@@ -186,7 +186,7 @@ class Service:
             circuits: The circuits to run.
             repetitions: The number of times to run each circuits.
             name: An optional name for the created job. Different from the `job_id`.
-            target: Where to run the job. Can be 'qpu' or 'simulator'.
+            target: Where to run the job, for example 'simulator' or 'qpu.forte-1'.
             param_resolver: A `cirq.ParamResolver` to resolve parameters in  `circuit`.
             seed: If the target is `simulation` the seed for generating results. If None, this
                 will be `np.random`, if an int, will be `np.random.RandomState(int)`, otherwise
@@ -282,7 +282,7 @@ class Service:
             circuit: The circuit to run.
             repetitions: The number of times to repeat the circuit. Defaults to 100.
             name: An optional name for the created job. Different from the `job_id`.
-            target: Where to run the job. Can be 'qpu' or 'simulator'.
+            target: Where to run the job, for example 'simulator' or 'qpu.forte-1'.
             compilation (dict): settings for compilation when creating a job, default values:
                 {"opt": 0, "precision": "1E-3"}
             error_mitigation (dict): settings for error mitigation when creating a job.
@@ -350,7 +350,7 @@ class Service:
             circuits: The circuits to run.
             repetitions: The number of times to repeat the circuit. Defaults to 100.
             name: An optional name for the created job. Different from the `job_id`.
-            target: Where to run the job. Can be 'qpu' or 'simulator'.
+            target: Where to run the job, for example 'simulator' or 'qpu.forte-1'.
             compilation (dict): settings for compilation when creating a job, default values:
                 {"opt": 0, "precision": "1E-3"}
             error_mitigation (dict): settings for error mitigation when creating a job.
@@ -418,14 +418,14 @@ class Service:
         return job.Job(client=self._client, job_dict=job_dict)
 
     def list_jobs(
-        self, status: str | None = None, limit: int = 100, batch_size: int = 1000
+        self, status: str | None = None, limit: int = 100, batch_size: int = 250
     ) -> Sequence[job.Job]:
         """Lists jobs that have been created on the IonQ API.
 
         Args:
             status: If supplied will filter to only jobs with this status.
             limit: The maximum number of jobs to return.
-            batch_size: The size of the batches requested per HTTP GET call.
+            batch_size: The number of jobs requested per HTTP GET call, at most 250.
 
         Returns:
             A sequence of jobs.
@@ -436,22 +436,23 @@ class Service:
         job_dicts = self._client.list_jobs(status=status, limit=limit, batch_size=batch_size)
         return tuple(job.Job(client=self._client, job_dict=job_dict) for job_dict in job_dicts)
 
-    def get_current_calibration(self) -> calibration.Calibration:
-        """Gets the most recent calibration via the API.
-
-        Note that currently there is only one target, so this returns the calibration of that
-        target.
+    def get_current_calibration(self, target: str | None = None) -> calibration.Calibration:
+        """Gets the most recent calibration of a QPU via the API.
 
         The calibration include device specification (number of qubits, connectivity), as well
         as fidelities and timings of gates.
+
+        Args:
+            target: The QPU to get the calibration of. If not set, uses `default_target`.
 
         Returns:
             A `cirq_ionq.Calibration` containing the device specification and calibrations.
 
         Raises:
+            IonQNotFoundException: If the target has no calibrations, as for the simulator.
             IonQException: If there was an error accessing the API.
         """
-        calibration_dict = self._client.get_current_calibration()
+        calibration_dict = self._client.get_current_calibration(target=target)
         return calibration.Calibration(calibration_dict=calibration_dict)
 
     def list_calibrations(
@@ -459,15 +460,16 @@ class Service:
         start: datetime.datetime | None = None,
         end: datetime.datetime | None = None,
         limit: int = 100,
-        batch_size: int = 1000,
+        *,
+        target: str | None = None,
     ) -> Sequence[calibration.Calibration]:
-        """List calibrations via the API.
+        """List calibrations of a QPU via the API, most recent first.
 
         Args:
-            start: If supplied, only calibrations after this date and time. Accurate to seconds.
-            end: If supplied, only calibrations before this date and time. Accurate to seconds.
+            start: If supplied, only calibrations from this day or later.
+            end: If supplied, only calibrations from this day or earlier.
             limit: The maximum number of calibrations to return.
-            batch_size: The size of the batches requested per HTTP GET call.
+            target: The QPU to list calibrations of. If not set, uses `default_target`.
 
         Returns:
             A sequence of calibrations.
@@ -476,6 +478,6 @@ class Service:
             IonQException: If there was an error accessing the API.
         """
         calibration_dicts = self._client.list_calibrations(
-            start=start, end=end, limit=limit, batch_size=batch_size
+            start=start, end=end, limit=limit, target=target
         )
         return [calibration.Calibration(calibration_dict=c) for c in calibration_dicts]
