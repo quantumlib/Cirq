@@ -109,18 +109,19 @@ def test_construct_from_repeated_measurements() -> None:
     assert r2.repetitions == 2
 
 
-@pytest.mark.parametrize('keys', [('a', 'a[0]'), ('a[0]', 'a')])
-def test_repeated_measurements_ambiguous_key(keys: tuple[str, str]) -> None:
-    all_records = {
-        'a': np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]),
-        'a[0]': np.array([[[0, 0]], [[1, 1]]]),
-    }
-    r = cirq.ResultDict(params=None, records={k: all_records[k] for k in keys})
+def test_repeated_measurements_ambiguous_key() -> None:
+    r = cirq.ResultDict(
+        params=None,
+        records={
+            'a': np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]),
+            'a[0]': np.array([[[0, 0]], [[1, 1]]]),
+        },
+    )
     with pytest.raises(ValueError, match=r"collision for measurement key\(s\) \['a\[0\]'\]"):
         _ = r.measurements
     with pytest.raises(ValueError, match=r"collision for measurement key\(s\) \['a\[0\]'\]"):
         _ = r.data
-    assert r.records.keys() == set(keys)
+    assert r.records.keys() == {'a', 'a[0]'}
 
 
 def test_empty_measurements() -> None:

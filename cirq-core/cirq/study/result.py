@@ -102,6 +102,10 @@ class Result(abc.ABC):
         The value for each key is a 2-D array of Booleans, with the first index
         running over the repetitions, and the second index running over the
         qubits for the corresponding measurements.
+
+        A measurement key that is repeated within the circuit, e.g., inside
+        of a repeated `cirq.CircuitOperation`, is flattened into one entry
+        per instance named `'{key}[{instance}]'`.
         """
 
     @property
@@ -125,6 +129,9 @@ class Result(abc.ABC):
         element is a big-endian integer representation of measurement outcomes
         for the measurement key in that repetition. To convert these ints to
         bits see `cirq.big_endian_int_to_bits` and similar functions.
+
+        A measurement key that is repeated within the circuit has one column
+        per instance named `'{key}[{instance}]'`, as in `measurements`.
         """
 
     @staticmethod
@@ -434,10 +441,11 @@ class ResultDict(Result):
             _measurements: dict[str, np.ndarray] = {}
             for key, data in self._records.items():
                 reps, instances, qubits = data.shape
-                flattened = {
-                    key if instances == 1 else f'{key}[{i}]': data[:, i, :]
-                    for i in range(instances)
-                }
+                flattened = (
+                    {key: data[:, 0, :]}
+                    if instances == 1
+                    else {f'{key}[{i}]': data[:, i, :] for i in range(instances)}
+                )
                 clashing = _measurements.keys() & flattened.keys()
                 if clashing:
                     raise ValueError(
