@@ -32,7 +32,16 @@ if TYPE_CHECKING:
 
 @value.value_equality
 class CallFunctionOperation(ops.Operation):
-    """An operation that maps to a Circuit upon _decompose_ via CircuitFunction.
+    """An operation that calls a `CircuitFunction` with a set of arguments.
+
+    The operation stands in for the circuit obtained by substituting
+    `function_args` for the `function_params` of the `CircuitFunction`. That
+    circuit is only built when the operation is decomposed, so many calls can
+    share one `CircuitFunction` without copying it.
+
+    This operation functions similarly to a CircuitOperation and supports much
+    of the same capabilities: an internal param resolver, a measurement key map,
+    a qubit map, etc.
 
     Note: This is an experimental class designed as part of a prototype
     for Cirq 2.0. The interface for this class is subject to change
