@@ -438,3 +438,24 @@ def test_line_doubled_zero_length() -> None:
     svg = _line(5.0, 7.0, 5.0, 7.0, doubled=True)
     lines = ET.fromstring(f'<svg>{svg}</svg>').findall('line')
     assert len(lines) == 2
+
+
+def test_svg_negative_control() -> None:
+    a, b, c = cirq.LineQubit.range(3)
+    svg = circuit_to_svg(cirq.Circuit(cirq.X(c).controlled_by(a, b, control_values=[0, 1])))
+    _ = IPython.display.SVG(svg)
+    assert re.search(
+        r'<circle[^>]*r="4\.25"[^>]*stroke="black" fill="white" stroke-width="1\.5" />', svg
+    )
+    assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" />', svg)
+    assert '>(0)</text>' not in svg
+
+
+def test_svg_qudit_zero_control() -> None:
+    q0 = cirq.LineQid(0, dimension=3)
+    q1 = cirq.LineQubit(1)
+    svg = circuit_to_svg(cirq.Circuit(cirq.X(q1).controlled_by(q0, control_values=[0])))
+    _ = IPython.display.SVG(svg)
+    assert len(re.findall(r'<circle\b', svg)) == 1
+    assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
+    assert '>(0)</text>' in svg
