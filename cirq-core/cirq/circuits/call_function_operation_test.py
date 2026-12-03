@@ -52,6 +52,7 @@ def test_construction_parameterized() -> None:
     assert op.param_resolver == cirq.ParamResolver({x: 1})
     assert not cirq.is_parameterized(op)
     assert op.qubits == (cirq.q(1),)
+    assert cirq.CallFunctionOperation(cf, [x], param_resolver={x: 1}).function_args == (x,)
 
 
 def test_parameterized() -> None:
@@ -135,6 +136,12 @@ def test_decompose() -> None:
     ref_circ = [cirq.X(cirq.VariableLineQid(y)) ** 2]
     assert test_circ == ref_circ
 
+    a = sympy.Symbol('a')
+    op = cirq.CallFunctionOperation(cf, [y, 2], param_resolver={y: a, a: 3})
+    test_circ = cirq.decompose(op)
+    ref_circ = [cirq.X(cirq.q(2)) ** y]
+    assert test_circ == ref_circ
+
 
 def test_same_qubits() -> None:
     x = sympy.Symbol('x')
@@ -186,8 +193,21 @@ def test_with_qubits() -> None:
     assert cirq.decompose_once(moved) == [cirq.X(q7) ** 0.5, cirq.CNOT(q7, q8)]
 
     moved_twice = moved.with_qubits(q1, q0)
+    assert moved_twice.qubits == (q1, q0)
     assert moved_twice.qubit_map == {q0: q1, q1: q0}
     assert cirq.decompose_once(moved_twice) == [cirq.X(q1) ** 0.5, cirq.CNOT(q1, q0)]
+
+    x = sympy.Symbol('x')
+    qx = cirq.VariableLineQid(x)
+    op = cirq.CallFunctionOperation(cf, [0.5], qubit_map={q0: qx})
+    assert cirq.decompose_once(op) == [cirq.X(qx) ** 0.5, cirq.CNOT(qx, q1)]
+    assert cirq.parameter_names(op) == {'x'}
+    assert cirq.resolve_parameters(op, {x: 7}).qubits == (q7, q1)
+
+    c = cirq.Circuit(cirq.X(qx) ** theta)
+    cf = cirq.CircuitFunction("test_function", c, function_params=[theta])
+    op = cirq.CallFunctionOperation(cf, [0.5], qubit_map={qx: q1})
+    assert cirq.decompose_once(op) == [cirq.X(q1) ** 0.5]
 
 
 def test_repr() -> None:
@@ -206,6 +226,11 @@ def test_repr() -> None:
     cf = cirq.CircuitFunction("test_function", c, function_params=[theta])
     op = cirq.CallFunctionOperation(cf, [0.5], param_resolver={'x': 1})
     cirq.testing.assert_equivalent_repr(op)
+
+    y = sympy.Symbol('y')
+    op = cirq.resolve_parameters_once(cirq.CallFunctionOperation(cf, [y]), {y: x, x: 3})
+    cirq.testing.assert_equivalent_repr(op)
+    assert cirq.read_json(json_text=cirq.to_json(op)) == op
 
     cf = cirq.CircuitFunction("test_function", cirq.Circuit(cirq.X(cirq.q(0)) ** theta), [theta])
     op = cirq.CallFunctionOperation(cf, [0.5]).with_qubits(cirq.q(7))

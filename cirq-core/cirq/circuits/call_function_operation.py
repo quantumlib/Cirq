@@ -55,14 +55,12 @@ class CallFunctionOperation(ops.Operation):
             circuit_function: The CircuitFunction to call.
             function_args: Positional argument values to pass to the CircuitFunction.
             param_resolver: Optional resolver for free parameters in the CircuitFunction.
-                The resolver is applied once, after `function_args` are bound, to any
-                remaining symbols (including symbols introduced via `function_args`).
                 Entries for symbols that cannot appear in the called circuit are dropped.
             measurement_key_map: Remappings for measurement keys in the called circuit.
             parent_path: Measurement keys produced by the called circuit are
                 prefixed with this path.
-            qubit_map: Remappings for qubits in the called circuit, keyed by the qubits as they
-                appear in `circuit_function.circuit` (i.e. before any `VariableQid` is resolved).
+            qubit_map: Remappings for qubits in the called circuit, keyed by the qubits the
+                call acts on once `function_args` and `param_resolver` have been applied.
                 Usually populated via `with_qubits` rather than directly.
             extern_keys: The set of measurement keys defined at extern scope. The values here
                 are used by decomposition and simulation routines to cache which external
@@ -88,15 +86,22 @@ class CallFunctionOperation(ops.Operation):
                 f"for {circuit_function.name}, but got {len(function_args)}."
             )
 
+        bound = {p.name for p in params}
+        resolver = {
+            k: v
+            for k, v in study.ParamResolver(param_resolver).param_dict.items()
+            if (k.name if isinstance(k, sympy.Symbol) else k) not in bound
+        }
+        resolver.update(zip(params, function_args))
+
         self._circuit_function = circuit_function
         self._circuit_operation = CircuitOperation(
             circuit_function.circuit,
-            param_resolver=dict(zip(params, function_args)),
             measurement_key_map=dict(measurement_key_map or {}),
             parent_path=parent_path,
             qubit_map=dict(qubit_map or {}),
             extern_keys=extern_keys,
-        ).with_params(param_resolver)
+        ).with_params(resolver)
 
     def _with_circuit_operation(
         self, circuit_operation: cirq.CircuitOperation
@@ -148,24 +153,8 @@ class CallFunctionOperation(ops.Operation):
 
     @property
     def qubits(self) -> tuple[cirq.Qid, ...]:
-        """The qubits this operation acts on after any resolution.
-
-        Note that qubit maps are not applied to VariableQids currently.
-        """
-        qubit_map = self._circuit_operation.qubit_map
-        resolver = self._circuit_operation.param_resolver
-        return tuple(
-            sorted(
-                {
-                    (
-                        protocols.resolve_parameters(q, resolver, recursive=False)
-                        if isinstance(q, ops.VariableQid)
-                        else qubit_map.get(q, q)
-                    )
-                    for q in self._circuit_function.all_qubits()
-                }
-            )
-        )
+        """The qubits this operation acts on after any resolution."""
+        return self._circuit_operation.qubits
 
     def with_qubits(self, *new_qubits: cirq.Qid) -> CallFunctionOperation:
         current = self.qubits
@@ -173,20 +162,13 @@ class CallFunctionOperation(ops.Operation):
             return self
         if len(new_qubits) != len(current):
             raise ValueError(f'Expected {len(current)} qubits, got {len(new_qubits)}.')
-        # Note: CircuitOperation qubit maps don't work with variableqids currently
         return self._with_circuit_operation(
             self._circuit_operation.with_qubit_mapping(dict(zip(current, new_qubits)))
         )
 
     def _parameter_names_(self) -> Set[str]:
-        resolver = self._circuit_operation.param_resolver
-        return {
-            name
-            for circuit_param_name in protocols.parameter_names(self._circuit_function.circuit)
-            for name in protocols.parameter_names(
-                resolver.value_of(circuit_param_name, recursive=False)
-            )
-        }
+        # Make a copy to avoid caching the expanded circuit
+        return protocols.parameter_names(self._circuit_operation.replace())
 
     def _is_parameterized_(self) -> bool:
         return bool(self._parameter_names_())
@@ -195,7 +177,7 @@ class CallFunctionOperation(ops.Operation):
         self, resolver: cirq.ParamResolver, recursive: bool
     ) -> CallFunctionOperation:
         return self._with_circuit_operation(
-            self._circuit_operation.with_params(resolver.param_dict, recursive)
+            self._circuit_operation._resolve_parameters_(resolver, recursive)
         )
 
     def _has_unitary_(self) -> bool:
@@ -239,6 +221,7 @@ class CallFunctionOperation(ops.Operation):
         return protocols.measurement_key_names(self._circuit_operation)
 
     def _with_measurement_key_mapping_(self, key_map: Mapping[str, str]) -> CallFunctionOperation:
+        # Make copies to avoid caching a copy of the expanded circuit
         mapped = protocols.with_measurement_key_mapping(self._circuit_operation.replace(), key_map)
         return self._with_circuit_operation(mapped.replace())
 
