@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections
+import re
 from collections.abc import Collection
 from typing import cast, TYPE_CHECKING
 
@@ -13,6 +15,18 @@ if TYPE_CHECKING:
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
+# Base Cirq quantum control prefixes: '@' (standard / SumOfProducts), '(-@)'
+# (negated-Z PauliInteractionGate), or '(0)'/'(0,1)' (ProductOfSums), followed
+# only by end-of-string or a wrapper/name delimiter ('[' or '('), never '^'.
+_CONTROL_PREFIX_RE = re.compile(r'^(?:@|\(-@\)|\(\d+(?:,\d+)*\))(?=$|[\[(])')
+_CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
+
+
+def _strip_virtual_tags(text: str) -> str:
+    # https://github.com/quantumlib/Cirq/issues/2905
+    return text.replace('[<virtual>]', '').replace('[cirq.VirtualTag()]', '')
+
+
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5
@@ -23,18 +37,53 @@ def fixup_text(text: str) -> str:
         # https://github.com/quantumlib/Cirq/issues/4499
         # TODO: Visualize Custom MatrixGate
         return '?'
-    # https://github.com/quantumlib/Cirq/issues/2905
-    text = text.replace('[<virtual>]', '')
-    text = text.replace('[cirq.VirtualTag()]', '')
+    text = _strip_virtual_tags(text)
     text = text.replace('&', '&amp;')
     text = text.replace('<', '&lt;').replace('>', '&gt;')
     return text
 
 
+def _is_quantum_control_symbol(text: str) -> bool:
+    """Return True if `text` is a Cirq quantum control symbol without an exponent."""
+    return (
+        '\n' not in text
+        and _CONTROL_PREFIX_RE.match(text) is not None
+        and text[-1] in '@)]'
+        and _CONTROL_EXPONENT_RE.search(text) is None
+    )
+
+
+def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float]]:
+    """Return `(x, y)` coordinates of single-target quantum-controlled `X` cells.
+
+    Operates purely on `TextDiagramDrawer` symbols so `svg.py` stays decoupled
+    from `cirq.ops` and supports direct `tdd_to_svg` callers. Requires strictly
+    one `'X'` and at least one quantum control on a vertical connector span
+    (allowing classical-control `'^'` markers alongside quantum controls, while
+    keeping purely classical `X` and multi-`'X'` spans boxed).
+    """
+    by_col: dict[float, list[tuple[float, str]]] = collections.defaultdict(list)
+    for (xi, yi), entry in tdd.entries.items():
+        if xi != 0 and (text := _strip_virtual_tags(entry.text)):
+            by_col[xi].append((yi, text))
+
+    targets: set[tuple[float, float]] = set()
+    for line in tdd.vertical_lines:
+        if line.x == 0 or line.y1 == line.y2:
+            continue
+        y_lo, y_hi = min(line.y1, line.y2), max(line.y1, line.y2)
+        span = [(yi, text) for yi, text in by_col.get(line.x, ()) if y_lo <= yi <= y_hi]
+        x_ys = [yi for yi, text in span if text == 'X']
+        controls = [text for _, text in span if text not in ('X', '^')]
+        if len(x_ys) == 1 and controls and all(_is_quantum_control_symbol(t) for t in controls):
+            targets.add((line.x, x_ys[0]))
+    return targets
+
+
 def _get_text_width(t: str) -> float:
-    if t == '':  # in case of an empty moment
-        return EMPTY_MOMENT_COLWIDTH
     t = fixup_text(t)
+    if t == '':  # in case of an empty moment or virtual-tag-only entry
+        return EMPTY_MOMENT_COLWIDTH
     tp = matplotlib.textpath.TextPath((0, 0), t, size=14, prop=FONT)
     bb = tp.get_extents()
     return bb.width + 10
@@ -90,6 +139,22 @@ def _text(x: float, y: float, text: str, fontsize: int = 14):
         f'<text x="{x}" y="{y}" dominant-baseline="middle" '
         f'text-anchor="middle" font-size="{fontsize}px" '
         f'font-family="{FONT}">{fixup_text(text)}</text>'
+    )
+
+
+def _circled_plus(x: float, y: float, boxwidth: float, boxheight: float) -> str:
+    """Draw a circled-plus (⊕) SVG symbol centered at (x, y)."""
+    # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
+    scale = min(boxwidth, boxheight)
+    r = round(0.225 * scale, 2)
+    sw = round(0.05 * scale, 2)
+    cx, cy = round(x, 2), round(y, 2)
+    return (
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="black" fill="white" stroke-width="{sw}" />'
+        f'<line x1="{round(cx - r, 2)}" y1="{cy}" x2="{round(cx + r, 2)}" y2="{cy}" '
+        f'stroke="black" stroke-width="{sw}" />'
+        f'<line x1="{cx}" y1="{round(cy - r, 2)}" x2="{cx}" y2="{round(cy + r, 2)}" '
+        f'stroke="black" stroke-width="{sw}" />'
     )
 
 
@@ -246,11 +311,12 @@ def tdd_to_svg(
         # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
         t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
 
-    for (xi, raw_yi), v in tdd.entries.items():
-        yi = yi_map[raw_yi]
+    controlled_x_targets = _controlled_x_targets(tdd)
+    for (xi, yi), v in tdd.entries.items():
+        y_idx = yi_map[yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
-        y = row_starts[yi] + row_heights[yi] / 2
+        y = row_starts[y_idx] + row_heights[y_idx] / 2
 
         boxheight = ref_boxheight
         boxwidth = col_widths[xi] - tdd.horizontal_padding.get(xi, col_padding)
@@ -263,10 +329,11 @@ def tdd_to_svg(
             t += _text(x, y, v.text)
             continue
 
-        if v.text == '@':
+        clean_text = _strip_virtual_tags(v.text)
+        if clean_text == '@':
             t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
             continue
-        if v.text == '(0)' and raw_yi not in qudit_rows:
+        if clean_text == '(0)' and yi not in qudit_rows:
             stroke_width = 1.5
             r = ref_boxheight / 8 - stroke_width / 2
             t += (
@@ -274,10 +341,13 @@ def tdd_to_svg(
                 f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
             )
             continue
-        if v.text == '×':
+        if clean_text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
             continue
-        if v.text == '':
+        if clean_text == '':
+            continue
+        if (xi, yi) in controlled_x_targets:
+            t += _circled_plus(x, y, boxwidth, boxheight)
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
