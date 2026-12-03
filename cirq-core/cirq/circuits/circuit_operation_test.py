@@ -1451,3 +1451,10 @@ def test_variable_qid_resolution():
     )
     with pytest.raises(ValueError, match="Collision in qubit map"):
         _ = cirq.resolve_parameters(circuit_q0q1_map0x, cirq.ParamResolver({x: 0}))
+
+    moved_cop = cirq.CircuitOperation(circuit_qx, param_resolver=resolver_x3).with_qubits(q0)
+    assert moved_cop.qubits == (q0,)
+    assert moved_cop.mapped_circuit() == cirq.Circuit(x_q0)
+
+    cop = cirq.CircuitOperation(circuit_qx, param_resolver={x: y, y: 3})
+    assert cop.qubits == (cirq.VariableLineQid(y),)
