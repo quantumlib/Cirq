@@ -58,7 +58,6 @@ class _IonQClient:
     Users should not instantiate this themselves, but instead should use `cirq_ionq.Service`.
     """
 
-    SUPPORTED_TARGETS = {'qpu', 'simulator'}
     SUPPORTED_VERSIONS = {'v0.4'}
 
     def __init__(
@@ -82,8 +81,8 @@ class _IonQClient:
                 besides the base scheme and netloc, i.e. it only takes the part of the host of
                 the form `http://example.com` of `http://example.com/test`.
             api_key: The key used for authenticating against the IonQ API.
-            default_target: The default target to run against. Supports one of 'qpu' and
-                'simulator'. Can be overridden by calls with target in their signature.
+            default_target: The default target to run against, for example 'simulator' or
+                'qpu.forte-1'. Can be overridden by calls with target in their signature.
             api_version: Which version of the api to use. As of June, 2025, accepts 'v0.4' only,
                 which is the default.
             max_retry_seconds: The time to continue retriable responses. Defaults to 3600.
@@ -97,9 +96,6 @@ class _IonQClient:
         assert (
             api_version in self.SUPPORTED_VERSIONS
         ), f'Only api v0.4 is accepted but was {api_version}'
-        assert (
-            default_target is None or default_target in self.SUPPORTED_TARGETS
-        ), f'Target can only be one of {self.SUPPORTED_TARGETS} but was {default_target}.'
         assert max_retry_seconds >= 0, 'Negative retry not possible without time machine.'
 
         self.url = f'{url.scheme}://{url.netloc}/{api_version}'
@@ -107,7 +103,6 @@ class _IonQClient:
         self.default_target = default_target
         self.max_retry_seconds = max_retry_seconds
         self.verbose = verbose
-        self.batch_mode = False
 
     def create_job(
         self,
@@ -126,8 +121,8 @@ class _IonQClient:
             repetitions: The number of times to repeat the circuit. For simulation the repeated
                 sampling is not done on the server, but is passed as metadata to be recovered
                 from the returned job.
-            target: If supplied the target to run on. Supports one of `qpu` or `simulator`. If not
-                set, uses `default_target`.
+            target: If supplied the target to run on, for example `simulator` or `qpu.forte-1`.
+                If not set, uses `default_target`.
             name: An optional name of the job. Different than the `job_id` of the job.
             extra_query_params: Specify any parameters to include in the request.
             batch_mode: bool determines whether to submit a single circuit or a batch of circuits.
@@ -144,7 +139,6 @@ class _IonQClient:
         json: dict[str, Any] = {
             'backend': actual_target,
             "type": "ionq.multi-circuit.v1" if batch_mode else "ionq.circuit.v1",
-            'lang': 'json',
             'input': serialized_program.input,
         }
         if name:
@@ -155,7 +149,7 @@ class _IonQClient:
             json['settings'] = serialized_program.settings
 
         # Shots are ignored by simulator, but pass them anyway.
-        json['shots'] = str(repetitions)
+        json['shots'] = repetitions
         # API does not return number of shots so pass this through as metadata.
         json['metadata']['shots'] = str(repetitions)
 
@@ -185,10 +179,7 @@ class _IonQClient:
         def request():
             return requests.post(f'{self.url}/jobs', json=json, headers=self.headers)
 
-        request_response = self._make_request(request, json).json()
-        self.batch_mode = batch_mode
-
-        return request_response
+        return self._make_request(request, json).json()
 
     def get_job(self, job_id: str) -> dict:
         """Get the job from the IonQ API.
@@ -210,7 +201,11 @@ class _IonQClient:
         return self._make_request(request, {}).json()
 
     def get_results(
-        self, job_id: str, sharpen: bool | None = None, extra_query_params: dict | None = None
+        self,
+        job_id: str,
+        sharpen: bool | None = None,
+        extra_query_params: dict | None = None,
+        batch_mode: bool = False,
     ):
         """Get job results from IonQ API.
 
@@ -219,6 +214,7 @@ class _IonQClient:
             sharpen: A Boolean that determines how to aggregate error mitigated.
                 If True, apply majority vote mitigation; if False, apply average mitigation.
             extra_query_params: Specify any parameters to include in the request.
+            batch_mode: Whether the job is a batch of circuits rather than a single circuit.
 
         Returns:
             extra_query_paramsresponse as a dict.
@@ -236,31 +232,26 @@ class _IonQClient:
         if extra_query_params:
             params.update(extra_query_params)
 
+        suffix = '/aggregated' if batch_mode else ''
+
         def request():
-            if self.batch_mode:
-                return requests.get(
-                    f'{self.url}/jobs/{job_id}/results/probabilities/aggregated',
-                    params=params,
-                    headers=self.headers,
-                )
-            elif not self.batch_mode:
-                return requests.get(
-                    f'{self.url}/jobs/{job_id}/results/probabilities',
-                    params=params,
-                    headers=self.headers,
-                )
+            return requests.get(
+                f'{self.url}/jobs/{job_id}/results/probabilities{suffix}',
+                params=params,
+                headers=self.headers,
+            )
 
         return self._make_request(request, {}).json()
 
     def list_jobs(
-        self, status: str | None = None, limit: int = 100, batch_size: int = 1000
+        self, status: str | None = None, limit: int = 100, batch_size: int = 250
     ) -> list[dict[str, Any]]:
         """Lists jobs from the IonQ API.
 
         Args:
             status: If not None, filter to jobs with this status.
             limit: The maximum number of jobs to return.
-            batch_size: The size of the batches requested per HTTP GET call.
+            batch_size: The number of jobs requested per HTTP GET call, at most 250.
 
         Returns:
             A list of the JSON bodies of the job dicts.
@@ -268,10 +259,23 @@ class _IonQClient:
         Raises:
             IonQException: If the API call fails.
         """
-        params = {}
+        params: dict[str, Any] = {}
         if status:
             params['status'] = status
-        return self._list('jobs', params, 'jobs', limit, batch_size)
+        jobs: list[dict[str, Any]] = []
+        while len(jobs) < limit:
+            # The API returns at most 250 jobs per page.
+            params = {**params, 'limit': min(batch_size, limit - len(jobs), 250)}
+
+            def request():
+                return requests.get(f'{self.url}/jobs', headers=self.headers, params=params)
+
+            response = self._make_request(request, {}).json()
+            jobs.extend(response['jobs'])
+            if not response.get('next'):
+                break
+            params = {**params, 'next': response['next']}
+        return jobs[:limit]
 
     def cancel_job(self, job_id: str) -> dict:
         """Cancel a job on the IonQ API.
@@ -306,31 +310,41 @@ class _IonQClient:
 
         return self._make_request(request, {}).json()
 
-    def get_current_calibration(self) -> dict:
-        """Returns the current calibration as an `cirq_ionq.Calibration` object.
+    def get_current_calibration(self, target: str | None = None) -> dict:
+        """Returns the most recent calibration of a QPU.
 
-        Currently returns the current calibration for the only target `qpu`.
+        Args:
+            target: The QPU to get the calibration of. If not set, uses `default_target`.
+
+        Returns:
+            The JSON body of the calibration as a dict.
+
+        Raises:
+            IonQNotFoundException: If the target has no calibrations, as for the simulator.
+            IonQException: For other API call failures.
         """
-
-        def request():
-            return requests.get(f'{self.url}/calibrations/current', headers=self.headers)
-
-        return self._make_request(request, {}).json()
+        calibrations = self.list_calibrations(limit=1, target=target)
+        if not calibrations:
+            raise ionq_exceptions.IonQNotFoundException(
+                f'IonQ has no calibrations for target {self._target(target)}.'
+            )
+        return calibrations[0]
 
     def list_calibrations(
         self,
         start: datetime.datetime | None = None,
         end: datetime.datetime | None = None,
         limit: int = 100,
-        batch_size: int = 1000,
+        *,
+        target: str | None = None,
     ) -> list[dict]:
-        """Lists calibrations from the IonQ API.
+        """Lists calibrations of a QPU from the IonQ API, most recent first.
 
         Args:
-            start: If supplied, only calibrations after this date and time. Accurate to seconds.
-            end: If supplied, only calibrations before this date and time. Accurate to seconds.
+            start: If supplied, only calibrations from this day or later.
+            end: If supplied, only calibrations from this day or earlier.
             limit: The maximum number of calibrations to return.
-            batch_size: The size of the batches requested per HTTP GET call.
+            target: The QPU to list calibrations of. If not set, uses `default_target`.
 
         Returns:
             A list of the JSON bodies of the calibration dicts.
@@ -338,14 +352,27 @@ class _IonQClient:
         Raises:
             IonQException: If the API call fails.
         """
-
-        params = {}
-        epoch = datetime.datetime.fromtimestamp(0, datetime.UTC)
+        url = f'{self.url}/backends/{self._target(target)}/characterizations'
+        # The API returns at most 10 calibrations per page.
+        params: dict[str, Any] = {'limit': min(limit, 10)}
         if start:
-            params['start'] = int((start - epoch).total_seconds() * 1000)
+            params['start'] = start.astimezone(datetime.UTC).date().isoformat()
         if end:
-            params['end'] = int((end - epoch).total_seconds() * 1000)
-        return self._list('calibrations', params, 'calibrations', limit, batch_size)
+            params['end'] = end.astimezone(datetime.UTC).date().isoformat()
+        calibrations: list[dict] = []
+        page = 1
+        while len(calibrations) < limit:
+
+            def request():
+                return requests.get(url, headers=self.headers, params={**params, 'page': page})
+
+            response = self._make_request(request, {}).json()
+            # The API returns null rather than an empty list.
+            calibrations.extend(response['characterizations'] or [])
+            if page >= response['pages']:
+                break
+            page += 1
+        return calibrations[:limit]
 
     def api_headers(self, api_key: str):
         """API Headers needed to make calls to the REST API.
@@ -450,42 +477,3 @@ class _IonQClient:
                 print(f'Waiting {delay_seconds} seconds before retrying.')
             time.sleep(delay_seconds)
             delay_seconds *= 2
-
-    def _list(
-        self, resource_path: str, params: dict, response_key: str, limit: int, batch_size: int
-    ) -> list[dict]:
-        """Helper method for list calls.
-
-        Args:
-            resource_path: The resource path for the object being listed. Follows the base URL
-                and version. No leading slash.
-            params: The params to pass with the list call.
-            response_key: The key to get the list of objects that have been listed.
-            limit: The maximum number of objects to return.
-            batch_size: The size of the batches requested per HTTP GET call.
-
-        Returns:
-            A sequence of dictionaries corresponding to the objects listed.
-        """
-        json = {'limit': batch_size}
-        token: str | None = None
-        results: list[dict[str, Any]] = []
-        while len(results) < limit:
-            full_params = params.copy()
-            if token:
-                full_params['next'] = token
-
-            def request():
-                return requests.get(
-                    f'{self.url}/{resource_path}',
-                    headers=self.headers,
-                    json=json,
-                    params=full_params,
-                )
-
-            response = self._make_request(request, json).json()
-            results.extend(response[response_key])
-            if 'next' not in response:
-                break
-            token = response['next']
-        return results[:limit]
