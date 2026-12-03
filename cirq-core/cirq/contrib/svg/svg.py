@@ -6,7 +6,7 @@ import collections
 import functools
 import re
 from collections.abc import Collection
-from typing import cast, TYPE_CHECKING
+from typing import cast, NamedTuple, TYPE_CHECKING
 
 import matplotlib.font_manager
 import matplotlib.textpath
@@ -37,6 +37,12 @@ _CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5
+_METER_REF_BOX_SIZE = 40.0
+_METER_KEY_FONTSIZE = 12
+# Match plain ('M') and non-whitespace keyed ("M('key')") measurement labels.
+# Use \A/\Z instead of ^/$ so trailing newlines are rejected, and leave
+# annotated variants (!M, ?M, M(''), M(X), M[tag]) as boxed text.
+_MEASUREMENT_RE = re.compile(r"\AM(?:\('(.*\S.*)'\))?\Z")
 
 
 def _strip_virtual_tags(text: str) -> str:
@@ -155,6 +161,7 @@ def _derive_box_height(
             _get_text_extents(v.text, _fontsize(v.text))[1]
             for (xi, yi), v in tdd.entries.items()
             if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows)
+            and _MEASUREMENT_RE.match(_strip_virtual_tags(v.text)) is None
         ),
         default=0.0,
     )
@@ -205,6 +212,43 @@ def _rect(
     )
 
 
+class _MeterStyle(NamedTuple):
+    scale: float
+    key_fontsize: int
+
+
+def _meter_style(ref_boxwidth: float, ref_boxheight: float) -> _MeterStyle:
+    """Compute uniform meter icon scale and clamped key label font size."""
+    scale = min(ref_boxwidth, ref_boxheight) / _METER_REF_BOX_SIZE
+    return _MeterStyle(scale=scale, key_fontsize=max(1, round(_METER_KEY_FONTSIZE * scale)))
+
+
+def _meter(x: float, y: float, scale: float = 1.0, strokewidth: float = 1) -> str:
+    """Draw an SVG meter symbol (arc and needle) relative to center (x, y).
+
+    Coordinates are calibrated to a 40x40 gate box at `scale=1.0` and scale
+    proportionally for other box sizes.
+    """
+    r = 16 * scale
+    return (
+        f'<path d="M {x - 14 * scale} {y - 1 * scale} A {r} {r} 0 0 1 {x + 14 * scale} '
+        f'{y - 1 * scale} M {x} {y + 7 * scale} L {x + 12 * scale} {y - 12 * scale}" '
+        f'fill="none" stroke="black" stroke-width="{strokewidth}" />'
+    )
+
+
+def _render_measurement(x: float, y: float, key: str | None, style: _MeterStyle) -> list[str]:
+    """Render a meter icon and optional key label centered in a gate box at (x, y)."""
+    if key is None:
+        return [_meter(x, y, style.scale)]
+    # Shift the meter upward and place the key below it so both fit within the
+    # 40x40 reference box (needle spans [-12, +7] relative to meter center).
+    return [
+        _meter(x, y - 3.5 * style.scale, style.scale),
+        _text(x, y + 12.5 * style.scale, key, fontsize=style.key_fontsize),
+    ]
+
+
 def _text(
     x: float, y: float, text: str, fontsize: int = _MULTI_CHAR_FONTSIZE, baseline: str = 'middle'
 ):
@@ -237,6 +281,7 @@ def _fit_horizontal(
     ref_boxwidth: float,
     col_padding: float,
     controlled_x_targets: set[tuple[float, float]],
+    key_fontsize: int,
     qudit_rows: Collection[float] = (),
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
@@ -250,7 +295,15 @@ def _fit_horizontal(
     col_widths = [0.0] * (max_xi + 2)
     for (xi, yi), v in tdd.entries.items():
         if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows):
-            tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
+            if m := _MEASUREMENT_RE.match(_strip_virtual_tags(v.text)):
+                key = m.group(1)
+                tw = (
+                    ref_boxwidth
+                    if key is None
+                    else _get_text_width(key, fontsize=key_fontsize, stroke_width=1)
+                )
+            else:
+                tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
         elif xi == 0 or _strip_virtual_tags(v.text) == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
             tw = _get_text_width(v.text)
@@ -384,6 +437,7 @@ def tdd_to_svg(
         else ref_boxheight
     )
     resolved_boxwidth = resolved_boxheight if ref_boxwidth is None else ref_boxwidth
+    meter_style = _meter_style(resolved_boxwidth, resolved_boxheight)
 
     row_starts, row_heights, yi_map = _fit_vertical(
         tdd=tdd, ref_boxheight=resolved_boxheight, row_padding=row_padding
@@ -393,6 +447,7 @@ def tdd_to_svg(
         ref_boxwidth=resolved_boxwidth,
         col_padding=col_padding,
         controlled_x_targets=controlled_x_targets,
+        key_fontsize=meter_style.key_fontsize,
         qudit_rows=qudit_rows,
     )
 
@@ -472,12 +527,15 @@ def tdd_to_svg(
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
-        fontsize = _fontsize(v.text)
-        # Single-character uppercase labels sit visibly high under 'middle' once
-        # boxes are compact, so center them with 'central'; multi-character
-        # labels with parentheses/descenders stay balanced under 'middle'.
-        baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
-        t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
+        if m := _MEASUREMENT_RE.match(clean_text):
+            t += ''.join(_render_measurement(x, y, m.group(1), meter_style))
+        else:
+            fontsize = _fontsize(v.text)
+            # Single-character uppercase labels sit visibly high under 'middle' once
+            # boxes are compact, so center them with 'central'; multi-character
+            # labels with parentheses/descenders stay balanced under 'middle'.
+            baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
+            t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
 
     t += '</svg>'
     return t
