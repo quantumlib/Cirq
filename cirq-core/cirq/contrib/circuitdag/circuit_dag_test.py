@@ -244,3 +244,10 @@ def test_findall_nodes_until_blocked(circuit, is_blocker) -> None:
     blocked_nodes = blocking_nodes.union(*(dag.succ[node] for node in blocking_nodes))
     expected_nodes = set(all_nodes) - blocked_nodes
     assert sorted(found_nodes) == sorted(expected_nodes)
+
+
+def test_deprecations_in_contrib_namespace() -> None:
+    with cirq.testing.assert_deprecated("CircuitDag was used", deadline='v1.9', count=1):
+        _ = cirq.contrib.CircuitDag
+    with cirq.testing.assert_deprecated("Unique was used", deadline='v1.9', count=1):
+        _ = cirq.contrib.Unique

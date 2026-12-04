@@ -18,9 +18,24 @@ Any contributions not ready for full production can be put in a subdirectory in
 this package.
 """
 
+from cirq import _compat
 from cirq.contrib import acquaintance  # noqa: F401
 from cirq.contrib import graph_device  # noqa: F401
 from cirq.contrib import quirk  # noqa: F401
 from cirq.contrib.qcircuit import circuit_to_latex_using_qcircuit as circuit_to_latex_using_qcircuit
 from cirq.contrib import json  # noqa: F401
 from cirq.contrib.circuitdag import CircuitDag as CircuitDag, Unique as Unique
+
+_compat.deprecate_attributes(
+    __name__,
+    dict.fromkeys(
+        ["CircuitDag", "Unique"],
+        (
+            "v1.9",
+            (
+                "This object will be removed from the cirq.contrib module.\n"
+                "Please import it from the cirq.contrib.circuitdag instead."
+            ),
+        ),
+    ),
+)
