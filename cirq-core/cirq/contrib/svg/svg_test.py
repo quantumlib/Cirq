@@ -188,6 +188,26 @@ def test_tdd_to_svg_explicit_ref_box_overrides(
     assert (cp_match.group('r'), cp_match.group('sw')) == (expected_cp_r, expected_cp_sw)
 
 
+@pytest.mark.parametrize(
+    'symbol,fontsize',
+    [pytest.param('|', 18, id='single_char'), pytest.param('Åg', 14, id='multi_char')],
+)
+def test_tall_symbol_grows_box_height(symbol: str, fontsize: int) -> None:
+    tdd = cirq.TextDiagramDrawer()
+    tdd.write(0, 0, '0:')
+    tdd.write(1, 0, 'H')
+    tdd.write(2, 0, symbol)
+    tdd.horizontal_line(0, 0, 2)
+    svg = tdd_to_svg(tdd)
+    boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
+    text_w, text_h = svg_module._get_text_extents(symbol, fontsize=fontsize)
+    expected_h = text_h + 1 + 2 * svg_module._BOX_PADDING
+    expected_w = max(expected_h, text_w + 1 + 2 * svg_module._BOX_PADDING)
+    assert expected_h > 26.0
+    assert [h for _, h in boxes] == pytest.approx([expected_h, expected_h])
+    assert [w for w, _ in boxes] == pytest.approx([expected_h, expected_w])
+
+
 def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
     a, b, c, d = cirq.LineQubit.range(4)
     qd0, qd1 = cirq.LineQid(0, dimension=3), cirq.LineQid(1, dimension=2)

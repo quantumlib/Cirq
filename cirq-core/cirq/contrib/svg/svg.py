@@ -117,21 +117,13 @@ def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[f
 
 
 def _get_text_width(
-    t: str,
-    fontsize: float = _MULTI_CHAR_FONTSIZE,
-    padding: float = _BOX_PADDING,
-    stroke_width: float = 0.0,
+    t: str, fontsize: float = _MULTI_CHAR_FONTSIZE, stroke_width: float = 0.0
 ) -> float:
-    """Return the width in px of `t` plus `stroke_width` and `padding` on each side."""
+    """Return the width in px of `t` plus `stroke_width` and `_BOX_PADDING` on each side."""
     if _normalize_text(t) == '':  # in case of an empty moment or virtual-tag-only entry
         return EMPTY_MOMENT_COLWIDTH
     text_w, _ = _get_text_extents(t, fontsize)
-    return text_w + stroke_width + 2 * padding
-
-
-def _is_unboxed_symbol(clean_text: str, yi: float, qudit_rows: Collection[float]) -> bool:
-    """Return True if `clean_text` at row `yi` is drawn as an unboxed mark."""
-    return clean_text in _UNBOXED_SYMBOLS or (clean_text == '(0)' and yi not in qudit_rows)
+    return text_w + stroke_width + 2 * _BOX_PADDING
 
 
 def _is_boxed_gate(
@@ -146,7 +138,8 @@ def _is_boxed_gate(
     return not (
         xi == 0
         or clean_text == ''
-        or _is_unboxed_symbol(clean_text, yi, qudit_rows)
+        or clean_text in _UNBOXED_SYMBOLS
+        or (clean_text == '(0)' and yi not in qudit_rows)
         or (xi, yi) in controlled_x_targets
     )
 
