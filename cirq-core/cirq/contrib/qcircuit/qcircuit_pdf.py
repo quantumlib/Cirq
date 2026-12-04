@@ -21,12 +21,8 @@ from typing import TYPE_CHECKING
 from pylatex import Document, NoEscape, Package
 
 from cirq import _compat
-from cirq.contrib.qcircuit.qcircuit_diagram import circuit_to_latex_using_qcircuit
-from cirq.contrib.qcircuit.qcircuit_diagram_info import (
-    _DEPRECATION_DEADLINE,
-    _DEPRECATION_FIX_MSG,
-    _DEPRECATION_MATCH,
-)
+from cirq.contrib.qcircuit.qcircuit_diagram import _circuit_to_latex_using_qcircuit
+from cirq.contrib.qcircuit.qcircuit_diagram_info import _DEPRECATION_DEADLINE, _DEPRECATION_FIX_MSG
 
 if TYPE_CHECKING:
     import cirq
@@ -63,8 +59,7 @@ def circuit_to_pdf_using_qcircuit_via_tex(
         **({} if pdf_kwargs is None else pdf_kwargs),
     }
     qcircuit_kwargs = {} if qcircuit_kwargs is None else qcircuit_kwargs
-    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
-        tex = circuit_to_latex_using_qcircuit(circuit, **qcircuit_kwargs)
+    tex = _circuit_to_latex_using_qcircuit(circuit, **qcircuit_kwargs)
     doc = Document(documentclass=documentclass, document_options='dvips')
     doc.packages.append(Package('amsmath'))
     doc.packages.append(Package('qcircuit'))

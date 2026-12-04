@@ -22,11 +22,9 @@ _DEPRECATION_FIX_MSG = (
     'For more details or to provide feedback see '
     'https://github.com/quantumlib/Cirq/issues/8355.'
 )
-_DEPRECATION_MATCH = r'cirq\.contrib\.qcircuit is deprecated'
 
 
-@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
-def escape_text_for_latex(text: str) -> str:
+def _escape_text_for_latex(text: str) -> str:
     escaped = (
         text.replace('\\', r'\textbackslash{}')
         .replace('{', r'\{')
@@ -43,7 +41,11 @@ def escape_text_for_latex(text: str) -> str:
 
 
 @_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
-def get_multigate_parameters(args: protocols.CircuitDiagramInfoArgs) -> tuple[int, int] | None:
+def escape_text_for_latex(text: str) -> str:
+    return _escape_text_for_latex(text)
+
+
+def _get_multigate_parameters(args: protocols.CircuitDiagramInfoArgs) -> tuple[int, int] | None:
     if (args.label_map is None) or (args.known_qubits is None):
         return None
 
@@ -56,7 +58,11 @@ def get_multigate_parameters(args: protocols.CircuitDiagramInfoArgs) -> tuple[in
 
 
 @_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
-def hardcoded_qcircuit_diagram_info(op: ops.Operation) -> protocols.CircuitDiagramInfo | None:
+def get_multigate_parameters(args: protocols.CircuitDiagramInfoArgs) -> tuple[int, int] | None:
+    return _get_multigate_parameters(args)
+
+
+def _hardcoded_qcircuit_diagram_info(op: ops.Operation) -> protocols.CircuitDiagramInfo | None:
     if not isinstance(op, ops.GateOperation):
         return None
     symbols = (
@@ -76,11 +82,14 @@ def hardcoded_qcircuit_diagram_info(op: ops.Operation) -> protocols.CircuitDiagr
 
 
 @_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
-def convert_text_diagram_info_to_qcircuit_diagram_info(
+def hardcoded_qcircuit_diagram_info(op: ops.Operation) -> protocols.CircuitDiagramInfo | None:
+    return _hardcoded_qcircuit_diagram_info(op)
+
+
+def _convert_text_diagram_info_to_qcircuit_diagram_info(
     info: protocols.CircuitDiagramInfo,
 ) -> protocols.CircuitDiagramInfo:
-    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
-        labels = [escape_text_for_latex(e) for e in info.wire_symbols]
+    labels = [_escape_text_for_latex(e) for e in info.wire_symbols]
     if info.exponent != 1:
         labels[0] += '^{' + str(info.exponent) + '}'
     symbols = tuple(r'\gate{' + l + '}' for l in labels)
@@ -88,7 +97,13 @@ def convert_text_diagram_info_to_qcircuit_diagram_info(
 
 
 @_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
-def multigate_qcircuit_diagram_info(
+def convert_text_diagram_info_to_qcircuit_diagram_info(
+    info: protocols.CircuitDiagramInfo,
+) -> protocols.CircuitDiagramInfo:
+    return _convert_text_diagram_info_to_qcircuit_diagram_info(info)
+
+
+def _multigate_qcircuit_diagram_info(
     op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
 ) -> protocols.CircuitDiagramInfo | None:
     if not (
@@ -96,17 +111,16 @@ def multigate_qcircuit_diagram_info(
     ):
         return None
 
-    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
-        multigate_parameters = get_multigate_parameters(args)
-        if multigate_parameters is None:
-            return None
+    multigate_parameters = _get_multigate_parameters(args)
+    if multigate_parameters is None:
+        return None
 
-        info = protocols.circuit_diagram_info(op, args, default=None)
+    info = protocols.circuit_diagram_info(op, args, default=None)
 
-        min_index, n_qubits = multigate_parameters
-        name = escape_text_for_latex(
-            str(op.gate).rsplit('**', 1)[0] if isinstance(op, ops.GateOperation) else str(op)
-        )
+    min_index, n_qubits = multigate_parameters
+    name = _escape_text_for_latex(
+        str(op.gate).rsplit('**', 1)[0] if isinstance(op, ops.GateOperation) else str(op)
+    )
     if (info is not None) and (info.exponent != 1):
         name += '^{' + str(info.exponent) + '}'
     box = r'\multigate{' + str(n_qubits - 1) + '}{' + name + '}'
@@ -119,7 +133,13 @@ def multigate_qcircuit_diagram_info(
 
 
 @_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
-def fallback_qcircuit_diagram_info(
+def multigate_qcircuit_diagram_info(
+    op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
+) -> protocols.CircuitDiagramInfo | None:
+    return _multigate_qcircuit_diagram_info(op, args)
+
+
+def _fallback_qcircuit_diagram_info(
     op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
 ) -> protocols.CircuitDiagramInfo:
     args = args.with_args(use_unicode_characters=False)
@@ -129,18 +149,29 @@ def fallback_qcircuit_diagram_info(
         n_qubits = len(op.qubits)
         symbols = tuple(f'#{i + 1}' if i else name for i in range(n_qubits))
         info = protocols.CircuitDiagramInfo(symbols)
-    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
-        return convert_text_diagram_info_to_qcircuit_diagram_info(info)
+    return _convert_text_diagram_info_to_qcircuit_diagram_info(info)
+
+
+@_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
+def fallback_qcircuit_diagram_info(
+    op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
+) -> protocols.CircuitDiagramInfo:
+    return _fallback_qcircuit_diagram_info(op, args)
+
+
+def _get_qcircuit_diagram_info(
+    op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
+) -> protocols.CircuitDiagramInfo:
+    info = _hardcoded_qcircuit_diagram_info(op)
+    if info is None:
+        info = _multigate_qcircuit_diagram_info(op, args)
+    if info is None:
+        info = _fallback_qcircuit_diagram_info(op, args)
+    return info
 
 
 @_compat.deprecated(deadline=_DEPRECATION_DEADLINE, fix=_DEPRECATION_FIX_MSG)
 def get_qcircuit_diagram_info(
     op: ops.Operation, args: protocols.CircuitDiagramInfoArgs
 ) -> protocols.CircuitDiagramInfo:
-    with _compat.block_overlapping_deprecation(_DEPRECATION_MATCH):
-        info = hardcoded_qcircuit_diagram_info(op)
-        if info is None:
-            info = multigate_qcircuit_diagram_info(op, args)
-        if info is None:
-            info = fallback_qcircuit_diagram_info(op, args)
-    return info
+    return _get_qcircuit_diagram_info(op, args)

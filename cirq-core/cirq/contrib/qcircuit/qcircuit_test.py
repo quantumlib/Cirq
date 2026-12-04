@@ -14,6 +14,10 @@
 
 from __future__ import annotations
 
+import os
+import warnings
+from unittest import mock
+
 import cirq
 import cirq.contrib.qcircuit as ccq
 import cirq.testing as ct
@@ -158,6 +162,17 @@ def test_contrib_top_level_circuit_to_latex_using_qcircuit_deprecated() -> None:
     ):
         diagram = cirq.contrib.circuit_to_latex_using_qcircuit(cirq.Circuit(cirq.X(cirq.q(0))))
     assert r'\targ' in diagram
+
+
+def test_qcircuit_deprecation_warning_deduplicated_under_default_filter() -> None:
+    circuit = cirq.Circuit(cirq.X(cirq.q(0)), cirq.CZ(cirq.q(0), cirq.q(1)))
+    with mock.patch.dict(os.environ, {'CIRQ_TESTING': 'false'}):
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter('default', DeprecationWarning)
+            for _ in range(3):
+                ccq.circuit_to_latex_using_qcircuit(circuit)
+    deprecation_warnings = [w for w in recorded if issubclass(w.category, DeprecationWarning)]
+    assert len(deprecation_warnings) == 1
 
 
 def test_two_cx_diagram() -> None:
