@@ -138,9 +138,9 @@ def test_box_padding_sizing_and_baselines() -> None:
     assert svg_module.DEFAULT_BOX_PADDING == 5.0
     boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
     assert len(boxes) == 2
-    assert all(h == pytest.approx(26.0) for _, h in boxes)
+    assert all(h == 26.0 for _, h in boxes)
     ws = sorted(w for w, _ in boxes)
-    assert ws[0] == pytest.approx(26.0)
+    assert ws[0] == 26.0
     assert _SOLID_DOT_RE.findall(svg) == ['5.0']
     [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
     assert (cp_match.group('r'), cp_match.group('sw')) == ('9.0', '2.0')
@@ -183,7 +183,7 @@ def test_tdd_to_svg_explicit_ref_box_overrides(
     tdd = cirq.Circuit(cirq.H(a), cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
     svg = tdd_to_svg(tdd, ref_boxwidth=ref_boxwidth, ref_boxheight=ref_boxheight)
     [(w, h)] = _GATE_BOX_RE.findall(svg)
-    assert (float(w), float(h)) == pytest.approx(expected_box)
+    assert (float(w), float(h)) == expected_box
     assert _SOLID_DOT_RE.findall(svg) == [expected_ctrl_r]
     [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
     assert (cp_match.group('r'), cp_match.group('sw')) == (expected_cp_r, expected_cp_sw)
