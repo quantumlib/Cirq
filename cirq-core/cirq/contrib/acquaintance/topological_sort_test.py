@@ -18,7 +18,7 @@ import pytest
 
 import cirq
 import cirq.contrib.acquaintance as cca
-from cirq.contrib import circuitdag
+import cirq.contrib.circuitdag as circuitdag
 
 
 @pytest.mark.parametrize(
