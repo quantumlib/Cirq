@@ -917,7 +917,7 @@ class SimulationTrialResult(Generic[TSimulatorState]):
         results = sorted([(key, bitstring(val)) for key, val in self.measurements.items()])
         if not results:
             return '(no measurements)'
-        return ' '.join([f'{key}={val}' for key, val in results])
+        return ' '.join(f'{key}={val}' for key, val in results)
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:
         """Text output in Jupyter."""

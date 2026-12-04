@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import collections
+import functools
+import re
+from collections.abc import Collection
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -12,31 +16,149 @@ if TYPE_CHECKING:
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
+
+_BOX_PADDING = 5.0  # Minimum inner padding in px on each side of a gate label.
+_SINGLE_CHAR_FONTSIZE = 18
+_MULTI_CHAR_FONTSIZE = 14
+# Minimum content height (glyph height + 1 px box stroke) before adding 2 * _BOX_PADDING.
+# Covers standard Cirq gate glyphs (18px capitals and 14px descenders & parentheses) without
+# border clipping while keeping standard circuits at a uniform integer box height.
+_MIN_BOX_CONTENT_HEIGHT = 16.0
+# Reference cell size (legacy 40 px default) decoupled from derived box height so compact boxes do
+# not shrink control dots or circled-plus targets when ref_boxwidth/ref_boxheight are derived.
+_DEFAULT_SYMBOL_SCALE = 40.0
+# Wire symbols drawn as fixed-size marks rather than boxed text.
+_UNBOXED_SYMBOLS = ('@', '×')
+# Base Cirq quantum control prefixes: '@' (standard / SumOfProducts), '(-@)'
+# (negated-Z PauliInteractionGate), or '(0)'/'(0,1)' (ProductOfSums), followed
+# only by end-of-string or a wrapper/name delimiter ('[' or '('), never '^'.
+_CONTROL_PREFIX_RE = re.compile(r'^(?:@|\(-@\)|\(\d+(?:,\d+)*\))(?=$|[\[(])')
+_CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5
 
 
-def fixup_text(text: str) -> str:
+def _strip_virtual_tags(text: str) -> str:
+    # https://github.com/quantumlib/Cirq/issues/2905
+    return text.replace('[<virtual>]', '').replace('[cirq.VirtualTag()]', '')
+
+
+def _normalize_text(text: str) -> str:
     if '\n' in text:
         # https://github.com/quantumlib/Cirq/issues/4499
         # TODO: Visualize Custom MatrixGate
         return '?'
-    # https://github.com/quantumlib/Cirq/issues/2905
-    text = text.replace('[<virtual>]', '')
-    text = text.replace('[cirq.VirtualTag()]', '')
+    return _strip_virtual_tags(text)
+
+
+def fixup_text(text: str) -> str:
+    text = _normalize_text(text)
     text = text.replace('&', '&amp;')
     text = text.replace('<', '&lt;').replace('>', '&gt;')
     return text
 
 
-def _get_text_width(t: str) -> float:
-    if t == '':  # in case of an empty moment
-        return EMPTY_MOMENT_COLWIDTH
-    t = fixup_text(t)
-    tp = matplotlib.textpath.TextPath((0, 0), t, size=14, prop=FONT)
+def _is_quantum_control_symbol(text: str) -> bool:
+    """Return True if `text` is a Cirq quantum control symbol without an exponent."""
+    return (
+        '\n' not in text
+        and _CONTROL_PREFIX_RE.match(text) is not None
+        and text[-1] in '@)]'
+        and _CONTROL_EXPONENT_RE.search(text) is None
+    )
+
+
+def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float]]:
+    """Return `(x, y)` coordinates of single-target quantum-controlled `X` cells.
+
+    Operates purely on `TextDiagramDrawer` symbols so `svg.py` stays decoupled
+    from `cirq.ops` and supports direct `tdd_to_svg` callers. Requires strictly
+    one `'X'` and at least one quantum control on a vertical connector span
+    (allowing classical-control `'^'` markers alongside quantum controls, while
+    keeping purely classical `X` and multi-`'X'` spans boxed).
+    """
+    by_col: dict[float, list[tuple[float, str]]] = collections.defaultdict(list)
+    for (xi, yi), entry in tdd.entries.items():
+        if xi != 0 and (text := _strip_virtual_tags(entry.text)):
+            by_col[xi].append((yi, text))
+
+    targets: set[tuple[float, float]] = set()
+    for line in tdd.vertical_lines:
+        if line.x == 0 or line.y1 == line.y2:
+            continue
+        y_lo, y_hi = min(line.y1, line.y2), max(line.y1, line.y2)
+        span = [(yi, text) for yi, text in by_col.get(line.x, ()) if y_lo <= yi <= y_hi]
+        x_ys = [yi for yi, text in span if text == 'X']
+        controls = [text for _, text in span if text not in ('X', '^')]
+        if len(x_ys) == 1 and controls and all(_is_quantum_control_symbol(t) for t in controls):
+            targets.add((line.x, x_ys[0]))
+    return targets
+
+
+def _fontsize(text: str) -> int:
+    """Return the font size in px used to draw a boxed gate label."""
+    return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
+
+
+@functools.lru_cache(maxsize=1024)
+def _measure_text_extents(normalized: str, fontsize: float, _font_key: str) -> tuple[float, float]:
+    tp = matplotlib.textpath.TextPath((0, 0), normalized, size=fontsize, prop=FONT)
     bb = tp.get_extents()
-    return bb.width + 10
+    return float(bb.width), float(bb.height)
+
+
+def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[float, float]:
+    """Return the measured (width, height) ink extents in px of normalized text `t`."""
+    normalized = _normalize_text(t)
+    if not normalized.strip():
+        return 0.0, 0.0
+    return _measure_text_extents(normalized, fontsize, str(FONT))
+
+
+def _get_text_width(
+    t: str, fontsize: float = _MULTI_CHAR_FONTSIZE, stroke_width: float = 0.0
+) -> float:
+    """Return the width in px of `t` plus `stroke_width` and `_BOX_PADDING` on each side."""
+    if _normalize_text(t) == '':  # in case of an empty moment or virtual-tag-only entry
+        return EMPTY_MOMENT_COLWIDTH
+    text_w, _ = _get_text_extents(t, fontsize)
+    return text_w + stroke_width + 2 * _BOX_PADDING
+
+
+def _is_boxed_gate(
+    xi: int,
+    yi: float,
+    text: str,
+    controlled_x_targets: set[tuple[float, float]],
+    qudit_rows: Collection[float],
+) -> bool:
+    """Return True if the entry at `(xi, yi)` is drawn as text inside a gate box."""
+    clean_text = _strip_virtual_tags(text)
+    return not (
+        xi == 0
+        or clean_text == ''
+        or clean_text in _UNBOXED_SYMBOLS
+        or (clean_text == '(0)' and yi not in qudit_rows)
+        or (xi, yi) in controlled_x_targets
+    )
+
+
+def _derive_box_height(
+    tdd: cirq.TextDiagramDrawer,
+    controlled_x_targets: set[tuple[float, float]],
+    qudit_rows: Collection[float] = (),
+) -> float:
+    """Derive a uniform gate box height in px for `tdd` using `_BOX_PADDING`."""
+    max_text_h = max(
+        (
+            _get_text_extents(v.text, _fontsize(v.text))[1]
+            for (xi, yi), v in tdd.entries.items()
+            if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows)
+        ),
+        default=0.0,
+    )
+    return max(_MIN_BOX_CONTENT_HEIGHT, max_text_h + 1) + 2 * _BOX_PADDING
 
 
 def _line(
@@ -83,17 +205,39 @@ def _rect(
     )
 
 
-def _text(x: float, y: float, text: str, fontsize: int = 14):
+def _text(
+    x: float, y: float, text: str, fontsize: int = _MULTI_CHAR_FONTSIZE, baseline: str = 'middle'
+):
     """Draw SVG <text> text."""
     return (
-        f'<text x="{x}" y="{y}" dominant-baseline="middle" '
+        f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
         f'font-family="{FONT}">{fixup_text(text)}</text>'
     )
 
 
+def _circled_plus(x: float, y: float, boxwidth: float, boxheight: float) -> str:
+    """Draw a circled-plus (⊕) SVG symbol centered at (x, y)."""
+    # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
+    scale = min(boxwidth, boxheight)
+    r = round(0.225 * scale, 2)
+    sw = round(0.05 * scale, 2)
+    cx, cy = round(x, 2), round(y, 2)
+    return (
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="black" fill="white" stroke-width="{sw}" />'
+        f'<line x1="{round(cx - r, 2)}" y1="{cy}" x2="{round(cx + r, 2)}" y2="{cy}" '
+        f'stroke="black" stroke-width="{sw}" />'
+        f'<line x1="{cx}" y1="{round(cy - r, 2)}" x2="{cx}" y2="{round(cy + r, 2)}" '
+        f'stroke="black" stroke-width="{sw}" />'
+    )
+
+
 def _fit_horizontal(
-    tdd: cirq.TextDiagramDrawer, ref_boxwidth: float, col_padding: float
+    tdd: cirq.TextDiagramDrawer,
+    ref_boxwidth: float,
+    col_padding: float,
+    controlled_x_targets: set[tuple[float, float]],
+    qudit_rows: Collection[float] = (),
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
 
@@ -104,10 +248,15 @@ def _fit_horizontal(
     max_xi = max(xi for xi, _ in tdd.entries.keys())
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
-    for (xi, _), v in tdd.entries.items():
-        tw = _get_text_width(v.text)
-        if tw > col_widths[xi]:
-            col_widths[xi] = max(ref_boxwidth, tw)
+    for (xi, yi), v in tdd.entries.items():
+        if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows):
+            tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
+        elif xi == 0 or _strip_virtual_tags(v.text) == '':
+            # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
+            tw = _get_text_width(v.text)
+        else:
+            tw = 0.0
+        col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
 
     for i in range(len(col_widths)):
         # horizontal_padding seems to only zero-out certain paddings
@@ -199,16 +348,52 @@ def _debug_spacing(col_starts, row_starts):  # pragma: no cover
 
 def tdd_to_svg(
     tdd: cirq.TextDiagramDrawer,
-    ref_boxwidth: float = 40,
-    ref_boxheight: float = 40,
+    ref_boxwidth: float | None = None,
+    ref_boxheight: float | None = None,
     col_padding: float = 20,
     row_padding: float = 10,
+    *,
+    qudit_rows: Collection[float] = (),
 ) -> str:
+    """Render a text diagram drawer as SVG.
+
+    All lengths are in SVG user units (px).
+
+    Args:
+        tdd: The diagram to render.
+        ref_boxwidth: Minimum width of a gate box. When None (default),
+            derived from the resolved box height so single-character gates
+            render as squares.
+        ref_boxheight: Height of every gate box. When None (default),
+            derived from the tallest boxed label plus inner box padding.
+        col_padding: Horizontal space between adjacent columns.
+        row_padding: Vertical space between adjacent rows.
+        qudit_rows: Row y-coordinates of non-qubit wires (dimension != 2) on
+            which `(0)` controls should remain boxed text rather than open
+            control circles.
+
+    Returns:
+        An SVG string representing the diagram.
+    """
+    controlled_x_targets = _controlled_x_targets(tdd)
+    symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
+    control_radius = symbol_scale / 8
+    resolved_boxheight = (
+        _derive_box_height(tdd, controlled_x_targets, qudit_rows=qudit_rows)
+        if ref_boxheight is None
+        else ref_boxheight
+    )
+    resolved_boxwidth = resolved_boxheight if ref_boxwidth is None else ref_boxwidth
+
     row_starts, row_heights, yi_map = _fit_vertical(
-        tdd=tdd, ref_boxheight=ref_boxheight, row_padding=row_padding
+        tdd=tdd, ref_boxheight=resolved_boxheight, row_padding=row_padding
     )
     col_starts, col_widths = _fit_horizontal(
-        tdd=tdd, ref_boxwidth=ref_boxwidth, col_padding=col_padding
+        tdd=tdd,
+        ref_boxwidth=resolved_boxwidth,
+        col_padding=col_padding,
+        controlled_x_targets=controlled_x_targets,
+        qudit_rows=qudit_rows,
     )
 
     t = (
@@ -244,12 +429,12 @@ def tdd_to_svg(
         t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
 
     for (xi, yi), v in tdd.entries.items():
-        yi = yi_map[yi]
+        y_idx = yi_map[yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
-        y = row_starts[yi] + row_heights[yi] / 2
+        y = row_starts[y_idx] + row_heights[y_idx] / 2
 
-        boxheight = ref_boxheight
+        boxheight = resolved_boxheight
         boxwidth = col_widths[xi] - tdd.horizontal_padding.get(xi, col_padding)
         boxx = x - boxwidth / 2
         boxy = y - boxheight / 2
@@ -260,18 +445,39 @@ def tdd_to_svg(
             t += _text(x, y, v.text)
             continue
 
-        if v.text == '@':
-            t += f'<circle cx="{x}" cy="{y}" r="{ref_boxheight / 8}" />'
+        clean_text = _strip_virtual_tags(v.text)
+        if clean_text == '@':
+            t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
             continue
-        if v.text == '×':
+        if clean_text == '(0)' and yi not in qudit_rows:
+            stroke_width = 1.5
+            r = control_radius - stroke_width / 2
+            t += (
+                f'<circle cx="{x}" cy="{y}" r="{r}" '
+                f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
+            )
+            continue
+        if clean_text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
             continue
-        if v.text == '':
+        if clean_text == '':
+            continue
+        if (xi, yi) in controlled_x_targets:
+            cp_w = (
+                _DEFAULT_SYMBOL_SCALE
+                if ref_boxheight is None and ref_boxwidth is None
+                else boxwidth
+            )
+            t += _circled_plus(x, y, cp_w, symbol_scale)
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
-        fontsize = 14 if len(v.text) > 1 and '\n' not in v.text else 18
-        t += _text(x, y, v.text, fontsize=fontsize)
+        fontsize = _fontsize(v.text)
+        # Single-character uppercase labels sit visibly high under 'middle' once
+        # boxes are compact, so center them with 'central'; multi-character
+        # labels with parentheses/descenders stay balanced under 'middle'.
+        baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
+        t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
 
     t += '</svg>'
     return t
@@ -289,9 +495,17 @@ class SVGCircuit:
     Jupyter will display the result of the last line in a cell. Often,
     this is repr(o) for an object. This class defines a magic method
     which will cause the circuit to be displayed as an SVG image.
+
+    Attributes:
+        circuit: The circuit to display.
     """
 
     def __init__(self, circuit: cirq.Circuit):
+        """Inits SVGCircuit.
+
+        Args:
+            circuit: The circuit to display.
+        """
         self.circuit = circuit
 
     def _repr_svg_(self) -> str:
@@ -299,9 +513,21 @@ class SVGCircuit:
 
 
 def circuit_to_svg(circuit: cirq.Circuit) -> str:
-    """Render a circuit as SVG."""
+    """Render a circuit as SVG.
+
+    Args:
+        circuit: The circuit to render.
+
+    Returns:
+        An SVG string representing the circuit.
+
+    Raises:
+        ValueError: If the circuit is empty.
+    """
     _validate_circuit(circuit)
     tdd = circuit.to_text_diagram_drawer(transpose=False)
     if len(tdd.horizontal_lines) == 0:  # in circuits with no non-empty moments,return a blank SVG
         return '<svg></svg>'
-    return tdd_to_svg(tdd)
+    qubit_ys = sorted({h.y for h in tdd.horizontal_lines if h.x1 == 0 and not h.doubled})
+    qudit_rows = {y for y, q in zip(qubit_ys, sorted(circuit.all_qubits())) if q.dimension != 2}
+    return tdd_to_svg(tdd, qudit_rows=qudit_rows)

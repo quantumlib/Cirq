@@ -196,7 +196,7 @@ class MPSSimulatorStepResult(simulator_base.StepResultBase['MPSState']):
         if len(results) == 0:
             measurements = ''
         else:
-            measurements = ' '.join([f'{key}={val}' for key, val in results]) + '\n'
+            measurements = ' '.join(f'{key}={val}' for key, val in results) + '\n'
 
         final = self.state
 
