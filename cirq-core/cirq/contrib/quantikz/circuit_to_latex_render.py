@@ -35,7 +35,7 @@ import warnings
 from typing import Any, TYPE_CHECKING
 
 from cirq import ops
-from cirq.contrib.quantikz.circuit_to_latex_quantikz import CircuitToQuantikz
+from cirq.contrib.quantikz.circuit_to_latex_quantikz import _PACKAGE_PREFIX, CircuitToQuantikz
 
 if TYPE_CHECKING:
     from IPython.display import Image
@@ -64,7 +64,7 @@ _PDFTOPPM_MISSING = (
 def _find(tool: str, missing_message: str) -> str | None:
     path = shutil.which(tool)
     if path is None:
-        warnings.warn(missing_message, stacklevel=3)
+        warnings.warn(missing_message, skip_file_prefixes=(_PACKAGE_PREFIX,))
     return path
 
 
@@ -92,14 +92,23 @@ def _run(
             else ""
         )
         primary = log_text or (result.stdout or "")
-        details = "\n".join(
-            tail for text in (primary, result.stderr) if text and (tail := text.strip()[-2000:])
-        )
+        parts = []
+        for text in (primary, result.stderr):
+            stripped = text.strip() if text else ""
+            if stripped:
+                parts.append(stripped[-2000:])
+        details = "\n".join(parts)
         suffix = f":\n{details}" if details else "."
-        warnings.warn(f"{tool} failed with exit code {result.returncode}{suffix}", stacklevel=3)
+        warnings.warn(
+            f"{tool} failed with exit code {result.returncode}{suffix}",
+            skip_file_prefixes=(_PACKAGE_PREFIX,),
+        )
         return False
     if not output.is_file():
-        warnings.warn(f"{tool} completed, but {output.name} was not created.", stacklevel=3)
+        warnings.warn(
+            f"{tool} completed, but {output.name} was not created.",
+            skip_file_prefixes=(_PACKAGE_PREFIX,),
+        )
         return False
     return True
 
@@ -110,13 +119,14 @@ def _copy(source: pathlib.Path, destination: pathlib.Path | str) -> pathlib.Path
     return pathlib.Path(shutil.copy2(source, destination))
 
 
-def _display_png_in_jupyter(png_path: pathlib.Path) -> Image | None:
+def _ipython_image(png_path: pathlib.Path) -> Image | None:
     try:
         from IPython import display, get_ipython
     except ImportError:
         return None
     image = display.Image(data=png_path.read_bytes(), format="png")
-    if type(get_ipython()).__name__ == "ZMQInteractiveShell":
+    shell = get_ipython()
+    if any(cls.__name__ == "ZMQInteractiveShell" for cls in type(shell).__mro__):
         display.display(image)
     return image
 
@@ -150,10 +160,14 @@ def render_circuit(
 
     Args:
         circuit: The `cirq.Circuit` object to render.
-        output_png_path: Optional path to save the generated PNG image.
-        output_pdf_path: Optional path to save the generated PDF document.
-        output_tex_path: Optional path to save the generated LaTeX source file
-            (not written if `pdflatex` fails).
+        output_png_path: Optional file or existing directory path to save the
+            generated PNG image (directories receive `circuit_render.png`).
+        output_pdf_path: Optional file or existing directory path to save the
+            generated PDF document (directories receive `circuit_render.pdf`).
+        output_tex_path: Optional file or existing directory path to save the
+            generated LaTeX source file (directories receive
+            `circuit_render.tex`). Written before `pdflatex` runs so the `.tex`
+            source is available if compilation fails.
         dpi: Resolution (dots per inch) for the output PNG image.
         run_pdflatex: If `True`, compile the LaTeX file to PDF with `pdflatex`.
         run_pdftoppm: If `True`, convert the PDF to PNG with `pdftoppm`.
@@ -237,6 +251,8 @@ def render_circuit(
         pdf = tex.with_suffix(".pdf")
         png = tex.with_suffix(".png")
         tex.write_text(latex, encoding="utf-8")
+        if output_tex_path:
+            _copy(tex, output_tex_path)
 
         if pdflatex:
             command = [
@@ -246,6 +262,7 @@ def render_circuit(
                 "-halt-on-error",
                 "-output-directory",
                 ".",
+                # Leading "./" pins TeX to cwd instead of searching TEXINPUTS.
                 f"./{tex.name}",
             ]
             # Run pdflatex twice for correct cross-references and layout.
@@ -253,8 +270,6 @@ def render_circuit(
                 if not _run(command, pdf, timeout, log_file=tex.with_suffix(".log")):
                     return None
 
-        if output_tex_path:
-            _copy(tex, output_tex_path)
         if output_pdf_path and pdflatex:
             _copy(pdf, output_pdf_path)
 
@@ -263,7 +278,7 @@ def render_circuit(
             if _run(pdftoppm_cmd, png, timeout):
                 saved_png = _copy(png, output_png_path) if output_png_path else None
                 # Load the Image before TemporaryDirectory deletes temp files.
-                if display_png_jupyter and (image := _display_png_in_jupyter(png)) is not None:
+                if display_png_jupyter and (image := _ipython_image(png)) is not None:
                     return image
                 if saved_png is not None:
                     return str(saved_png)

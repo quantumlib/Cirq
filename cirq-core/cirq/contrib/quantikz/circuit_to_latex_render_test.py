@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
 import re
 import shutil
@@ -30,6 +31,15 @@ import pytest
 
 import cirq
 from cirq.contrib.quantikz.circuit_to_latex_render import render_circuit
+
+_PACKAGE_PREFIX = f"{os.path.dirname(__file__)}{os.sep}"
+_REQUIRES_PDFLATEX = pytest.mark.skipif(
+    shutil.which("pdflatex") is None, reason="pdflatex not installed"
+)
+_REQUIRES_TEX_TOOLS = pytest.mark.skipif(
+    shutil.which("pdflatex") is None or shutil.which("pdftoppm") is None,
+    reason="pdflatex and pdftoppm not installed",
+)
 
 
 @contextlib.contextmanager
@@ -51,17 +61,18 @@ def _mock_tools(
         yield mock_run
 
 
+@_REQUIRES_TEX_TOOLS
 def test_render_circuit(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     q0, q1 = cirq.LineQubit.range(2)
-    # SWAP**0.5 emits `×`, causing pdflatex to echo Latin-1 bytes in its output.
     circuit = cirq.Circuit(
         cirq.H(q0),
         cirq.CNOT(q0, q1),
         cirq.rx(0.25 * np.pi).on(q1),
         cirq.SWAP(q0, q1) ** 0.5,
-        cirq.measure(q0, q1, key="result"),
+        cirq.S(q0) ** -1,
+        cirq.measure(q0, q1, key=cirq.MeasurementKey.parse_serialized("sub:result")),
     )
     out_dir = tmp_path / "out_dir"
     out_dir.mkdir()
@@ -93,6 +104,7 @@ def test_render_circuit(
     assert re.fullmatch(r"\[Debug\] Working directory: .+", capsys.readouterr().out.strip())
 
 
+@_REQUIRES_TEX_TOOLS
 def test_render_circuit_without_ipython(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "IPython", None)
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
@@ -130,6 +142,7 @@ def test_render_circuit_cleanup(capsys: pytest.CaptureFixture[str]) -> None:
         shutil.rmtree(kept_dir, ignore_errors=True)
 
 
+@_REQUIRES_PDFLATEX
 def test_render_circuit_warns_when_pdflatex_fails(tmp_path: pathlib.Path) -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
     tex_path = tmp_path / "out.tex"
@@ -150,12 +163,15 @@ def test_render_circuit_warns_when_pdflatex_fails(tmp_path: pathlib.Path) -> Non
             custom_preamble=r"\batchmode\undefinedmacro",
         )
     assert result is None
-    assert not tex_path.exists()
+    assert tex_path.is_file()
+    assert r"\undefinedmacro" in tex_path.read_text(encoding="utf-8")
     assert not pdf_path.exists()
     assert len(record) == 1
-    assert record[0].filename == __file__
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
-    # Verify pass 2 unlinks pass 1's stale .log and falls back to stdout when no new .log exists.
+
+def test_render_circuit_pdflatex_pass2_unlinks_stale_log() -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
     calls = 0
 
     def fail_pass_2(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -176,6 +192,7 @@ def test_render_circuit_warns_when_pdflatex_fails(tmp_path: pathlib.Path) -> Non
         assert render_circuit(circuit) is None
     assert len(record) == 1
     assert "stale pass 1 log" not in str(record[0].message)
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
 
 def test_render_circuit_warns_when_pdftoppm_fails(tmp_path: pathlib.Path) -> None:
@@ -196,7 +213,7 @@ def test_render_circuit_warns_when_pdftoppm_fails(tmp_path: pathlib.Path) -> Non
     assert not png_path.exists()
     assert len(record) == 1
     assert "pdftoppm error" in str(record[0].message)
-    assert record[0].filename == __file__
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
 
 def test_render_circuit_pdftoppm_timeout_preserves_tex_and_pdf(tmp_path: pathlib.Path) -> None:
@@ -212,21 +229,24 @@ def test_render_circuit_pdftoppm_timeout_preserves_tex_and_pdf(tmp_path: pathlib
     assert pdf_path.is_file()
 
 
-def test_render_circuit_warns_when_tools_missing(tmp_path: pathlib.Path) -> None:
+def test_render_circuit_warns_when_pdflatex_missing() -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
-    real_which = shutil.which
-
     with mock.patch("shutil.which", return_value=None):
         with pytest.warns(UserWarning, match="'pdflatex' not found") as record:
             assert render_circuit(circuit) is None
         assert len(record) == 1
-        assert record[0].filename == __file__
+        assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             with pytest.raises(ValueError, match="Input circuit cannot be empty."):
                 render_circuit(cirq.Circuit())
 
+
+@_REQUIRES_PDFLATEX
+def test_render_circuit_warns_when_pdftoppm_missing(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    real_which = shutil.which
     pdf_path = tmp_path / "out.pdf"
     with mock.patch(
         "shutil.which", side_effect=lambda tool: None if tool == "pdftoppm" else real_which(tool)
@@ -234,7 +254,7 @@ def test_render_circuit_warns_when_tools_missing(tmp_path: pathlib.Path) -> None
         with pytest.warns(UserWarning, match="'pdftoppm' not found") as record:
             assert render_circuit(circuit, output_pdf_path=pdf_path) is None
         assert len(record) == 1
-        assert record[0].filename == __file__
+        assert not record[0].filename.startswith(_PACKAGE_PREFIX)
     assert pdf_path.is_file()
 
 
@@ -255,7 +275,7 @@ def test_render_circuit_pdflatex_invocation(
         assert call.kwargs["env"]["SOURCE_DATE_EPOCH"] == "0"
     assert c3.args[0][-2:] == ["circuit_render.pdf", "circuit_render"]
     assert len(record) == 1
-    assert record[0].filename == __file__
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
     stale_png = tmp_path / "stale.png"
     stale_png.write_bytes(b"stale")
@@ -275,24 +295,30 @@ def test_render_circuit_pdflatex_invocation(
     assert mock_run.call_args_list[0].kwargs["env"]["SOURCE_DATE_EPOCH"] == "12345"
 
 
+@_REQUIRES_TEX_TOOLS
 def test_render_circuit_displays_in_jupyter_notebook(tmp_path: pathlib.Path) -> None:
     image_cls = pytest.importorskip("IPython.display").Image
 
     class ZMQInteractiveShell:
         pass
 
+    class ColabShell(ZMQInteractiveShell):
+        pass
+
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    # Use a non-.png extension deliberately to verify PNG format is preserved.
     out_path = tmp_path / "diagram.jpg"
-    with (
-        mock.patch("IPython.get_ipython", return_value=ZMQInteractiveShell()),
-        mock.patch("IPython.display.display") as mock_display,
-    ):
-        img = render_circuit(circuit, output_png_path=out_path)
-    assert isinstance(img, image_cls)
-    assert img.format == "png"
-    assert img.filename is None
-    assert img.data == out_path.read_bytes()
-    mock_display.assert_called_once_with(img)
+    for shell in (ZMQInteractiveShell(), ColabShell()):
+        with (
+            mock.patch("IPython.get_ipython", return_value=shell),
+            mock.patch("IPython.display.display") as mock_display,
+        ):
+            img = render_circuit(circuit, output_png_path=out_path)
+        assert isinstance(img, image_cls)
+        assert img.format == "png"
+        assert img.filename is None
+        assert img.data == out_path.read_bytes()
+        mock_display.assert_called_once_with(img)
 
     with (
         mock.patch("IPython.get_ipython", return_value=None),

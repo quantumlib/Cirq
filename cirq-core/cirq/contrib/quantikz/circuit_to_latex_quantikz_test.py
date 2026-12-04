@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import os
 import textwrap
 from typing import Any
 
@@ -26,6 +27,8 @@ from cirq.contrib.quantikz.circuit_to_latex_quantikz import (
     CircuitToQuantikz,
     DEFAULT_PREAMBLE_TEMPLATE,
 )
+
+_PACKAGE_PREFIX = f"{os.path.dirname(__file__)}{os.sep}"
 
 
 def assert_has_quantikz_body(circuit: cirq.Circuit, expected: str, **kwargs: Any) -> None:
@@ -49,11 +52,12 @@ class _StrGate(cirq.testing.SingleQubitGate):
 
 
 class _SymbolGate(cirq.testing.SingleQubitGate):
-    def __init__(self, *symbols: str) -> None:
+    def __init__(self, *symbols: str, exponent: Any = 1) -> None:
         self._symbols = symbols
+        self._exponent = exponent
 
     def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> cirq.CircuitDiagramInfo:
-        return cirq.CircuitDiagramInfo(wire_symbols=self._symbols)
+        return cirq.CircuitDiagramInfo(wire_symbols=self._symbols, exponent=self._exponent)
 
     def __str__(self) -> str:
         return "EmptySymGate"
@@ -82,7 +86,7 @@ def test_circuit_no_qubits_raises_value_error() -> None:
 )
 def test_unsupported_operation_raises_value_error(op: cirq.Operation) -> None:
     converter = CircuitToQuantikz(cirq.Circuit(op))
-    with pytest.raises(ValueError, match="Only GateOperations are supported"):
+    with pytest.raises(ValueError, match="Only GateOperations are supported, got:"):
         converter.generate_latex_document()
 
 
@@ -136,12 +140,15 @@ def test_preamble_template() -> None:
     [
         (cirq.X, r"\gate[style={fill=blue!20}]{X}", None),
         (cirq.S, r"\gate[style={fill=green!20}]{S}", None),
+        (cirq.S**-1, r"\gate[style={fill=green!20}]{S^{-1}}", r"\gate[style={fill=green!20}]{S}"),
+        (cirq.T**-1, r"\gate[style={fill=green!20}]{T^{-1}}", r"\gate[style={fill=green!20}]{T}"),
         (cirq.XPowGate(exponent=1), r"\gate[style={fill=blue!20}]{X}", None),
+        (cirq.XPowGate(exponent=sympy.Float(1.0)), r"\gate[style={fill=blue!20}]{X}", None),
         (cirq.XPowGate(exponent=1.0000000001), r"\gate[style={fill=green!20}]{X}", None),
         (cirq.X**0.5, r"\gate[style={fill=green!20}]{X^{0.5}}", r"\gate[style={fill=green!20}]{X}"),
         (
             cirq.rx(0.5),
-            r"\gate[style={fill=green!20}]{R_{X}(0.159\pi)}",
+            r"\gate[style={fill=green!20}]{R_{X}(0.16\pi)}",
             r"\gate[style={fill=green!20}]{R_{X}}",
         ),
         (
@@ -151,8 +158,18 @@ def test_preamble_template() -> None:
         ),
         (
             cirq.FSimGate(np.pi / 2, np.pi / 6),
-            r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}(0.5\pi, 0.167\pi)}",
+            r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}(0.5\pi, 0.17\pi)}",
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}}",
+        ),
+        (
+            cirq.FSimGate(np.pi / 2, sympy.Symbol("phi_1")),
+            r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}(0.5\pi, phi\_1)}",
+            r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}}",
+        ),
+        (
+            cirq.PhasedXPowGate(phase_exponent=0.25, exponent=0.5),
+            r"\gate{PhX(0.25)^{0.5}}",
+            r"\gate{PhX}",
         ),
         (cirq.ISWAP, r"\gate[wires=2, style={fill=orange!20}]{i\mathrm{SWAP}}", None),
         (
@@ -160,13 +177,24 @@ def test_preamble_template() -> None:
             r"\gate[wires=2, style={fill=orange!20}]{i\mathrm{SWAP}^{0.5}}",
             r"\gate[wires=2, style={fill=orange!20}]{i\mathrm{SWAP}}",
         ),
-        (cirq.CNOT**0.5, r"\gate[wires=2, style={fill=orange!20}]{@}", None),
+        (
+            cirq.CNOT**0.5,
+            r"\gate[wires=2, style={fill=orange!20}]{\mathrm{CX}^{0.5}}",
+            r"\gate[wires=2, style={fill=orange!20}]{\mathrm{CX}}",
+        ),
         (
             cirq.CZ**0.5,
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{CZ}^{0.5}}",
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{CZ}}",
         ),
-        (cirq.SWAP**0.5, r"\gate[wires=2]{×}", None),
+        (cirq.SWAP**0.5, r"\gate[wires=2]{Swap^{0.5}}", r"\gate[wires=2]{Swap}"),
+        (cirq.XX**0.5, r"\gate[wires=2]{XX^{0.5}}", r"\gate[wires=2]{XX}"),
+        (cirq.TOFFOLI**0.12345, r"\gate[wires=3]{TOFFOLI^{0.12}}", r"\gate[wires=3]{TOFFOLI}"),
+        (
+            cirq.TOFFOLI ** (sympy.Symbol("a") ** 2 + sympy.Symbol("b") ** 3),
+            r"\gate[wires=3]{TOFFOLI^{a^{2} + b^{3}}}",
+            r"\gate[wires=3]{TOFFOLI}",
+        ),
         (
             cirq.depolarize(0.01),
             r"\gate[style={fill=red!20}]{D(0.01)}",
@@ -177,8 +205,13 @@ def test_preamble_template() -> None:
         (_StrGate("CZ**a_1"), r"\gate{\mathrm{CZ}^{a\_1}}", r"\gate{\mathrm{CZ}}"),
         (_SymbolGate("Foo**a_1"), r"\gate{Foo^{a\_1}}", r"\gate{Foo}"),
         (_SymbolGate(r"\beta**a_1"), r"\gate{\beta^{a\_1}}", r"\gate{\beta}"),
+        (_SymbolGate("G", exponent="k_1"), r"\gate{G^{k\_1}}", r"\gate{G}"),
         (_SymbolGate(), r"\gate{EmptySym}", None),
-        (_SubCZ(exponent=0.5), r"\gate[wires=2]{@}", r"\gate[wires=2]{\mathrm{CZ}}"),
+        (
+            _SubCZ(exponent=0.5),
+            r"\gate[wires=2]{\mathrm{CZ}^{0.5}}",
+            r"\gate[wires=2]{\mathrm{CZ}}",
+        ),
     ],
 )
 def test_gate_label(gate: cirq.Gate, with_params: str, without_params: str | None) -> None:
@@ -190,16 +223,18 @@ def test_gate_label(gate: cirq.Gate, with_params: str, without_params: str | Non
     ("exponent", "precision", "expected"),
     [
         (2.0, 2, r"X^{2}"),
-        (0.12345, 0, r"X^{0.0}"),
+        (0.12345, 0, r"X^{0}"),
         (0.12345, 3, r"X^{0.123}"),
-        (0.999, 2, r"X^{1.0}"),
+        (0.999, 2, r"X^{1}"),
+        (np.float32(0.123456), 2, r"X^{0.12}"),
         (np.float64(0.995), 2, r"X^{0.99}"),
         (sympy.N(1.5), 2, r"X^{1.5}"),
         (sympy.Integer(10**20 + 1), 2, f"X^{{{10**20 + 1}}}"),
         (sympy.Rational(1, 3), 2, r"X^{0.33}"),
-        (sympy.Symbol("a_1"), 2, r"X^{a\_1}"),
+        (sympy.Symbol("a_1"), 2, r"X^{a_{1}}"),
         (sympy.Symbol("a") ** 2, 2, r"X^{a^{2}}"),
-        (sympy.E, 2, r"X^{E}"),
+        (sympy.Symbol("a") ** 2 + sympy.Symbol("b") ** 3, 2, r"X^{a^{2} + b^{3}}"),
+        (sympy.E, 2, r"X^{e}"),
     ],
 )
 def test_exponent(exponent: Any, precision: int, expected: str) -> None:
@@ -207,11 +242,31 @@ def test_exponent(exponent: Any, precision: int, expected: str) -> None:
     assert cell == rf"\gate[style={{fill=green!20}}]{{{expected}}}"
 
 
+def test_float_precision_angles() -> None:
+    assert (
+        gate_cell(cirq.rx(0.5), float_precision_angles=3)
+        == r"\gate[style={fill=green!20}]{R_{X}(0.159\pi)}"
+    )
+    assert (
+        gate_cell(cirq.FSimGate(np.pi / 2, np.pi / 6), float_precision_angles=3)
+        == r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}(0.5\pi, 0.167\pi)}"
+    )
+    assert (
+        gate_cell(
+            cirq.PhasedXPowGate(phase_exponent=0.12345, exponent=0.6789),
+            float_precision_angles=2,
+            float_precision_exps=3,
+        )
+        == r"\gate{PhX(0.12)^{0.679}}"
+    )
+
+
 def test_two_qubit_gates() -> None:
     q0, q1, q2 = cirq.LineQubit.range(3)
     ideal = cirq.Circuit(
         cirq.CNOT(q0, q1),
         cirq.CNOT(q1, q0),
+        cirq.CNOT(q0, q1) ** sympy.Float(1.0),
         cirq.CZ(q1, q0),
         _SubCZ(exponent=1)(q1, q0),
         cirq.SWAP(q1, q0),
@@ -220,8 +275,8 @@ def test_two_qubit_gates() -> None:
         ideal,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \ctrl{1} & \targ{} & \ctrl{1} & \ctrl{1} & \swap{1} & \qw \\
-        \lstick{$q(1)$} & \targ{} & \ctrl{-1} & \control{} & \control{} & \targX{} & \qw
+        \lstick{$q(0)$} & \ctrl{1} & \targ{} & \ctrl{1} & \ctrl{1} & \ctrl{1} & \swap{1} & \qw \\
+        \lstick{$q(1)$} & \targ{} & \ctrl{-1} & \targ{} & \control{} & \control{} & \targX{} & \qw
         \end{quantikz}
         """,
     )
@@ -273,27 +328,141 @@ def test_measurement() -> None:
 
 def test_classical_controls() -> None:
     q0, q1 = cirq.LineQubit.range(2)
+    pathed_key = cirq.MeasurementKey.parse_serialized("sub:k")
     circuit = cirq.Circuit(
-        cirq.measure(q0, key="a"),
-        cirq.X(q1).with_classical_controls("a"),
-        cirq.Y(q1).with_classical_controls(cirq.SympyCondition(sympy.Symbol("a") > 0)),
-        cirq.Z(q1).with_classical_controls("a").with_tags("t"),
+        cirq.Moment(cirq.measure(q0, key="a")),
+        cirq.Moment(cirq.X(q0).with_classical_controls("a")),
+        cirq.Moment(cirq.X(q1).with_classical_controls("a")),
+        cirq.Moment(cirq.Z(q1).with_classical_controls("a").with_tags("t")),
     )
     assert_has_quantikz_body(
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \meter{a} & \ctrl{} & \qw & \ctrl{} & \qw \\
-        \lstick{$q(1)$} & \qw & \gate{X} \vcw{-1} & \gate{Y} & \gate{Z} \vcw{-1} & \qw
+        \lstick{$q(0)$} & \meter{a} & \gate{X} & \ctrl{} & \ctrl{} & \qw \\
+        \lstick{$q(1)$} & \qw & \qw & \gate{X} \vcw{-1} & \gate{Z} \vcw{-1} & \qw
+        \end{quantikz}
+        """,
+        gate_styles={},
+    )
+    pathed_circuit = cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key=pathed_key)),
+        cirq.Moment(cirq.Y(q1).with_classical_controls(pathed_key)),
+    )
+    assert_has_quantikz_body(
+        pathed_circuit,
+        r"""
+        \begin{quantikz}
+        \lstick{$q(0)$} & \meter{{sub:k}} & \ctrl{} & \qw \\
+        \lstick{$q(1)$} & \qw & \gate{Y} \vcw{-1} & \qw
         \end{quantikz}
         """,
         gate_styles={},
     )
 
 
-def test_gate_box_resets_spanned_wires() -> None:
-    # Pins legacy behavior: a multi-qubit gate box clears its own wires (overwriting
-    # `\ctrl{}` placed earlier in the moment).
+def test_classical_controls_repeated_key() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    first_a = cirq.KeyCondition(cirq.MeasurementKey("a"), index=0)
+    circuit = cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="a")),
+        cirq.Moment(cirq.X(q1).with_classical_controls("a")),
+        cirq.Moment(cirq.measure(q2, key="a")),
+        cirq.Moment(cirq.Z(q1).with_classical_controls("a")),
+        cirq.Moment(cirq.Y(q1).with_classical_controls(first_a)),
+    )
+    assert_has_quantikz_body(
+        circuit,
+        r"""
+        \begin{quantikz}
+        \lstick{$0$} & \meter{a} & \ctrl{} & \qw & \qw & \ctrl{} & \qw \\
+        \lstick{$1$} & \qw & \gate{X} \vcw{-1} & \qw & \gate{Z} \vcw{1} & \gate{Y} \vcw{-1} & \qw \\
+        \lstick{$2$} & \qw & \qw & \meter{a} & \ctrl{} & \qw & \qw
+        \end{quantikz}
+        """,
+        wire_labels="index",
+        gate_styles={},
+    )
+
+
+def test_classical_controls_multiple_conditions() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    circuit = cirq.Circuit(
+        cirq.measure(q0, key="a"),
+        cirq.measure(q1, key="b"),
+        cirq.X(q2).with_classical_controls("a", "b"),
+    )
+    assert_has_quantikz_body(
+        circuit,
+        r"""
+        \begin{quantikz}
+        \lstick{$q(0)$} & \meter{a} & \ctrl{} & \qw \\
+        \lstick{$q(1)$} & \meter{b} & \ctrl{} & \qw \\
+        \lstick{$q(2)$} & \qw & \gate{X} \vcw{-2} \vcw{-1} & \qw
+        \end{quantikz}
+        """,
+        gate_styles={},
+    )
+
+
+def test_classical_controls_warnings() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    sympy_circuit = cirq.Circuit(
+        cirq.measure(q0, key="a"),
+        cirq.Y(q1).with_classical_controls(cirq.SympyCondition(sympy.Symbol("a") > 0)),
+    )
+    with pytest.warns(UserWarning, match="Unsupported classical control condition") as record:
+        assert_has_quantikz_body(
+            sympy_circuit,
+            r"""
+            \begin{quantikz}
+            \lstick{$q(0)$} & \meter{a} & \qw & \qw \\
+            \lstick{$q(1)$} & \qw & \gate{Y} & \qw
+            \end{quantikz}
+            """,
+            gate_styles={},
+        )
+    assert len(record) == 1
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
+
+    missing_key_circuit = cirq.Circuit(cirq.X(q0).with_classical_controls("missing"))
+    with pytest.warns(
+        UserWarning, match="Classical control key 'missing' has no matching prior"
+    ) as record:
+        assert_has_quantikz_body(
+            missing_key_circuit,
+            r"""
+            \begin{quantikz}
+            \lstick{$q(0)$} & \gate{X} & \qw
+            \end{quantikz}
+            """,
+            gate_styles={},
+        )
+    assert len(record) == 1
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
+
+    out_of_range = cirq.Circuit(
+        cirq.measure(q0, key="a"),
+        cirq.X(q1).with_classical_controls(cirq.KeyCondition(cirq.MeasurementKey("a"), index=5)),
+    )
+    with pytest.warns(
+        UserWarning, match=r"Classical control key 'a\[5\]' has no matching prior"
+    ) as record:
+        assert_has_quantikz_body(
+            out_of_range,
+            r"""
+            \begin{quantikz}
+            \lstick{$q(0)$} & \meter{a} & \qw & \qw \\
+            \lstick{$q(1)$} & \qw & \gate{X} & \qw
+            \end{quantikz}
+            """,
+            gate_styles={},
+        )
+    assert len(record) == 1
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
+
+
+def test_classical_control_overlap_splits_moment() -> None:
     q0, q1, q2 = cirq.LineQubit.range(3)
     circuit = cirq.Circuit(
         cirq.measure(q2, key="a"),
@@ -303,9 +472,9 @@ def test_gate_box_resets_spanned_wires() -> None:
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \qw & \gate{X} \vcw{2} & \qw \\
-        \lstick{$q(1)$} & \qw & \gate[wires=2]{i\mathrm{SWAP}} & \qw \\
-        \lstick{$q(2)$} & \meter{a} & \qw & \qw
+        \lstick{$q(0)$} & \qw & \gate{X} \vcw{2} & \qw & \qw \\
+        \lstick{$q(1)$} & \qw & \qw & \gate[wires=2]{i\mathrm{SWAP}} & \qw \\
+        \lstick{$q(2)$} & \meter{a} & \ctrl{} & \qw & \qw
         \end{quantikz}
         """,
         gate_styles={},
@@ -313,35 +482,58 @@ def test_gate_box_resets_spanned_wires() -> None:
 
 
 def test_fold_at() -> None:
-    # Pins legacy folding (`i % fold_at == 0` places moment 0 alone in the first row).
     q = cirq.LineQubit(0)
     circuit = cirq.Circuit(cirq.H(q), cirq.X(q), cirq.Y(q), cirq.Z(q))
     assert_has_quantikz_body(
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \gate{H} & \qw & \rstick{$q(0)$}
+        \lstick{$q(0)$} & \gate{H} & \gate{X} & \qw & \rstick{$q(0)$}
         \end{quantikz}
 
         \vspace{1em}
 
         \begin{quantikz}
-        \lstick{$q(0)$} & \gate{X} & \gate{Y} & \qw & \rstick{$q(0)$}
-        \end{quantikz}
-
-        \vspace{1em}
-
-        \begin{quantikz}
-        \lstick{$q(0)$} & \gate{Z} & \qw & \rstick{$q(0)$}
+        \lstick{$q(0)$} & \gate{Y} & \gate{Z} & \qw & \rstick{$q(0)$}
         \end{quantikz}
         """,
         fold_at=2,
         gate_styles={},
     )
-    for fold_at, rows in [(0, 1), (1, 4)]:
+    for fold_at, rows in [(0, 1), (1, 4), (3, 2)]:
         doc = CircuitToQuantikz(circuit, fold_at=fold_at).generate_latex_document()
         assert doc.count(r"\begin{quantikz}") == rows
         assert (r"\rstick" in doc) == bool(fold_at)
+    with pytest.raises(ValueError, match="fold_at must be non-negative."):
+        CircuitToQuantikz(circuit, fold_at=-1)
+
+    # Folding counts moments even when a moment splits into multiple columns.
+    q0, q1, q2, q3 = cirq.LineQubit.range(4)
+    split_circuit = cirq.Circuit(
+        cirq.Moment(cirq.CZ(q1, q2), cirq.CZ(q0, q3)), cirq.H(q0), cirq.X(q0)
+    )
+    assert_has_quantikz_body(
+        split_circuit,
+        r"""
+        \begin{quantikz}
+        \lstick{$q(0)$} & \qw & \ctrl{3} & \gate{H} & \qw & \rstick{$q(0)$} \\
+        \lstick{$q(1)$} & \ctrl{1} & \qw & \qw & \qw & \rstick{$q(1)$} \\
+        \lstick{$q(2)$} & \control{} & \qw & \qw & \qw & \rstick{$q(2)$} \\
+        \lstick{$q(3)$} & \qw & \control{} & \qw & \qw & \rstick{$q(3)$}
+        \end{quantikz}
+
+        \vspace{1em}
+
+        \begin{quantikz}
+        \lstick{$q(0)$} & \gate{X} & \qw & \rstick{$q(0)$} \\
+        \lstick{$q(1)$} & \qw & \qw & \rstick{$q(1)$} \\
+        \lstick{$q(2)$} & \qw & \qw & \rstick{$q(2)$} \\
+        \lstick{$q(3)$} & \qw & \qw & \rstick{$q(3)$}
+        \end{quantikz}
+        """,
+        fold_at=2,
+        gate_styles={},
+    )
 
 
 @pytest.mark.parametrize(
@@ -387,6 +579,28 @@ def test_qubit_order() -> None:
     )
 
 
+def test_data_fields_escape_latex_metacharacters() -> None:
+    q0 = cirq.NamedQubit(r"\input{/etc/passwd}")
+    q1 = cirq.NamedQubit("q#1$2%3&4{5}~6^7_8\n\n9")
+    circuit = cirq.Circuit(
+        cirq.measure(q0, key=r"\input{/etc/passwd}"),
+        cirq.measure(q1, key="m%1&2#3$4{5}~6^7_8\n\n9"),
+    )
+    esc_input = r"\text{\textbackslash}input\{/etc/passwd\}"
+    esc_q1 = r"q\#1\$2\%3\&4\{5\}\text{\textasciitilde}6\text{\textasciicircum}7\_8  9"
+    esc_m1 = r"m\%1\&2\#3\$4\{5\}\text{\textasciitilde}6\text{\textasciicircum}7\_8  9"
+    assert_has_quantikz_body(
+        circuit,
+        rf"""
+        \begin{{quantikz}}
+        \lstick{{${esc_input}$}} & \meter{{{esc_input}}} & \qw \\
+        \lstick{{${esc_q1}$}} & \meter{{{esc_m1}}} & \qw
+        \end{{quantikz}}
+        """,
+        gate_styles={},
+    )
+
+
 def test_options_styles_and_name_map() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     assert_has_quantikz_body(
@@ -401,25 +615,40 @@ def test_options_styles_and_name_map() -> None:
         gate_styles={"H": "style={fill=red!20}", "CXideal": "style={draw=red}"},
         gate_name_map={"H": "Hadamard"},
     )
-    name_map = {"Rx": "RotX", "X": "MyX"}
+    # gate_name_map values are treated as LaTeX consistently across all gate paths.
+    name_map = {"Rx": r"\tilde{R}_x", "X": r"X_{\mathrm{c}}", "Foo": r"F_{1}", "Bar": r"B_{1}"}
     assert gate_cell(cirq.rx(np.pi / 2), gate_styles={}, gate_name_map=name_map) == (
-        r"\gate{RotX(0.5\pi)}"
+        r"\gate{\tilde{R}_x(0.5\pi)}"
     )
     assert (
         gate_cell(cirq.rx(np.pi / 2), gate_styles={}, gate_name_map=name_map, show_parameters=False)
-        == r"\gate{RotX}"
+        == r"\gate{\tilde{R}_x}"
     )
-    assert gate_cell(cirq.X**0.5, gate_styles={}, gate_name_map=name_map) == r"\gate{MyX^{0.5}}"
+    assert gate_cell(cirq.X, gate_styles={}, gate_name_map=name_map) == r"\gate{X_{\mathrm{c}}}"
+    assert (
+        gate_cell(cirq.X**0.5, gate_styles={}, gate_name_map=name_map)
+        == r"\gate{X_{\mathrm{c}}^{0.5}}"
+    )
     assert (
         gate_cell(cirq.X**0.5, gate_styles={}, gate_name_map=name_map, show_parameters=False)
-        == r"\gate{MyX}"
+        == r"\gate{X_{\mathrm{c}}}"
+    )
+    assert gate_cell(_SymbolGate("Foo"), gate_styles={}, gate_name_map=name_map) == r"\gate{F_{1}}"
+    assert (
+        gate_cell(_SymbolGate("Foo"), gate_styles={}, gate_name_map=name_map, show_parameters=False)
+        == r"\gate{F_{1}}"
+    )
+    assert gate_cell(_StrGate("Bar"), gate_styles={}, gate_name_map=name_map) == r"\gate{B_{1}}"
+    assert (
+        gate_cell(_StrGate("Bar"), gate_styles={}, gate_name_map=name_map, show_parameters=False)
+        == r"\gate{B_{1}}"
     )
 
 
 def test_global_phase_warns() -> None:
     q = cirq.LineQubit(0)
     circuit = cirq.Circuit(cirq.global_phase_operation(-1), cirq.X(q) ** 1.5)
-    with pytest.warns(UserWarning, match="no qubits") as record:
+    with pytest.warns(UserWarning, match=r"Skipping .*no qubits\.") as record:
         assert_has_quantikz_body(
             circuit,
             r"""
@@ -429,5 +658,4 @@ def test_global_phase_warns() -> None:
             """,
         )
     assert len(record) == 1
-    # skip_file_prefixes skips the quantikz package directory, including this co-located test file.
-    assert not record[0].filename.endswith("circuit_to_latex_quantikz.py")
+    assert not record[0].filename.startswith(_PACKAGE_PREFIX)

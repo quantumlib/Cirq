@@ -46,28 +46,29 @@ Example:
     % --- End Custom Preamble ---
     \begin{document}
     \begin{quantikz}
-    \lstick{$q(0)$} & \gate[style={fill=yellow!20}]{H} & \qw & \rstick{$q(0)$} \\
-    \lstick{$q(1)$} & \qw & \qw & \rstick{$q(1)$}
+    \lstick{$q(0)$} & \gate[style={fill=yellow!20}]{H} & \ctrl{1} & \qw & \rstick{$q(0)$} \\
+    \lstick{$q(1)$} & \qw & \targ{} & \qw & \rstick{$q(1)$}
     \end{quantikz}
     <BLANKLINE>
     \vspace{1em}
     <BLANKLINE>
     \begin{quantikz}
-    \lstick{$q(0)$} & \ctrl{1} & \meter[style={fill=gray!20}]{m0} & \qw & \rstick{$q(0)$} \\
-    \lstick{$q(1)$} & \targ{} & \gate[style={fill=green!20}]{R_{X}(0.159\pi)} & \qw & \rstick{$q(1)$}
+    \lstick{$q(0)$} & \meter[style={fill=gray!20}]{m0} & \qw & \rstick{$q(0)$} \\
+    \lstick{$q(1)$} & \gate[style={fill=green!20}]{R_{X}(0.16\pi)} & \qw & \rstick{$q(1)$}
     \end{quantikz}
     \end{document}
-"""  # noqa: E501
+"""
 
 from __future__ import annotations
 
 import itertools
 import math
+import numbers
 import os
 import re
 import warnings
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 import sympy
 
@@ -95,33 +96,31 @@ _SINGLE_QUBIT_STYLE = "style={fill=green!20}"
 _TWO_QUBIT_STYLE = "style={fill=orange!20}"
 _NOISE_STYLE = "style={fill=red!20}"
 
-# Style keys are gate base names (e.g. "X", "Rx", "FSim"), with "ideal" for
-# ideal CX/CZ/SWAP or "_pow" when exponent != 1, "Measure", or the gate's class name.
 GATE_STYLES_COLORFUL = {
     "H": "style={fill=yellow!20}",
-    "_PauliX": _PAULI_STYLE,
-    "_PauliY": _PAULI_STYLE,
-    "_PauliZ": _PAULI_STYLE,
-    "X": _PAULI_STYLE,
-    "Y": _PAULI_STYLE,
-    "Z": _PAULI_STYLE,
-    "X_pow": _SINGLE_QUBIT_STYLE,
-    "Y_pow": _SINGLE_QUBIT_STYLE,
-    "Z_pow": _SINGLE_QUBIT_STYLE,
-    "H_pow": _SINGLE_QUBIT_STYLE,
+    "_PauliX": _PAULI_STYLE,  # For cirq.X
+    "_PauliY": _PAULI_STYLE,  # For cirq.Y
+    "_PauliZ": _PAULI_STYLE,  # For cirq.Z
+    "X": _PAULI_STYLE,  # For XPowGate(exponent=1)
+    "Y": _PAULI_STYLE,  # For YPowGate(exponent=1)
+    "Z": _PAULI_STYLE,  # For ZPowGate(exponent=1)
+    "X_pow": _SINGLE_QUBIT_STYLE,  # For XPowGate(exponent!=1)
+    "Y_pow": _SINGLE_QUBIT_STYLE,  # For YPowGate(exponent!=1)
+    "Z_pow": _SINGLE_QUBIT_STYLE,  # For ZPowGate(exponent!=1)
+    "H_pow": _SINGLE_QUBIT_STYLE,  # For HPowGate(exponent!=1)
     "Rx": _SINGLE_QUBIT_STYLE,
     "Ry": _SINGLE_QUBIT_STYLE,
     "Rz": _SINGLE_QUBIT_STYLE,
     "PhasedXZ": _SINGLE_QUBIT_STYLE,
     "FSimGate": _TWO_QUBIT_STYLE,
-    "FSim": _TWO_QUBIT_STYLE,
-    "iSwap": _TWO_QUBIT_STYLE,
-    "iSwap_pow": _TWO_QUBIT_STYLE,
-    "CZ_pow": _TWO_QUBIT_STYLE,
-    "CX_pow": _TWO_QUBIT_STYLE,
-    "CXideal": "",
-    "CZideal": "",
-    "Swapideal": "",
+    "FSim": _TWO_QUBIT_STYLE,  # Alias for FSimGate
+    "iSwap": _TWO_QUBIT_STYLE,  # For ISwapPowGate(exponent=1)
+    "iSwap_pow": _TWO_QUBIT_STYLE,  # For ISwapPowGate(exponent!=1)
+    "CZ_pow": _TWO_QUBIT_STYLE,  # For CZPowGate(exponent!=1)
+    "CX_pow": _TWO_QUBIT_STYLE,  # For CNotPowGate(exponent!=1)
+    "CXideal": "",  # No fill for \ctrl \targ
+    "CZideal": "",  # No fill for \ctrl \control
+    "Swapideal": "",  # No fill for \swap \targX
     "Measure": "style={fill=gray!20}",
     "DepolarizingChannel": _NOISE_STYLE,
     "BitFlipChannel": _NOISE_STYLE,
@@ -170,11 +169,36 @@ _TWO_QUBIT_COMMANDS: dict[type[cirq.EigenGate], tuple[str, str, str]] = {
 _PARAMETERS_START = re.compile(r"\^|\*\*|\(")
 _PACKAGE_PREFIX = f"{os.path.dirname(__file__)}{os.sep}"
 
+# Escape table for untrusted data fields (qubit names, measurement keys).
+# Uses `\text{...}` for text-only commands so the result compiles without warnings
+# in both math mode (`\lstick{$...$}`) and text mode (`\meter{...}`).
+_LATEX_ESCAPES = str.maketrans(
+    {
+        "\\": r"\text{\textbackslash}",
+        "{": r"\{",
+        "}": r"\}",
+        "#": r"\#",
+        "$": r"\$",
+        "%": r"\%",
+        "&": r"\&",
+        "_": r"\_",
+        "~": r"\text{\textasciitilde}",
+        "^": r"\text{\textasciicircum}",
+        "\n": " ",
+    }
+)
+
+
+def _escape_latex(text: str) -> str:
+    """Escapes LaTeX metacharacters in untrusted data fields."""
+    return text.translate(_LATEX_ESCAPES)
+
 
 def _escape(text: str) -> str:
-    text = text.replace("π", r"\pi")
-    # A backslash indicates already-formatted LaTeX (e.g., `\mathrm{CZ}`), so skip `_` escaping.
-    return text if "\\" in text else text.replace("_", r"\_")
+    # Preserve existing backslashes (e.g., `\alpha`), then convert `π` to `\pi`.
+    if "\\" not in text:
+        text = text.replace("_", r"\_")
+    return text.replace("π", r"\pi")
 
 
 def _superscript(text: str) -> str:
@@ -188,9 +212,29 @@ def _options(*options: str) -> str:
     return f"[{joined}]" if joined else ""
 
 
+def _is_unit_exponent(exponent: Any) -> bool:
+    if isinstance(exponent, numbers.Integral):
+        return exponent == 1
+    if isinstance(exponent, numbers.Real):
+        return math.isclose(float(exponent), 1.0)
+    return False
+
+
+def _unwrap_gate(op: cirq.Operation) -> cirq.Gate:
+    untagged = op.untagged
+    gate = (
+        untagged.without_classical_controls().gate
+        if isinstance(untagged, ops.ClassicallyControlledOperation)
+        else untagged.gate
+    )
+    if gate is None:
+        raise ValueError(f"Only GateOperations are supported, got: {op!r}")
+    return gate
+
+
 def _two_qubit_commands(gate: cirq.Gate) -> tuple[str, str, str] | None:
     for gate_type, commands in _TWO_QUBIT_COMMANDS.items():
-        if isinstance(gate, gate_type) and gate.exponent == 1:
+        if isinstance(gate, gate_type) and gate.exponent in (1, 1.0):
             return commands
     return None
 
@@ -220,11 +264,13 @@ class CircuitToQuantikz:
             strings.
         float_precision_exps: Number of decimal places for floating-point
             exponents.
-        float_precision_angles: Unused; accepted for backward compatibility.
+        float_precision_angles: Number of decimal places for floating-point
+            gate angles and parameters.
         qubit_order: Wire ordering for the circuit qubits.
 
     Raises:
-        ValueError: If `circuit` is empty or contains no qubits.
+        ValueError: If `circuit` is empty, contains no qubits, or `fold_at` is
+            negative.
     """
 
     def __init__(
@@ -245,6 +291,8 @@ class CircuitToQuantikz:
     ) -> None:
         if not circuit:
             raise ValueError("Input circuit cannot be empty.")
+        if fold_at is not None and fold_at < 0:
+            raise ValueError("fold_at must be non-negative.")
         self.circuit = circuit
         self.gate_styles = GATE_STYLES_COLORFUL.copy() if gate_styles is None else gate_styles
         self.quantikz_options = quantikz_options or ""
@@ -256,6 +304,12 @@ class CircuitToQuantikz:
         self.current_gate_name_map = _GATE_NAME_MAP | (gate_name_map or {})
         self.float_precision_exps = float_precision_exps
         self.float_precision_angles = float_precision_angles
+        self._angle_diagram_args = protocols.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT.with_args(
+            precision=float_precision_angles
+        )
+        self._exp_diagram_args = protocols.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT.with_args(
+            precision=None
+        )
         self.sorted_qubits = ops.QubitOrder.as_qubit_order(qubit_order).order_for(
             circuit.all_qubits()
         )
@@ -263,40 +317,44 @@ class CircuitToQuantikz:
             raise ValueError("Circuit contains no qubits.")
         self.num_qubits = len(self.sorted_qubits)
         self.qubit_to_index = {q: i for i, q in enumerate(self.sorted_qubits)}
-        # Wires of measured qubits, to which classically controlled operations connect.
-        self.key_to_index = {
-            op.gate.key: [self.qubit_to_index[q] for q in op.qubits]
-            for op in circuit.all_operations()
-            if isinstance(op.gate, ops.MeasurementGate)
-        }
 
     def _wire_label(self, qubit: cirq.Qid, index: int) -> str:
         if self.wire_labels == "q":
             return f"$q_{{{index}}}$"
         if self.wire_labels == "index":
             return f"${index}$"
-        return f"${_escape(str(qubit))}$"
+        return f"${_escape_latex(str(qubit))}$"
 
-    def _format_exponent(self, exponent: cirq.TParamVal) -> str:
-        if isinstance(exponent, sympy.Integer):
+    def _format_exponent(self, exponent: Any) -> str:
+        if isinstance(exponent, numbers.Integral):
             return str(exponent)
-        if isinstance(exponent, (sympy.Float, sympy.Rational)):
-            exponent = float(exponent)
-        if not isinstance(exponent, float):
-            return _escape(str(exponent))
-        if exponent.is_integer():
-            return str(int(exponent))
-        # Coerce float subclasses (e.g. np.float64) to built-in float for consistent rounding.
-        return str(round(float(exponent), self.float_precision_exps))
+        if isinstance(exponent, numbers.Real):
+            # Coerce Real subclasses (e.g., np.float32, np.float64) to built-in float
+            # for consistent rounding.
+            rounded = round(float(exponent), self.float_precision_exps)
+            if rounded.is_integer():
+                return str(int(rounded))
+            return str(rounded)
+        if isinstance(exponent, sympy.Basic):
+            return sympy.latex(exponent)
+        return _escape(str(exponent))
 
-    def _label_from_symbol(self, gate: cirq.Gate, symbol: str) -> str:
+    def _label_from_symbol(self, gate: cirq.Gate, symbol: str, exponent: Any) -> str:
         """Returns the label of a gate based on its symbol in text diagrams."""
-        if self.show_parameters:
-            return _superscript(_escape(symbol))
-        name = _PARAMETERS_START.split(symbol, maxsplit=1)[0].strip()
-        if name == "@" and isinstance(gate, ops.CZPowGate):
-            name = "CZ"
-        return _escape(self.current_gate_name_map.get(name, name))
+        if symbol in ("@", "×"):
+            symbol = next(
+                (key for gate_type, key in _POW_GATE_KEYS.items() if isinstance(gate, gate_type)),
+                str(gate).partition("**")[0],
+            )
+        if not self.show_parameters:
+            name = _PARAMETERS_START.split(symbol, maxsplit=1)[0].strip()
+            return self.current_gate_name_map.get(name, _escape(name))
+        label = self.current_gate_name_map.get(symbol)
+        if label is None:
+            label = _superscript(_escape(symbol))
+        if not _is_unit_exponent(exponent):
+            label = f"{label}^{{{self._format_exponent(exponent)}}}"
+        return label
 
     def _label_from_str(self, gate: cirq.Gate) -> str:
         """Returns the label of a gate without diagram info, e.g. `cirq.WaitGate`."""
@@ -306,11 +364,11 @@ class CircuitToQuantikz:
         name, power, exponent = text.partition("**")
         if not self.show_parameters:
             name = name.partition("(")[0].strip()
-            return _escape(self.current_gate_name_map.get(name, name))
+            return self.current_gate_name_map.get(name, _escape(name))
         if power:
-            mapped = self.current_gate_name_map.get(name, name)
-            text = f"{mapped}^{{{_escape(exponent)}}}"
-        return _escape(text)
+            mapped = self.current_gate_name_map.get(name, _escape(name))
+            return f"{mapped}^{{{_escape(exponent)}}}"
+        return self.current_gate_name_map.get(text, _escape(text))
 
     def _style_key_and_label(self, gate: cirq.Gate) -> tuple[str, str]:
         """Returns the key of a boxed gate in `gate_styles` and the label drawn in its box."""
@@ -318,46 +376,72 @@ class CircuitToQuantikz:
         if (key := _PARAMETERIZED_GATE_KEYS.get(gate_type)) is not None:
             label = self.current_gate_name_map.get(key, key)
             if self.show_parameters:
-                symbol = protocols.circuit_diagram_info(gate).wire_symbols[0]
-                label += _escape(symbol[symbol.index("(") :])
+                symbol = protocols.circuit_diagram_info(
+                    gate, self._angle_diagram_args
+                ).wire_symbols[0]
+                _, paren, params = symbol.partition("(")
+                label += _escape(f"{paren}{params}")
             return key, label
         if isinstance(gate, ops.EigenGate) and (key := _POW_GATE_KEYS.get(gate_type)) is not None:
             name = self.current_gate_name_map.get(key, key)
-            if gate.exponent == 1:
+            if gate.exponent in (1, 1.0):
                 return key, name
-            symbol = protocols.circuit_diagram_info(gate).wire_symbols[0]
-            # Only append the exponent when the diagram symbol matches the base gate
-            # (e.g. Z**0.5 already uses "S"; note this legacy check also drops the
-            # exponent for S**-1 / T**-1 whose wire symbol is still "S" / "T").
-            if (
-                self.show_parameters
-                and symbol == ("@" if key == "CZ" else key)
-                and not (isinstance(gate.exponent, float) and math.isclose(gate.exponent, 1.0))
-            ):
-                symbol = f"{name}^{{{self._format_exponent(gate.exponent)}}}"
-            # Re-enter `_label_from_symbol` to preserve legacy `**` superscript
-            # expansion (e.g. `X**(a**2)`) and escaping for `gate_name_map` overrides.
-            return f"{key}_pow", self._label_from_symbol(gate, symbol)
-        info = protocols.circuit_diagram_info(gate, default=None)
+            pow_info = protocols.circuit_diagram_info(gate, self._exp_diagram_args)
+            symbol = pow_info.wire_symbols[0]
+            base = (
+                name
+                if symbol in (key, "@", "×")
+                else self.current_gate_name_map.get(symbol, _escape(symbol))
+            )
+            if self.show_parameters and not _is_unit_exponent(pow_info.exponent):
+                return f"{key}_pow", f"{base}^{{{self._format_exponent(pow_info.exponent)}}}"
+            return f"{key}_pow", base
+        info = protocols.circuit_diagram_info(gate, self._angle_diagram_args, default=None)
         if info is None or not info.wire_symbols:
             return gate_type.__name__, self._label_from_str(gate)
-        return gate_type.__name__, self._label_from_symbol(gate, info.wire_symbols[0])
-
-    def _render_operation(self, op: cirq.Operation) -> dict[int, str]:
-        """Returns the Quantikz cells that draw an operation, keyed by wire index."""
-        untagged = op.untagged
-        gate = (
-            untagged.without_classical_controls().gate
-            if isinstance(untagged, ops.ClassicallyControlledOperation)
-            else untagged.gate
+        exponent = (
+            protocols.circuit_diagram_info(gate, self._exp_diagram_args).exponent
+            if isinstance(gate, ops.EigenGate)
+            else info.exponent
         )
-        if gate is None:
-            raise ValueError(f"Only GateOperations are supported {op}")
+        return gate_type.__name__, self._label_from_symbol(gate, info.wire_symbols[0], exponent)
+
+    def _classical_control_wires(
+        self, op: cirq.Operation, measurements: dict[str, list[list[int]]]
+    ) -> list[int]:
+        """Returns sorted wire indices of prior measurements controlling `op`."""
+        wires: set[int] = set()
+        for condition in sorted(op.classical_controls, key=str):
+            if not isinstance(condition, value.KeyCondition):
+                warnings.warn(
+                    f"Unsupported classical control condition {condition!r} will be omitted.",
+                    skip_file_prefixes=(_PACKAGE_PREFIX,),
+                )
+                continue
+            key = str(condition.key)
+            history = measurements.get(key)
+            if history is None or not (-len(history) <= condition.index < len(history)):
+                warnings.warn(
+                    f"Classical control key {str(condition)!r} has no matching prior measurement "
+                    "and will be omitted.",
+                    skip_file_prefixes=(_PACKAGE_PREFIX,),
+                )
+                continue
+            wires.update(history[condition.index])
+        return sorted(wires)
+
+    def _render_operation(
+        self, op: cirq.Operation, gate: cirq.Gate, control_wires: list[int]
+    ) -> dict[int, str]:
+        """Returns the Quantikz cells that draw an operation, keyed by wire index."""
         wires = sorted(self.qubit_to_index[q] for q in op.qubits)
         top = wires[0]
         if isinstance(gate, ops.MeasurementGate):
             style = _options(self.gate_styles.get("Measure", ""))
-            key = gate.key.replace("_", r"\_")
+            key = _escape_latex(gate.key)
+            if ":" in key:
+                # Guard colons so TikZ does not parse `prefix:text` as a label angle.
+                key = f"{{{key}}}"
             cells = {top: rf"\meter{style}{{{key}}}"}
             for above, wire in itertools.pairwise(wires):
                 cells[wire] = rf"\meter{style}{{}} \vqw{{{above - wire}}}"
@@ -377,39 +461,49 @@ class CircuitToQuantikz:
             style_key, label = self._style_key_and_label(gate)
             span = f"wires={wires[-1] - top + 1}" if len(wires) > 1 else ""
             style = _options(span, self.gate_styles.get(style_key, ""))
-            # Preserve legacy behavior: clear the op's own wires under the box
-            # (overwriting any `\ctrl{}` placed earlier in this moment);
-            # intermediate spanned wires are left untouched.
-            cells = dict.fromkeys(wires, r"\qw")
+            # Reserve every wire spanned by the box so classical controls cannot overwrite it.
+            cells = dict.fromkeys(range(top, wires[-1] + 1), r"\qw")
             cells[top] = rf"\gate{style}{{{label}}}"
-        for condition in op.classical_controls:
-            if isinstance(condition, value.KeyCondition):
-                for wire in self.key_to_index[condition.key.name]:
-                    cells[top] += rf" \vcw{{{wire - top}}}"
-                    cells[wire] = r"\ctrl{}"
+        for wire in control_wires:
+            if wire not in cells:
+                cells[top] += rf" \vcw{{{wire - top}}}"
+                cells[wire] = r"\ctrl{}"
         return cells
 
-    def _moment_columns(self, moment: cirq.Moment) -> Iterator[list[str]]:
+    def _moment_columns(
+        self, moment: cirq.Moment, measurements: dict[str, list[list[int]]]
+    ) -> Iterator[list[str]]:
         """Yields the columns of cells that draw a moment.
 
-        Operations whose wire spans overlap are drawn in separate columns.
+        Operations whose wire spans (including classical controls) overlap are
+        drawn in separate columns.
         """
         column = [r"\qw"] * self.num_qubits
         occupied: set[int] = set()
+        new_measurements: list[tuple[str, list[int]]] = []
         for op in moment:
             if not op.qubits:
-                warnings.warn(f"Op {op} no qubits.", skip_file_prefixes=(_PACKAGE_PREFIX,))
+                warnings.warn(
+                    f"Skipping {op!r}: it acts on no qubits.", skip_file_prefixes=(_PACKAGE_PREFIX,)
+                )
                 continue
+            gate = _unwrap_gate(op)
+            control_wires = self._classical_control_wires(op, measurements)
             wires = [self.qubit_to_index[q] for q in op.qubits]
-            span = range(min(wires), max(wires) + 1)
+            span_wires = wires + control_wires
+            span = range(min(span_wires), max(span_wires) + 1)
             if not occupied.isdisjoint(span):
                 yield column
                 column = [r"\qw"] * self.num_qubits
                 occupied.clear()
             occupied.update(span)
-            for wire, cell in self._render_operation(op).items():
+            for wire, cell in self._render_operation(op, gate, control_wires).items():
                 column[wire] = cell
+            if isinstance(gate, ops.MeasurementGate):
+                new_measurements.append((gate.key, wires))
         yield column
+        for key, measured_wires in new_measurements:
+            measurements.setdefault(key, []).append(measured_wires)
 
     def _generate_latex_body(self) -> str:
         """Returns one quantikz environment per row of the folded circuit."""
@@ -420,10 +514,10 @@ class CircuitToQuantikz:
         begin = rf"\begin{{quantikz}}{_options(self.quantikz_options)}"
 
         folds: list[list[list[str]]] = [[]]
+        measurements: dict[str, list[list[int]]] = {}
         for i, moment in enumerate(self.circuit):
-            folds[-1].extend(self._moment_columns(moment))
-            # Preserve legacy folding: `i % fold_at == 0` folds after moment 0.
-            if self.fold_at and i % self.fold_at == 0 and i < len(self.circuit) - 1:
+            folds[-1].extend(self._moment_columns(moment, measurements))
+            if self.fold_at and (i + 1) % self.fold_at == 0 and i < len(self.circuit) - 1:
                 folds.append([])
 
         environments = []
