@@ -233,7 +233,7 @@ class ArithmeticCell(Cell):
 
 
 def _indented_list_lines_repr(items: Sequence[Any]) -> str:
-    block = '\n'.join([repr(op) + ',' for op in items])
+    block = '\n'.join(repr(op) + ',' for op in items)
     indented = '        ' + '\n        '.join(block.split('\n'))
     return f'[\n{indented}\n    ]'
 

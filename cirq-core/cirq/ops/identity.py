@@ -145,7 +145,7 @@ class IdentityGate(raw_types.Gate):
 
     def _qasm_(self, args: cirq.QasmArgs, qubits: tuple[cirq.Qid, ...]) -> str | None:
         args.validate_version('2.0', '3.0')
-        return ''.join([args.format('id {0};\n', qubit) for qubit in qubits])
+        return ''.join(args.format('id {0};\n', qubit) for qubit in qubits)
 
     @classmethod
     def _from_json_dict_(cls, num_qubits, qid_shape=None, **kwargs):
