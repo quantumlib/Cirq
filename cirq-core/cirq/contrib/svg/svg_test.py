@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from typing import Any
 
 import IPython.display
 import numpy as np
@@ -130,41 +129,28 @@ def test_named_qubit_name_is_quoted():
 def test_box_padding_sizing_and_baselines() -> None:
     a, b = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(cirq.H(a), cirq.rx(0.5).on(a), cirq.CNOT(a, b), cirq.SWAP(a, b))
-    widths_by_pad: list[list[float]] = []
-    for pad in (0, 5, 10):
-        root = ET.fromstring(SVGCircuit(circuit, box_padding=pad)._repr_svg_())
-        boxes = [r for r in root.findall(f'{_SVG_NS}rect') if float(r.attrib['stroke-width']) > 0]
-        assert len(boxes) == 2
-        expected_h = 16.0 + 2 * pad
-        assert all(float(r.attrib['height']) == pytest.approx(expected_h) for r in boxes)
-        ws = sorted(float(r.attrib['width']) for r in boxes)
-        assert ws[0] == pytest.approx(expected_h)
-        assert ws[1] > ws[0]
-        widths_by_pad.append(ws)
-        circles = root.findall(f'{_SVG_NS}circle')
-        dots = [c for c in circles if c.attrib.get('fill') != 'white']
-        targets = [c for c in circles if c.attrib.get('fill') == 'white']
-        assert len(dots) == 1 and float(dots[0].attrib['r']) == pytest.approx(5.0)
-        assert len(targets) == 1
-        assert (targets[0].attrib['r'], targets[0].attrib['stroke-width']) == ('9.0', '2.0')
-        texts = {e.text: e for e in root.findall(f'{_SVG_NS}text') if e.text}
-        assert texts['H'].attrib['dominant-baseline'] == 'central'
-        assert texts['×'].attrib['font-size'] == '20px'
-        rx = next(e for label, e in texts.items() if label.startswith('Rx('))
-        assert rx.attrib['dominant-baseline'] == 'middle'
-    assert all(w0 < w5 < w10 for w0, w5, w10 in zip(*widths_by_pad))
-
-
-@pytest.mark.parametrize('bad', [-1, float('nan'), float('inf'), 10**400, 1e308, True, '5'])
-def test_invalid_box_padding(bad: Any) -> None:
-    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
-    tdd = circuit.to_text_diagram_drawer(transpose=False)
-    with pytest.raises(ValueError, match='box_padding'):
-        circuit_to_svg(circuit, box_padding=bad)
-    with pytest.raises(ValueError, match='box_padding'):
-        SVGCircuit(circuit, box_padding=bad)
-    with pytest.raises(ValueError, match='box_padding'):
-        tdd_to_svg(tdd, box_padding=bad)
+    root = ET.fromstring(SVGCircuit(circuit)._repr_svg_())
+    boxes = [r for r in root.findall(f'{_SVG_NS}rect') if float(r.attrib['stroke-width']) > 0]
+    assert len(boxes) == 2
+    assert svg_module.DEFAULT_BOX_PADDING == 5.0
+    expected_h = 26.0
+    assert all(float(r.attrib['height']) == pytest.approx(expected_h) for r in boxes)
+    ws = sorted(float(r.attrib['width']) for r in boxes)
+    assert ws[0] == pytest.approx(expected_h)
+    circles = root.findall(f'{_SVG_NS}circle')
+    dots = [c for c in circles if c.attrib.get('fill') != 'white']
+    targets = [c for c in circles if c.attrib.get('fill') == 'white']
+    assert len(dots) == 1 and float(dots[0].attrib['r']) == pytest.approx(5.0)
+    assert len(targets) == 1
+    assert (targets[0].attrib['r'], targets[0].attrib['stroke-width']) == ('9.0', '2.0')
+    texts = {e.text: e for e in root.findall(f'{_SVG_NS}text') if e.text}
+    assert texts['H'].attrib['dominant-baseline'] == 'central'
+    assert texts['×'].attrib['font-size'] == '20px'
+    rx_label, rx = next((label, e) for label, e in texts.items() if label.startswith('Rx('))
+    assert rx.attrib['dominant-baseline'] == 'middle'
+    rx_text_w, _ = svg_module._get_text_extents(rx_label, fontsize=14)
+    assert ws[1] == pytest.approx(rx_text_w + 1 + 2 * svg_module.DEFAULT_BOX_PADDING)
+    assert ws[1] > ws[0]
 
 
 def test_whitespace_label_box_padding() -> None:
@@ -177,6 +163,37 @@ def test_whitespace_label_box_padding() -> None:
     assert len(boxes) == 1
     assert float(boxes[0].attrib['width']) == pytest.approx(26.0)
     assert float(boxes[0].attrib['height']) == pytest.approx(26.0)
+
+
+@pytest.mark.parametrize(
+    'ref_boxwidth,ref_boxheight,expected_box,expected_ctrl_r,expected_cp_r,expected_cp_sw',
+    [
+        pytest.param(None, 40, (40.0, 40.0), 5.0, '9.0', '2.0', id='height_only_40'),
+        pytest.param(None, 48, (48.0, 48.0), 6.0, '10.8', '2.4', id='height_only_48'),
+        pytest.param(30, None, (30.0, 26.0), 5.0, '6.75', '1.5', id='width_only_30'),
+        pytest.param(80, 30, (80.0, 30.0), 3.75, '6.75', '1.5', id='wide_asymmetric'),
+        pytest.param(30, 80, (30.0, 80.0), 10.0, '6.75', '1.5', id='tall_asymmetric'),
+    ],
+)
+def test_tdd_to_svg_explicit_ref_box_overrides(
+    ref_boxwidth: float | None,
+    ref_boxheight: float | None,
+    expected_box: tuple[float, float],
+    expected_ctrl_r: float,
+    expected_cp_r: str,
+    expected_cp_sw: str,
+) -> None:
+    a, b = cirq.LineQubit.range(2)
+    tdd = cirq.Circuit(cirq.H(a), cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
+    svg = tdd_to_svg(tdd, ref_boxwidth=ref_boxwidth, ref_boxheight=ref_boxheight)
+    root = ET.fromstring(svg)
+    [box] = [r for r in root.findall(f'{_SVG_NS}rect') if float(r.attrib['stroke-width']) > 0]
+    assert (float(box.attrib['width']), float(box.attrib['height'])) == pytest.approx(expected_box)
+    circles = root.findall(f'{_SVG_NS}circle')
+    [dot] = [c for c in circles if c.attrib.get('fill') != 'white']
+    assert float(dot.attrib['r']) == pytest.approx(expected_ctrl_r)
+    [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
+    assert (cp_match.group('r'), cp_match.group('sw')) == (expected_cp_r, expected_cp_sw)
 
 
 def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
@@ -354,18 +371,6 @@ def test_circled_plus_geometry_alignment_and_z_order() -> None:
     [wide_match] = _CIRCLED_PLUS_RE.finditer(circuit_to_svg(wide))
     assert (wide_match.group('r'), wide_match.group('sw')) == ('9.0', '2.0')
 
-    tdd = cirq.Circuit(cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
-    [m_wide] = _CIRCLED_PLUS_RE.finditer(
-        svg_module.tdd_to_svg(tdd, ref_boxwidth=80, ref_boxheight=30)
-    )
-    [m_tall] = _CIRCLED_PLUS_RE.finditer(
-        svg_module.tdd_to_svg(tdd, ref_boxwidth=30, ref_boxheight=80)
-    )
-    [m_width_only] = _CIRCLED_PLUS_RE.finditer(svg_module.tdd_to_svg(tdd, ref_boxwidth=30))
-    assert (m_wide.group('r'), m_wide.group('sw')) == ('6.75', '1.5')
-    assert (m_tall.group('r'), m_tall.group('sw')) == ('6.75', '1.5')
-    assert (m_width_only.group('r'), m_width_only.group('sw')) == ('6.75', '1.5')
-
 
 def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> None:
     tdd = cirq.TextDiagramDrawer()
@@ -503,11 +508,11 @@ def test_svg_negative_control() -> None:
     assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" />', svg)
     assert '>(0)</text>' not in svg
 
-    # Negative controls are unboxed and keep fixed radius regardless of box_padding.
+    # Negative controls are unboxed and keep a fixed radius alongside default-sized gate boxes.
     neg_z = cirq.Circuit(cirq.Z(b).controlled_by(a, control_values=[0]))
-    root = ET.fromstring(circuit_to_svg(neg_z, box_padding=0))
+    root = ET.fromstring(circuit_to_svg(neg_z))
     [box] = [r for r in root.findall(f'{_SVG_NS}rect') if float(r.attrib['stroke-width']) > 0]
-    assert (float(box.attrib['width']), float(box.attrib['height'])) == (16.0, 16.0)
+    assert (float(box.attrib['width']), float(box.attrib['height'])) == (26.0, 26.0)
     [circle] = root.findall(f'{_SVG_NS}circle')
     assert float(circle.attrib['r']) == pytest.approx(4.25)
 
