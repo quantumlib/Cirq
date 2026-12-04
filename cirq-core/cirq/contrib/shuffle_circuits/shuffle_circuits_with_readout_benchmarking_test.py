@@ -452,8 +452,7 @@ def test_mismatch_circuit_repetitions() -> None:
         circuit_repetitions=[10, 20], num_random_bitstrings=5, readout_repetitions=100
     )
     with pytest.raises(
-        ValueError,
-        match="Number of circuit_repetitions must match the number of" + " input circuits.",
+        ValueError, match="Number of circuit_repetitions must match the number of input circuits."
     ):
         sc_readout.run_shuffled_circuits_with_readout_benchmarking(
             cirq.ZerosSampler(),
@@ -474,7 +473,7 @@ def test_zero_num_random_bitstrings() -> None:
 def test_zero_readout_repetitions() -> None:
     """Test that the readout repetitions is zero."""
     with pytest.raises(
-        ValueError, match="Must provide non-zero readout_repetitions for readout" + " calibration."
+        ValueError, match="Must provide non-zero readout_repetitions for readout calibration."
     ):
         sc_readout.ReadoutBenchmarkingParams(
             circuit_repetitions=10, num_random_bitstrings=5, readout_repetitions=0
