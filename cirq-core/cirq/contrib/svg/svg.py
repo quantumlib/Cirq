@@ -6,6 +6,7 @@ import collections
 import math
 import numbers
 import re
+from collections.abc import Collection
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -136,8 +137,16 @@ def _get_text_width(
     return text_w + stroke_width + 2 * padding
 
 
+def _is_unboxed_symbol(clean_text: str, yi: float, qudit_rows: Collection[float]) -> bool:
+    """Return True if `clean_text` at row `yi` is drawn as an unboxed mark."""
+    return clean_text in _UNBOXED_SYMBOLS or (clean_text == '(0)' and yi not in qudit_rows)
+
+
 def _derive_box_height(
-    tdd: cirq.TextDiagramDrawer, box_padding: float, controlled_x_targets: set[tuple[float, float]]
+    tdd: cirq.TextDiagramDrawer,
+    box_padding: float,
+    controlled_x_targets: set[tuple[float, float]],
+    qudit_rows: Collection[float] = (),
 ) -> float:
     """Derive a uniform gate box height in px for `tdd` from `box_padding`."""
     max_boxed_h = 0.0
@@ -146,7 +155,7 @@ def _derive_box_height(
         if (
             xi == 0
             or clean_text == ''
-            or clean_text in _UNBOXED_SYMBOLS
+            or _is_unboxed_symbol(clean_text, yi, qudit_rows)
             or (xi, yi) in controlled_x_targets
         ):
             continue
@@ -234,6 +243,7 @@ def _fit_horizontal(
     box_padding: float,
     controlled_x_targets: set[tuple[float, float]],
     circled_plus_min_width: float = 0.0,
+    qudit_rows: Collection[float] = (),
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
 
@@ -249,7 +259,7 @@ def _fit_horizontal(
         if xi == 0 or clean_text == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
             tw = _get_text_width(v.text)
-        elif clean_text in _UNBOXED_SYMBOLS:
+        elif _is_unboxed_symbol(clean_text, yi, qudit_rows):
             tw = 0.0
         elif (xi, yi) in controlled_x_targets:
             tw = circled_plus_min_width
@@ -355,6 +365,7 @@ def tdd_to_svg(
     row_padding: float = 10,
     *,
     box_padding: float = DEFAULT_BOX_PADDING,
+    qudit_rows: Collection[float] = (),
 ) -> str:
     """Render a text diagram drawer as SVG.
 
@@ -373,6 +384,9 @@ def tdd_to_svg(
             label and each inner border of its box. The vertical minimum
             applies when `ref_boxheight` is None; an explicit `ref_boxheight`
             fixes box height directly.
+        qudit_rows: Row y-coordinates of non-qubit wires (dimension != 2) on
+            which `(0)` controls should remain boxed text rather than open
+            control circles.
 
     Returns:
         An SVG string representing the diagram.
@@ -385,7 +399,7 @@ def tdd_to_svg(
     controlled_x_targets = _controlled_x_targets(tdd)
     control_radius = _CONTROL_RADIUS if ref_boxheight is None else ref_boxheight / 8
     resolved_boxheight = (
-        _derive_box_height(tdd, box_padding, controlled_x_targets)
+        _derive_box_height(tdd, box_padding, controlled_x_targets, qudit_rows=qudit_rows)
         if ref_boxheight is None
         else ref_boxheight
     )
@@ -404,6 +418,7 @@ def tdd_to_svg(
         box_padding=box_padding,
         controlled_x_targets=controlled_x_targets,
         circled_plus_min_width=circled_plus_min_width,
+        qudit_rows=qudit_rows,
     )
 
     t = (
@@ -458,6 +473,14 @@ def tdd_to_svg(
         clean_text = _strip_virtual_tags(v.text)
         if clean_text == '@':
             t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
+            continue
+        if clean_text == '(0)' and yi not in qudit_rows:
+            stroke_width = 1.5
+            r = control_radius - stroke_width / 2
+            t += (
+                f'<circle cx="{x}" cy="{y}" r="{r}" '
+                f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
+            )
             continue
         if clean_text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
@@ -544,4 +567,6 @@ def circuit_to_svg(circuit: cirq.Circuit, *, box_padding: float = DEFAULT_BOX_PA
     tdd = circuit.to_text_diagram_drawer(transpose=False)
     if len(tdd.horizontal_lines) == 0:  # in circuits with no non-empty moments,return a blank SVG
         return '<svg></svg>'
-    return tdd_to_svg(tdd, box_padding=box_padding)
+    qubit_ys = sorted({h.y for h in tdd.horizontal_lines if h.x1 == 0 and not h.doubled})
+    qudit_rows = {y for y, q in zip(qubit_ys, sorted(circuit.all_qubits())) if q.dimension != 2}
+    return tdd_to_svg(tdd, box_padding=box_padding, qudit_rows=qudit_rows)
