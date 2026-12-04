@@ -237,16 +237,15 @@ def _meter(x: float, y: float, scale: float = 1.0, strokewidth: float = 1) -> st
     )
 
 
-def _render_measurement(x: float, y: float, key: str | None, style: _MeterStyle) -> list[str]:
+def _render_measurement(x: float, y: float, key: str | None, style: _MeterStyle) -> str:
     """Render a meter icon and optional key label centered in a gate box at (x, y)."""
     if key is None:
-        return [_meter(x, y, style.scale)]
+        return _meter(x, y, style.scale)
     # Shift the meter upward and place the key below it so both fit within the
     # 40x40 reference box (needle spans [-12, +7] relative to meter center).
-    return [
-        _meter(x, y - 3.5 * style.scale, style.scale),
-        _text(x, y + 12.5 * style.scale, key, fontsize=style.key_fontsize),
-    ]
+    return _meter(x, y - 3.5 * style.scale, style.scale) + _text(
+        x, y + 12.5 * style.scale, key, fontsize=style.key_fontsize
+    )
 
 
 def _text(
@@ -528,7 +527,7 @@ def tdd_to_svg(
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
         if m := _MEASUREMENT_RE.match(clean_text):
-            t += ''.join(_render_measurement(x, y, m.group(1), meter_style))
+            t += _render_measurement(x, y, m.group(1), meter_style)
         else:
             fontsize = _fontsize(v.text)
             # Single-character uppercase labels sit visibly high under 'middle' once
