@@ -42,7 +42,7 @@ _METER_KEY_FONTSIZE = 12
 # Match plain ('M') and non-whitespace keyed ("M('key')") measurement labels.
 # Use \A/\Z instead of ^/$ so trailing newlines are rejected, and leave
 # annotated variants (!M, ?M, M(''), M(X), M[tag]) as boxed text.
-_MEASUREMENT_RE = re.compile(r"\AM(?:\('(.*\S.*)'\))?\Z")
+_MEASUREMENT_RE = re.compile(r"\AM(?:\('([^\S\n]*\S.*)'\))?\Z")
 
 
 def _strip_virtual_tags(text: str) -> str:
