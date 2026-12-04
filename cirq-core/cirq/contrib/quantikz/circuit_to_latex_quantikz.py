@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 import re
 import warnings
 from collections.abc import Iterator
@@ -167,6 +168,7 @@ _TWO_QUBIT_COMMANDS: dict[type[cirq.EigenGate], tuple[str, str, str]] = {
 }
 
 _PARAMETERS_START = re.compile(r"\^|\*\*|\(")
+_PACKAGE_PREFIX = f"{os.path.dirname(__file__)}{os.sep}"
 
 
 def _escape(text: str) -> str:
@@ -253,6 +255,7 @@ class CircuitToQuantikz:
         self.show_parameters = show_parameters
         self.current_gate_name_map = _GATE_NAME_MAP | (gate_name_map or {})
         self.float_precision_exps = float_precision_exps
+        self.float_precision_angles = float_precision_angles
         self.sorted_qubits = ops.QubitOrder.as_qubit_order(qubit_order).order_for(
             circuit.all_qubits()
         )
@@ -275,13 +278,16 @@ class CircuitToQuantikz:
         return f"${_escape(str(qubit))}$"
 
     def _format_exponent(self, exponent: cirq.TParamVal) -> str:
+        if isinstance(exponent, sympy.Integer):
+            return str(exponent)
         if isinstance(exponent, (sympy.Float, sympy.Rational)):
             exponent = float(exponent)
         if not isinstance(exponent, float):
             return _escape(str(exponent))
         if exponent.is_integer():
             return str(int(exponent))
-        return str(round(exponent, self.float_precision_exps))
+        # Coerce float subclasses (e.g. np.float64) to built-in float for consistent rounding.
+        return str(round(float(exponent), self.float_precision_exps))
 
     def _label_from_symbol(self, gate: cirq.Gate, symbol: str) -> str:
         """Returns the label of a gate based on its symbol in text diagrams."""
@@ -320,16 +326,20 @@ class CircuitToQuantikz:
             if gate.exponent == 1:
                 return key, name
             symbol = protocols.circuit_diagram_info(gate).wire_symbols[0]
-            # Other symbols already encode the exponent, e.g. Cirq draws Z**0.5 as S.
+            # Only append the exponent when the diagram symbol matches the base gate
+            # (e.g. Z**0.5 already uses "S"; note this legacy check also drops the
+            # exponent for S**-1 / T**-1 whose wire symbol is still "S" / "T").
             if (
                 self.show_parameters
                 and symbol == ("@" if key == "CZ" else key)
                 and not (isinstance(gate.exponent, float) and math.isclose(gate.exponent, 1.0))
             ):
                 symbol = f"{name}^{{{self._format_exponent(gate.exponent)}}}"
+            # Re-enter `_label_from_symbol` to preserve legacy `**` superscript
+            # expansion (e.g. `X**(a**2)`) and escaping for `gate_name_map` overrides.
             return f"{key}_pow", self._label_from_symbol(gate, symbol)
         info = protocols.circuit_diagram_info(gate, default=None)
-        if info is None:
+        if info is None or not info.wire_symbols:
             return gate_type.__name__, self._label_from_str(gate)
         return gate_type.__name__, self._label_from_symbol(gate, info.wire_symbols[0])
 
@@ -354,10 +364,11 @@ class CircuitToQuantikz:
         elif (commands := _two_qubit_commands(gate)) is not None:
             style_key, first_command, second_command = commands
             style = _options(self.gate_styles.get(style_key, ""))
-            first, second = wires
             # CNOT preserves control->target direction; symmetric CZ/SWAP use sorted wires.
             if isinstance(gate, ops.CNotPowGate):
                 first, second = (self.qubit_to_index[q] for q in op.qubits)
+            else:
+                first, second = wires
             cells = {
                 first: f"{first_command}{style}{{{second - first}}}",
                 second: f"{second_command}{style}{{}}",
@@ -366,8 +377,9 @@ class CircuitToQuantikz:
             style_key, label = self._style_key_and_label(gate)
             span = f"wires={wires[-1] - top + 1}" if len(wires) > 1 else ""
             style = _options(span, self.gate_styles.get(style_key, ""))
-            # Wires under the box must be plain, even where a classically
-            # controlled operation in this moment already drew `\ctrl{}`.
+            # Preserve legacy behavior: clear the op's own wires under the box
+            # (overwriting any `\ctrl{}` placed earlier in this moment);
+            # intermediate spanned wires are left untouched.
             cells = dict.fromkeys(wires, r"\qw")
             cells[top] = rf"\gate{style}{{{label}}}"
         for condition in op.classical_controls:
@@ -386,7 +398,7 @@ class CircuitToQuantikz:
         occupied: set[int] = set()
         for op in moment:
             if not op.qubits:
-                warnings.warn(f"Op {op} no qubits.")
+                warnings.warn(f"Op {op} no qubits.", skip_file_prefixes=(_PACKAGE_PREFIX,))
                 continue
             wires = [self.qubit_to_index[q] for q in op.qubits]
             span = range(min(wires), max(wires) + 1)
@@ -410,6 +422,7 @@ class CircuitToQuantikz:
         folds: list[list[list[str]]] = [[]]
         for i, moment in enumerate(self.circuit):
             folds[-1].extend(self._moment_columns(moment))
+            # Preserve legacy folding: `i % fold_at == 0` folds after moment 0.
             if self.fold_at and i % self.fold_at == 0 and i < len(self.circuit) - 1:
                 folds.append([])
 
@@ -418,7 +431,7 @@ class CircuitToQuantikz:
             columns = [lsticks, *fold, empty_column]
             if rsticks:
                 columns.append(rsticks)
-            rows = " \\\\\n".join(" & ".join(cells) for cells in zip(*columns))
+            rows = " \\\\\n".join(" & ".join(cells) for cells in zip(*columns, strict=True))
             environments.append(f"{begin}\n{rows}\n\\end{{quantikz}}")
         return "\n\n\\vspace{1em}\n\n".join(environments)
 
@@ -426,11 +439,14 @@ class CircuitToQuantikz:
         """Generates the complete LaTeX document string for the circuit.
 
         Args:
-            preamble_template: Optional base LaTeX preamble. If `None`,
+            preamble_template: Optional base LaTeX preamble. If `None` or empty,
                 `DEFAULT_PREAMBLE_TEMPLATE` is used.
 
         Returns:
             Full LaTeX document string ready to compile.
+
+        Raises:
+            ValueError: If the circuit contains unsupported operations.
         """
         lines = [
             (preamble_template or DEFAULT_PREAMBLE_TEMPLATE).rstrip(),
