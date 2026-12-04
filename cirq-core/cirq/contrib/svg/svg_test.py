@@ -135,7 +135,6 @@ def test_box_padding_sizing_and_baselines() -> None:
     a, b = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(cirq.H(a), cirq.rx(0.5).on(a), cirq.CNOT(a, b), cirq.SWAP(a, b))
     svg = SVGCircuit(circuit)._repr_svg_()
-    assert svg_module.DEFAULT_BOX_PADDING == 5.0
     boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
     assert len(boxes) == 2
     assert all(h == 26.0 for _, h in boxes)
@@ -149,7 +148,7 @@ def test_box_padding_sizing_and_baselines() -> None:
     rx_match = re.search(r'<text[^>]*dominant-baseline="middle"[^>]*>(Rx\([^<]*)</text>', svg)
     assert rx_match is not None
     rx_text_w, _ = svg_module._get_text_extents(rx_match.group(1), fontsize=14)
-    assert ws[1] == pytest.approx(rx_text_w + 1 + 2 * svg_module.DEFAULT_BOX_PADDING)
+    assert ws[1] == pytest.approx(rx_text_w + 1 + 2 * svg_module._BOX_PADDING)
     assert ws[1] > ws[0]
 
 

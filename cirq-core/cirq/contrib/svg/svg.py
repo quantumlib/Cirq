@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import functools
 import re
 from collections.abc import Collection
 from typing import cast, TYPE_CHECKING
@@ -15,18 +16,17 @@ if TYPE_CHECKING:
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
-DEFAULT_BOX_PADDING = 5.0  # Minimum inner padding in px on each side of a gate label.
 
+_BOX_PADDING = 5.0  # Minimum inner padding in px on each side of a gate label.
 _SINGLE_CHAR_FONTSIZE = 18
 _MULTI_CHAR_FONTSIZE = 14
-# Minimum content height (glyph height + 1 px box stroke) before adding 2 * DEFAULT_BOX_PADDING.
+# Minimum content height (glyph height + 1 px box stroke) before adding 2 * _BOX_PADDING.
 # Covers standard Cirq gate glyphs (18px capitals and 14px descenders & parentheses) without
 # border clipping while keeping standard circuits at a uniform integer box height.
 _MIN_BOX_CONTENT_HEIGHT = 16.0
-# Decoupled from derived box height so compact boxes do not shrink control dots or
-# circled-plus targets when ref_boxwidth/ref_boxheight are derived.
-_CONTROL_RADIUS = 5.0
-_CIRCLED_PLUS_DEFAULT_SCALE = 40.0
+# Reference cell size (legacy 40 px default) decoupled from derived box height so compact boxes do
+# not shrink control dots or circled-plus targets when ref_boxwidth/ref_boxheight are derived.
+_DEFAULT_SYMBOL_SCALE = 40.0
 # Wire symbols drawn as fixed-size marks rather than boxed text.
 _UNBOXED_SYMBOLS = ('@', '×')
 # Base Cirq quantum control prefixes: '@' (standard / SumOfProducts), '(-@)'
@@ -101,23 +101,31 @@ def _fontsize(text: str) -> int:
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
 
 
-def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[float, float]:
-    """Return the measured (width, height) ink extents in px of normalized text `t`."""
-    normalized = _normalize_text(t)
-    if not normalized.strip():
-        return 0.0, 0.0
+@functools.lru_cache(maxsize=1024)
+def _measure_text_extents(normalized: str, fontsize: float, _font_key: str) -> tuple[float, float]:
     tp = matplotlib.textpath.TextPath((0, 0), normalized, size=fontsize, prop=FONT)
     bb = tp.get_extents()
     return float(bb.width), float(bb.height)
 
 
+def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[float, float]:
+    """Return the measured (width, height) ink extents in px of normalized text `t`."""
+    normalized = _normalize_text(t)
+    if not normalized.strip():
+        return 0.0, 0.0
+    return _measure_text_extents(normalized, fontsize, str(FONT))
+
+
 def _get_text_width(
-    t: str, fontsize: float = _MULTI_CHAR_FONTSIZE, padding: float = 5, stroke_width: float = 0.0
+    t: str,
+    fontsize: float = _MULTI_CHAR_FONTSIZE,
+    padding: float = _BOX_PADDING,
+    stroke_width: float = 0.0,
 ) -> float:
     """Return the width in px of `t` plus `stroke_width` and `padding` on each side."""
     if _normalize_text(t) == '':  # in case of an empty moment or virtual-tag-only entry
         return EMPTY_MOMENT_COLWIDTH
-    text_w, _ = _get_text_extents(t, fontsize=fontsize)
+    text_w, _ = _get_text_extents(t, fontsize)
     return text_w + stroke_width + 2 * padding
 
 
@@ -126,26 +134,38 @@ def _is_unboxed_symbol(clean_text: str, yi: float, qudit_rows: Collection[float]
     return clean_text in _UNBOXED_SYMBOLS or (clean_text == '(0)' and yi not in qudit_rows)
 
 
+def _is_boxed_gate(
+    xi: int,
+    yi: float,
+    text: str,
+    controlled_x_targets: set[tuple[float, float]],
+    qudit_rows: Collection[float],
+) -> bool:
+    """Return True if the entry at `(xi, yi)` is drawn as text inside a gate box."""
+    clean_text = _strip_virtual_tags(text)
+    return not (
+        xi == 0
+        or clean_text == ''
+        or _is_unboxed_symbol(clean_text, yi, qudit_rows)
+        or (xi, yi) in controlled_x_targets
+    )
+
+
 def _derive_box_height(
     tdd: cirq.TextDiagramDrawer,
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float] = (),
 ) -> float:
-    """Derive a uniform gate box height in px for `tdd` using `DEFAULT_BOX_PADDING`."""
-    max_boxed_h = 0.0
-    for (xi, yi), v in tdd.entries.items():
-        clean_text = _strip_virtual_tags(v.text)
-        if (
-            xi == 0
-            or clean_text == ''
-            or _is_unboxed_symbol(clean_text, yi, qudit_rows)
-            or (xi, yi) in controlled_x_targets
-        ):
-            continue
-        _, text_h = _get_text_extents(v.text, fontsize=_fontsize(v.text))
-        max_boxed_h = max(max_boxed_h, text_h)
-    content_height = max(_MIN_BOX_CONTENT_HEIGHT, max_boxed_h + 1)
-    return content_height + 2 * DEFAULT_BOX_PADDING
+    """Derive a uniform gate box height in px for `tdd` using `_BOX_PADDING`."""
+    max_text_h = max(
+        (
+            _get_text_extents(v.text, _fontsize(v.text))[1]
+            for (xi, yi), v in tdd.entries.items()
+            if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows)
+        ),
+        default=0.0,
+    )
+    return max(_MIN_BOX_CONTENT_HEIGHT, max_text_h + 1) + 2 * _BOX_PADDING
 
 
 def _line(
@@ -236,16 +256,13 @@ def _fit_horizontal(
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
     for (xi, yi), v in tdd.entries.items():
-        clean_text = _strip_virtual_tags(v.text)
-        if xi == 0 or clean_text == '':
+        if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows):
+            tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
+        elif xi == 0 or _strip_virtual_tags(v.text) == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
             tw = _get_text_width(v.text)
-        elif _is_unboxed_symbol(clean_text, yi, qudit_rows) or (xi, yi) in controlled_x_targets:
-            tw = 0.0
         else:
-            tw = _get_text_width(
-                v.text, fontsize=_fontsize(v.text), padding=DEFAULT_BOX_PADDING, stroke_width=1
-            )
+            tw = 0.0
         col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
 
     for i in range(len(col_widths)):
@@ -355,7 +372,7 @@ def tdd_to_svg(
             derived from the resolved box height so single-character gates
             render as squares.
         ref_boxheight: Height of every gate box. When None (default),
-            derived from `DEFAULT_BOX_PADDING` and the tallest boxed label.
+            derived from the tallest boxed label plus inner box padding.
         col_padding: Horizontal space between adjacent columns.
         row_padding: Vertical space between adjacent rows.
         qudit_rows: Row y-coordinates of non-qubit wires (dimension != 2) on
@@ -366,7 +383,8 @@ def tdd_to_svg(
         An SVG string representing the diagram.
     """
     controlled_x_targets = _controlled_x_targets(tdd)
-    control_radius = _CONTROL_RADIUS if ref_boxheight is None else ref_boxheight / 8
+    symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
+    control_radius = symbol_scale / 8
     resolved_boxheight = (
         _derive_box_height(tdd, controlled_x_targets, qudit_rows=qudit_rows)
         if ref_boxheight is None
@@ -452,12 +470,12 @@ def tdd_to_svg(
         if clean_text == '':
             continue
         if (xi, yi) in controlled_x_targets:
-            if ref_boxheight is None:
-                cp_w = _CIRCLED_PLUS_DEFAULT_SCALE if ref_boxwidth is None else boxwidth
-                cp_h = _CIRCLED_PLUS_DEFAULT_SCALE
-            else:
-                cp_w, cp_h = boxwidth, boxheight
-            t += _circled_plus(x, y, cp_w, cp_h)
+            cp_w = (
+                _DEFAULT_SYMBOL_SCALE
+                if ref_boxheight is None and ref_boxwidth is None
+                else boxwidth
+            )
+            t += _circled_plus(x, y, cp_w, symbol_scale)
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
