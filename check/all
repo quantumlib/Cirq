@@ -21,8 +21,6 @@ Options:
 
   --fix         apply changes suggested by source code linters and formatters.
 
-  --apply-format-changes (deprecated)   apply code formatting suggestions.
-
   -h, --help    display this message and exit.
 "
 
@@ -56,13 +54,6 @@ for arg in "$@"; do
         --fix)
             extra_format_args=( --apply )
             extra_ruff_args=( --fix )
-            ;;
-        --apply-format-changes)
-            echo "Warning: option '--apply-format-changes' is deprecated." \
-                "Please use '--fix' instead." >&2
-            echo "Warning: The '--apply-format-changes' will be removed in cirq v1.8." >&2
-            echo >&2
-            extra_format_args=( --apply )
             ;;
         -*)
             die 2 "Invalid option '${arg}'.  See '$0 --help' for usage information."
