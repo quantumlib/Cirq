@@ -158,7 +158,7 @@ class Heatmap:
             + self._extra_valid_kwargs()
         )
         if any(k not in valid_kwargs for k in kwargs):
-            invalid_args = ", ".join([k for k in kwargs if k not in valid_kwargs])
+            invalid_args = ", ".join(k for k in kwargs if k not in valid_kwargs)
             raise ValueError(f"Received invalid argument(s): {invalid_args}")
 
     def update_config(self, **kwargs) -> Heatmap:

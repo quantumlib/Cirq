@@ -8,10 +8,24 @@ import xml.etree.ElementTree as ET
 import IPython.display
 import numpy as np
 import pytest
+import sympy
 
 import cirq
-from cirq.contrib.svg import circuit_to_svg, SVGCircuit
+from cirq.contrib.svg import circuit_to_svg, svg as svg_module, SVGCircuit
 from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, tdd_to_svg
+
+_NUM = r'-?[\d.]+'
+_CIRCLED_PLUS_RE = re.compile(
+    rf'<circle cx="(?P<cx>{_NUM})" cy="(?P<cy>{_NUM})" r="(?P<r>{_NUM})" '
+    rf'stroke="black" fill="white" stroke-width="(?P<sw>{_NUM})" />'
+    rf'<line x1="{_NUM}" y1="(?P=cy)" x2="{_NUM}" y2="(?P=cy)" '
+    rf'stroke="black" stroke-width="(?P=sw)" />'
+    rf'<line x1="(?P=cx)" y1="{_NUM}" x2="(?P=cx)" y2="{_NUM}" '
+    rf'stroke="black" stroke-width="(?P=sw)" />'
+)
+_BOXED_LABEL_RE = re.compile(
+    r'<rect [^>]*stroke-width="(?!0")[^"]*"[^>]* /><text[^>]*>([^<]*)</text>'
+)
 
 
 def test_svg() -> None:
@@ -24,6 +38,7 @@ def test_svg() -> None:
             cirq.SWAP(a, c),
             cirq.PhasedXPowGate(exponent=0.123, phase_exponent=0.456).on(c),
             cirq.Z(a),
+            cirq.X(b),
             cirq.measure(a, b, c, key='z'),
             cirq.MatrixGate(np.eye(2)).on(a),
         )
@@ -110,6 +125,207 @@ def test_named_qubit_name_is_quoted():
     assert "&lt;a, &amp;b, &gt;c, some name" in svg
 
 
+def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
+    a, b, c, d = cirq.LineQubit.range(4)
+    qd0, qd1 = cirq.LineQid(0, dimension=3), cirq.LineQid(1, dimension=2)
+    cond = cirq.SympyCondition(sympy.Eq(sympy.Symbol('m') + 1, 2))
+    sop = [(0, 1), (1, 0)]
+    return [
+        ('cnot', cirq.Circuit(cirq.CNOT(a, b)), 1),
+        ('cnot_reversed', cirq.Circuit(cirq.CNOT(b, a)), 1),
+        (
+            'multiple_cnots',
+            cirq.Circuit(
+                cirq.Moment(cirq.CNOT(a, b), cirq.CNOT(c, d)), cirq.Moment(cirq.CNOT(b, c))
+            ),
+            3,
+        ),
+        ('toffoli_middle', cirq.Circuit(cirq.TOFFOLI(a, c, b)), 1),
+        ('zero_control', cirq.Circuit(cirq.X.controlled(control_values=[0]).on(a, b)), 1),
+        (
+            'multi_value_qudit',
+            cirq.Circuit(
+                cirq.X.controlled(control_values=[[0, 1]], control_qid_shape=(3,)).on(qd0, qd1)
+            ),
+            1,
+        ),
+        (
+            'sop_unnamed',
+            cirq.Circuit(cirq.X.controlled(control_values=cirq.SumOfProducts(sop)).on(a, b, c)),
+            1,
+        ),
+        (
+            'sop_one_char_name',
+            cirq.Circuit(
+                cirq.X.controlled(control_values=cirq.SumOfProducts(sop, name='a')).on(a, b, c)
+            ),
+            1,
+        ),
+        (
+            'sop_nested_parens',
+            cirq.Circuit(
+                cirq.X.controlled(control_values=cirq.SumOfProducts(sop, name='f(x)')).on(a, b, c)
+            ),
+            1,
+        ),
+        (
+            'neg_z_x',
+            cirq.Circuit(cirq.PauliInteractionGate(cirq.Z, True, cirq.X, False).on(a, b)),
+            1,
+        ),
+        ('virtual_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags(cirq.VirtualTag())), 1),
+        ('nested_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a[b]')), 1),
+        ('unbalanced_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a]b')), 1),
+        ('caret_in_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a^b')), 1),
+        ('stacked_while', cirq.Circuit(cirq.While('m', cirq.CNOT(a, b).with_tags('t'))), 1),
+        ('if_sympy', cirq.Circuit(cirq.If(cond, cirq.CNOT(a, b).with_tags('t'))), 1),
+        (
+            'xor_condition',
+            cirq.Circuit(
+                cirq.CNOT(a, b).with_classical_controls(
+                    cirq.SympyCondition(sympy.Xor(sympy.Symbol('m'), sympy.Symbol('n')))
+                )
+            ),
+            1,
+        ),
+        (
+            'stacked_conditions',
+            cirq.Circuit(
+                cirq.X.controlled(control_values=[0])
+                .on(a, b)
+                .with_classical_controls(cond)
+                .with_tags('t')
+            ),
+            1,
+        ),
+        (
+            'measured_classical',
+            cirq.Circuit(cirq.measure(c, key='m'), cirq.If('m', cirq.CNOT(a, b))),
+            1,
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    'circuit,expected_count',
+    [pytest.param(c, count, id=name) for name, c, count in _controlled_x_circuits()],
+)
+def test_controlled_x_renders_circled_plus(circuit: cirq.Circuit, expected_count: int) -> None:
+    svg = circuit_to_svg(circuit)
+    assert len(_CIRCLED_PLUS_RE.findall(svg)) == expected_count
+    boxed = _BOXED_LABEL_RE.findall(svg)
+    assert 'X' not in boxed
+    assert '@' not in boxed
+
+
+def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
+    a, b, c = cirq.LineQubit.range(3)
+    sop = [(0, 1), (1, 0)]
+    return [
+        ('standalone_x', cirq.Circuit(cirq.X(a))),
+        ('cnot_pow_half', cirq.Circuit((cirq.CNOT**0.5).on(a, b))),
+        ('ccx_pow_neg1', cirq.Circuit((cirq.CCX**-1).on(a, b, c))),
+        (
+            'reversed_pauli_pow_half',
+            cirq.Circuit((cirq.PauliInteractionGate(cirq.Z, False, cirq.X, False) ** 0.5).on(b, a)),
+        ),
+        (
+            'reversed_pauli_tagged_nested_pow',
+            cirq.Circuit(
+                (
+                    cirq.PauliInteractionGate(cirq.Z, False, cirq.X, False)
+                    ** (sympy.sin(sympy.Symbol('t')) + 1)
+                )
+                .on(b, a)
+                .with_tags('t')
+            ),
+        ),
+        (
+            'reversed_sop_pow_half',
+            cirq.Circuit(
+                cirq.ControlledGate(cirq.X**0.5, control_values=cirq.SumOfProducts(sop)).on(b, c, a)
+            ),
+        ),
+        (
+            'reversed_sop_gateop_pow',
+            # GateOperation bypasses ControlledGate.on() -> ControlledOperation so '^0.5'
+            # attaches to the bottom control wire ('@(10)^0.5'), leaving 'X' bare.
+            cirq.Circuit(
+                cirq.GateOperation(
+                    cirq.ControlledGate(cirq.X**0.5, control_values=cirq.SumOfProducts(sop)),
+                    (b, c, a),
+                )
+            ),
+        ),
+        (
+            'controlled_xx_interaction',
+            cirq.Circuit(
+                cirq.PauliInteractionGate(cirq.X, False, cirq.X, False).on(b, c).controlled_by(a)
+            ),
+        ),
+        (
+            'controlled_parallel_x2',
+            cirq.Circuit(cirq.ControlledGate(cirq.ParallelGate(cirq.X, 2)).on(a, b, c)),
+        ),
+        ('classical_if_x', cirq.Circuit(cirq.measure(b, key='m'), cirq.If('m', cirq.X(a)))),
+        ('classical_while_x', cirq.Circuit(cirq.While('m', cirq.X(a)))),
+        ('xx_gate', cirq.Circuit(cirq.XX(a, b))),
+        ('pauli_string_zx', cirq.Circuit(cirq.PauliString(cirq.Z(a), cirq.X(b)))),
+        ('tagged_target', cirq.Circuit(cirq.ControlledOperation([a], cirq.X(b).with_tags('t')))),
+        ('multiline_control_tag', cirq.Circuit(cirq.CNOT(a, b).with_tags('a\nb'))),
+    ]
+
+
+@pytest.mark.parametrize(
+    'circuit', [pytest.param(c, id=name) for name, c in _ineligible_x_circuits()]
+)
+def test_non_controlled_or_ineligible_x_stays_boxed(circuit: cirq.Circuit) -> None:
+    svg = circuit_to_svg(circuit)
+    assert not re.search(r'<circle[^>]*fill="white"', svg)
+    assert any('X' in label for label in _BOXED_LABEL_RE.findall(svg))
+
+
+def test_circled_plus_geometry_alignment_and_z_order() -> None:
+    a, b, c = cirq.LineQubit.range(3)
+    for circuit in (cirq.Circuit(cirq.CNOT(a, b)), cirq.Circuit(cirq.TOFFOLI(a, c, b))):
+        svg = circuit_to_svg(circuit)
+        assert _CIRCLED_PLUS_RE.finditer(svg)
+
+    # Wide moment column keeps symbol circular; asymmetric box scales by min(w, h).
+    wide = cirq.Circuit(
+        cirq.Moment(
+            cirq.CNOT(a, b), cirq.PhasedXPowGate(exponent=0.123, phase_exponent=0.456).on(c)
+        )
+    )
+    [wide_match] = _CIRCLED_PLUS_RE.finditer(circuit_to_svg(wide))
+    assert (wide_match.group('r'), wide_match.group('sw')) == ('9.0', '2.0')
+
+    tdd = cirq.Circuit(cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
+    [m_wide] = _CIRCLED_PLUS_RE.finditer(
+        svg_module.tdd_to_svg(tdd, ref_boxwidth=80, ref_boxheight=30)
+    )
+    [m_tall] = _CIRCLED_PLUS_RE.finditer(
+        svg_module.tdd_to_svg(tdd, ref_boxwidth=30, ref_boxheight=80)
+    )
+    assert (m_wide.group('r'), m_wide.group('sw')) == ('6.75', '1.5')
+    assert (m_tall.group('r'), m_tall.group('sw')) == ('6.75', '1.5')
+
+
+def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> None:
+    tdd = cirq.TextDiagramDrawer()
+    tdd.write(0, 0, '@')
+    tdd.write(0, 1, 'X')
+    tdd.write(1, 0, 'X')
+    tdd.horizontal_line(0, 0, 1)
+    tdd.horizontal_line(1, 0, 1)
+    tdd.vertical_line(0, 0, 1)
+    tdd.vertical_line(1, 0, 0)
+
+    svg = svg_module.tdd_to_svg(tdd)
+    assert not re.search(r'<circle[^>]*fill="white"', svg)
+    assert _BOXED_LABEL_RE.findall(svg) == ['X']
+
+
 _SVG_NS = '{http://www.w3.org/2000/svg}'
 
 
@@ -119,7 +335,21 @@ def test_svg_classical_controls_doubled_lines() -> None:
         cirq.CNOT(q0, q1), cirq.measure(q0, key='m'), cirq.Z(q1).with_classical_controls('m')
     )
     root = ET.fromstring(circuit_to_svg(circuit))
-    lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
+    # Exclude the two crosshair lines that make up CNOT's circled-plus symbol.
+    cnot_circle = root.find(f'{_SVG_NS}circle[@fill="white"]')
+    assert cnot_circle is not None
+    cx, cy, r = (float(cnot_circle.attrib[k]) for k in ('cx', 'cy', 'r'))
+    crosshairs = {
+        (round(cx - r, 2), cy, round(cx + r, 2), cy),
+        (cx, round(cy - r, 2), cx, round(cy + r, 2)),
+    }
+    all_lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
+    lines = [
+        a
+        for a in all_lines
+        if tuple(float(a[k]) for k in ('x1', 'y1', 'x2', 'y2')) not in crosshairs
+    ]
+    assert len(lines) == len(all_lines) - 2
     horiz = sorted((a for a in lines if a['y1'] == a['y2']), key=lambda a: float(a['y1']))
     vert = sorted((a for a in lines if a['x1'] == a['x2']), key=lambda a: float(a['x1']))
     texts = {
@@ -136,7 +366,7 @@ def test_svg_classical_controls_doubled_lines() -> None:
     assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
-    x_cnot, x_meas, x_ctrl = texts['X'][0], texts['M'][0], texts['^'][0]
+    x_cnot, x_meas, x_ctrl = cx, texts['M'][0], texts['^'][0]
     assert [float(a['x1']) for a in vert] == [
         x_cnot,
         x_meas - offset,
@@ -208,3 +438,24 @@ def test_line_doubled_zero_length() -> None:
     svg = _line(5.0, 7.0, 5.0, 7.0, doubled=True)
     lines = ET.fromstring(f'<svg>{svg}</svg>').findall('line')
     assert len(lines) == 2
+
+
+def test_svg_negative_control() -> None:
+    a, b, c = cirq.LineQubit.range(3)
+    svg = circuit_to_svg(cirq.Circuit(cirq.X(c).controlled_by(a, b, control_values=[0, 1])))
+    _ = IPython.display.SVG(svg)
+    assert re.search(
+        r'<circle[^>]*r="4\.25"[^>]*stroke="black" fill="white" stroke-width="1\.5" />', svg
+    )
+    assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" />', svg)
+    assert '>(0)</text>' not in svg
+
+
+def test_svg_qudit_zero_control() -> None:
+    q0 = cirq.LineQid(0, dimension=3)
+    q1 = cirq.LineQubit(1)
+    svg = circuit_to_svg(cirq.Circuit(cirq.X(q1).controlled_by(q0, control_values=[0])))
+    _ = IPython.display.SVG(svg)
+    assert len(re.findall(r'<circle\b', svg)) == 1
+    assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
+    assert '>(0)</text>' in svg

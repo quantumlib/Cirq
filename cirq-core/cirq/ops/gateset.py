@@ -342,7 +342,7 @@ class Gateset:
         self._instance_gate_families: dict[raw_types.Gate, GateFamily] = {}
         self._type_gate_families: dict[type[raw_types.Gate], GateFamily] = {}
         self._gate_families_with_tags: list[GateFamily] = []
-        self._gates_repr_str = ", ".join([_gate_str(g, repr) for g in gates])
+        self._gates_repr_str = ", ".join(_gate_str(g, repr) for g in gates)
         unique_gate_list: list[GateFamily] = list(
             dict.fromkeys(g if isinstance(g, GateFamily) else GateFamily(gate=g) for g in gates)
         )
@@ -522,7 +522,7 @@ class Gateset:
         header = 'Gateset: '
         if self.name:
             header += self.name
-        return f'{header}\n' + "\n\n".join([str(g) for g in self._unique_gate_list])
+        return f'{header}\n' + "\n\n".join(str(g) for g in self._unique_gate_list)
 
     def _json_dict_(self) -> dict[str, Any]:
         return {

@@ -2982,7 +2982,7 @@ def _decompose_measurement_inversions(op: cirq.Operation) -> cirq.OP_TREE:
 
 
 def _list_repr_with_indented_item_lines(items: Sequence[Any]) -> str:
-    block = '\n'.join([repr(op) + ',' for op in items])
+    block = '\n'.join(repr(op) + ',' for op in items)
     indented = '    ' + '\n    '.join(block.split('\n'))
     return f'[\n{indented}\n]'
 
