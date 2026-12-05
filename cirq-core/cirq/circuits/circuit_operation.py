@@ -90,7 +90,8 @@ class CircuitOperation(ops.Operation):
                 integer, or a SymPy expression. If SymPy, the expression must
                 resolve to an integer, or float within 0.001 of integer, at
                 runtime.
-            qubit_map: Remappings for qubits in the circuit.
+            qubit_map: Remappings for qubits in the circuit. Applied after any
+                VariableQids have been resolved.
             measurement_key_map: Remappings for measurement keys in the circuit.
                 The keys and values should be unindexed (i.e. without repetition_ids).
                 The values cannot contain the `MEASUREMENT_KEY_SEPARATOR`.
@@ -286,10 +287,12 @@ class CircuitOperation(ops.Operation):
     def qubits(self) -> tuple[cirq.Qid, ...]:
         """Returns the qubits operated on by this object."""
         ordered_qubits = ops.QubitOrder.DEFAULT.order_for(self.circuit.all_qubits())
-        mapped = tuple(self.qubit_map.get(q, q) for q in ordered_qubits)
         if self._are_qubits_parameterized() and self.param_resolver:
-            return protocols.resolve_parameters(mapped, self.param_resolver)
-        return mapped
+            resolved = protocols.resolve_parameters(
+                ordered_qubits, self.param_resolver, recursive=False
+            )
+            ordered_qubits = tuple(dict.fromkeys(resolved))
+        return tuple(self.qubit_map.get(q, q) for q in ordered_qubits)
 
     def _default_repetition_ids(self) -> list[str] | None:
         return default_repetition_ids(self.repetitions) if self.use_repetition_ids else None
@@ -418,14 +421,14 @@ class CircuitOperation(ops.Operation):
     @cached_property
     def _mapped_any_loop(self) -> cirq.Circuit:
         circuit = self.circuit.unfreeze()
-        if self.qubit_map:
-            circuit = circuit.transform_qubits(lambda q: self.qubit_map.get(q, q))
         if isinstance(self.repetitions, INT_CLASSES) and self.repetitions < 0:
             circuit = circuit**-1
         if self.measurement_key_map:
             circuit = protocols.with_measurement_key_mapping(circuit, self.measurement_key_map)
         if self.param_resolver:
             circuit = protocols.resolve_parameters(circuit, self.param_resolver, recursive=False)
+        if self.qubit_map:
+            circuit = circuit.transform_qubits(lambda q: self.qubit_map.get(q, q))
         return circuit.unfreeze(copy=False)
 
     def _mapped_single_loop(self, repetition_id: str | None = None) -> cirq.Circuit:
@@ -775,7 +778,10 @@ class CircuitOperation(ops.Operation):
         else:
             raise TypeError('qubit_map must be a function or dict mapping qubits to qubits.')
         new_map = {}
+        resolve_qubits = self._are_qubits_parameterized() and bool(self.param_resolver)
         for q in self.circuit.all_qubits():
+            if resolve_qubits:
+                q = protocols.resolve_parameters(q, self.param_resolver, recursive=False)
             q_new = transform(self.qubit_map.get(q, q))
             if q_new != q:
                 if q_new.dimension != q.dimension:
@@ -804,7 +810,7 @@ class CircuitOperation(ops.Operation):
             ValueError: `new_qubits` has a different number of qubits than
                 this operation.
         """
-        expected = protocols.num_qubits(self.circuit)
+        expected = len(self.qubits)
         if len(new_qubits) != expected:
             raise ValueError(f'Expected {expected} qubits, got {len(new_qubits)}.')
         return self.with_qubit_mapping(dict(zip(self.qubits, new_qubits)))
