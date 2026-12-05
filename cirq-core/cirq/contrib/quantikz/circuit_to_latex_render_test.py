@@ -12,47 +12,407 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
+import os
 import pathlib
+import re
+import shutil
 import subprocess
-from unittest import mock
+import types
+import warnings
+from typing import Any
 
 import numpy as np
+import pytest
 
 import cirq
-from cirq.contrib.quantikz.circuit_to_latex_render import render_circuit
+from cirq.contrib.quantikz.circuit_to_latex_render import (
+    _render_circuit,
+    _RenderTools,
+    render_circuit,
+)
+
+requires_pdflatex = pytest.mark.skipif(
+    shutil.which("pdflatex") is None, reason="pdflatex not installed"
+)
+requires_tex_tools = pytest.mark.skipif(
+    shutil.which("pdflatex") is None or shutil.which("pdftoppm") is None,
+    reason="pdflatex and pdftoppm not installed",
+)
+_ZMQ_SHELL_CLS = type("ZMQInteractiveShell", (), {})
+_COLAB_SHELL_CLS = type("ColabShell", (_ZMQ_SHELL_CLS,), {})
 
 
-def test_render_circuit(tmp_path: pathlib.Path) -> None:
+def _no_tools(_: str) -> None:
+    return None
+
+
+def _without_pdftoppm(tool: str) -> str | None:
+    return None if tool == "pdftoppm" else shutil.which(tool)
+
+
+def _fake_tools(
+    pdftoppm_result: subprocess.CompletedProcess[str] | BaseException | None = None,
+    *,
+    create_png: bool = True,
+    env: dict[str, str] | None = None,
+) -> tuple[_RenderTools, list[tuple[list[str], dict[str, Any]]]]:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, kwargs))
+        if pathlib.Path(cmd[0]).stem == "pdflatex":
+            (pathlib.Path(kwargs["cwd"]) / "circuit_render.pdf").write_bytes(b"%PDF")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if isinstance(pdftoppm_result, BaseException):
+            raise pdftoppm_result
+        result = pdftoppm_result or subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if create_png and result.returncode == 0:
+            (pathlib.Path(kwargs["cwd"]) / "circuit_render.png").write_bytes(b"\x89PNG")
+        return result
+
+    tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=fake_run, env=env)
+    return tools, calls
+
+
+@requires_tex_tools
+def test_render_circuit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     q0, q1 = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(
         cirq.H(q0),
         cirq.CNOT(q0, q1),
         cirq.rx(0.25 * np.pi).on(q1),
-        cirq.measure(q0, q1, key='result'),
+        cirq.SWAP(q0, q1) ** 0.5,
+        cirq.S(q0) ** -1,
+        cirq.measure(q0, q1, key=cirq.MeasurementKey.parse_serialized("sub:result")),
     )
-    # Render and display in Jupyter (if available), also save to a file
-    img_or_path = render_circuit(
+    out_dir = tmp_path / "out_dir"
+    out_dir.mkdir()
+    tex_path = tmp_path / "nested" / "my_circuit.tex"
+    pdf_path = tmp_path / "nested" / "my_circuit.pdf"
+
+    result = render_circuit(
         circuit,
-        output_png_path=tmp_path / "my_circuit.png",
-        output_tex_path=tmp_path / "my_circuit.tex",
-        output_pdf_path=tmp_path / "my_circuit.pdf",
+        output_png_path=out_dir,
+        output_tex_path=tex_path,
+        output_pdf_path=pdf_path,
         fold_at=2,
         debug=True,
         wire_labels="qid",
+        display_png_jupyter=False,
     )
-    assert img_or_path is not None
-    assert (tmp_path / "my_circuit.png").is_file()
-    assert (tmp_path / "my_circuit.tex").is_file()
-    assert (tmp_path / "my_circuit.pdf").is_file()
+    expected_png = out_dir / "circuit_render.png"
+    assert result == str(expected_png.resolve())
+    assert expected_png.is_file()
+    assert tex_path.is_file()
+    assert pdf_path.is_file()
+    assert re.fullmatch(r"\[Debug\] Working directory: .+", capsys.readouterr().out.strip())
 
 
-def test_render_circuit_disables_pdflatex_shell_escape() -> None:
-    q = cirq.LineQubit(0)
-    circuit = cirq.Circuit(cirq.measure(q))
-    with mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0)) as mock_run:
-        render_circuit(circuit)
-    pdflatex_calls = [call for call in mock_run.call_args_list if "pdflatex" in call.args[0][0]]
-    assert pdflatex_calls
-    for call in pdflatex_calls:
-        assert "-no-shell-escape" in call.args[0]
-        assert "-shell-escape" not in call.args[0]
+@requires_pdflatex
+def test_render_circuit_ignores_tex_env_overrides(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    pdf_path = tmp_path / "my_circuit.pdf"
+    hijack_dir = tmp_path / "hijack"
+    hijack_dir.mkdir()
+    (hijack_dir / "circuit_render.tex").write_text(r"\errmessage{hijacked}", encoding="utf-8")
+    ignored_texmf = tmp_path / "ignored_texmf"
+    env = {
+        **os.environ,
+        "TEXMF_OUTPUT_DIRECTORY": str(ignored_texmf),
+        "TEXINPUTS": f"{hijack_dir}{os.pathsep}",
+    }
+
+    result = _render_circuit(
+        circuit,
+        output_pdf_path=pdf_path,
+        run_pdftoppm=False,
+        display_png_jupyter=False,
+        tools=_RenderTools(env=env),
+    )
+    assert result is None
+    assert pdf_path.is_file()
+    assert not ignored_texmf.exists()
+
+
+@requires_pdflatex
+def test_render_circuit_compiles_escaped_and_styled_latex(tmp_path: pathlib.Path) -> None:
+    q0 = cirq.NamedQubit("q_π")
+    q1 = cirq.NamedQubit("a\r\n\r\n\f\v\x00b")
+    circuit = cirq.Circuit(
+        cirq.MatrixGate(cirq.unitary(cirq.X), name="sub:U").on(q0),
+        cirq.CNOT(q0, q1),
+        cirq.CZ(q0, q1),
+        cirq.SWAP(q0, q1),
+        cirq.measure(q0, key="m_π\r\n\r\n\x00"),
+    )
+    pdf_path = tmp_path / "out.pdf"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = render_circuit(
+            circuit,
+            output_pdf_path=pdf_path,
+            run_pdftoppm=False,
+            display_png_jupyter=False,
+            gate_styles={
+                "CXideal": "style={draw=red}",
+                "CZideal": "style={draw=blue}",
+                "Swapideal": "style={draw=green}",
+            },
+        )
+    assert result is None
+    assert pdf_path.is_file()
+
+
+@requires_tex_tools
+def test_render_circuit_without_ipython(tmp_path: pathlib.Path) -> None:
+    def missing_ipython(name: str) -> Any:
+        raise ImportError(f"No module named {name!r}")
+
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    png_path = tmp_path / "out.png"
+    tools = _RenderTools(import_module=missing_ipython)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _render_circuit(circuit, tools=tools) is None
+        result = _render_circuit(circuit, output_png_path=png_path, tools=tools)
+    assert result == str(png_path.resolve())
+    assert png_path.is_file()
+
+
+def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    tex_path = tmp_path / "out.tex"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = _render_circuit(
+            circuit,
+            output_tex_path=tex_path,
+            run_pdflatex=False,
+            tools=_RenderTools(which=_no_tools),
+        )
+    assert isinstance(result, str)
+    assert result == tex_path.read_text(encoding="utf-8")
+    assert r"\begin{quantikz}" in result
+
+
+def test_render_circuit_cleanup(capsys: pytest.CaptureFixture[str]) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+
+    render_circuit(circuit, run_pdflatex=False, cleanup=True, debug=True)
+    match = re.fullmatch(r"\[Debug\] Working directory: (.+)", capsys.readouterr().out.strip())
+    assert match is not None
+    assert not pathlib.Path(match.group(1)).exists()
+
+    render_circuit(circuit, run_pdflatex=False, cleanup=False, debug=True)
+    match = re.fullmatch(r"\[Debug\] Working directory: (.+)", capsys.readouterr().out.strip())
+    assert match is not None
+    kept_dir = pathlib.Path(match.group(1))
+    try:
+        assert (kept_dir / "circuit_render.tex").is_file()
+    finally:
+        shutil.rmtree(kept_dir, ignore_errors=True)
+
+
+@requires_pdflatex
+def test_render_circuit_warns_when_pdflatex_fails(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    tex_path = tmp_path / "out.tex"
+    pdf_path = tmp_path / "out.pdf"
+    # Omit pdftoppm to verify pdflatex failure does not also warn about pdftoppm.
+    with pytest.warns(UserWarning, match="Undefined control sequence") as record:
+        result = _render_circuit(
+            circuit,
+            output_tex_path=tex_path,
+            output_pdf_path=pdf_path,
+            custom_preamble=r"\batchmode\undefinedmacro",
+            tools=_RenderTools(which=_without_pdftoppm),
+        )
+    assert result is None
+    assert tex_path.is_file()
+    assert r"\undefinedmacro" in tex_path.read_text(encoding="utf-8")
+    assert not pdf_path.exists()
+    assert len(record) == 1
+
+
+def test_render_circuit_pdflatex_pass2_unlinks_stale_log() -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    calls = 0
+
+    def fail_pass_2(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        cwd = pathlib.Path(kwargs["cwd"])
+        if calls == 1:
+            (cwd / "circuit_render.pdf").write_bytes(b"%PDF")
+            (cwd / "circuit_render.log").write_text("stale pass 1 log", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 1, stdout="pass 2 error", stderr="")
+
+    tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=fail_pass_2)
+    with pytest.warns(UserWarning, match="pass 2 error") as record:
+        assert _render_circuit(circuit, tools=tools) is None
+    assert len(record) == 1
+    assert "stale pass 1 log" not in str(record[0].message)
+
+
+def test_render_circuit_warns_when_pdftoppm_fails(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    tex_path = tmp_path / "out.tex"
+    pdf_path = tmp_path / "out.pdf"
+    png_path = tmp_path / "out.png"
+    failing = subprocess.CompletedProcess(["pdftoppm"], 1, stdout="", stderr="pdftoppm error")
+    tools, _ = _fake_tools(failing)
+    with pytest.warns(UserWarning, match="pdftoppm failed with exit code 1") as record:
+        result = _render_circuit(
+            circuit,
+            output_tex_path=tex_path,
+            output_pdf_path=pdf_path,
+            output_png_path=png_path,
+            tools=tools,
+        )
+    assert result == tex_path.read_text(encoding="utf-8")
+    assert pdf_path.is_file()
+    assert not png_path.exists()
+    assert len(record) == 1
+    assert "pdftoppm error" in str(record[0].message)
+
+
+def test_render_circuit_pdftoppm_timeout_preserves_tex_and_pdf(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    tex_path = tmp_path / "out.tex"
+    pdf_path = tmp_path / "out.pdf"
+    tools, _ = _fake_tools(subprocess.TimeoutExpired(["pdftoppm"], timeout=1))
+    with pytest.raises(subprocess.TimeoutExpired):
+        _render_circuit(
+            circuit, output_tex_path=tex_path, output_pdf_path=pdf_path, timeout=1, tools=tools
+        )
+    assert tex_path.is_file()
+    assert pdf_path.is_file()
+
+
+def test_render_circuit_warns_when_pdflatex_missing() -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    tools = _RenderTools(which=_no_tools)
+    with pytest.warns(UserWarning, match="'pdflatex' not found") as record:
+        assert _render_circuit(circuit, tools=tools) is None
+    assert len(record) == 1
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match="Input circuit cannot be empty."):
+            _render_circuit(cirq.Circuit(), tools=tools)
+
+
+@requires_pdflatex
+def test_render_circuit_warns_when_pdftoppm_missing(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    pdf_path = tmp_path / "out.pdf"
+    with pytest.warns(UserWarning, match="'pdftoppm' not found") as record:
+        assert (
+            _render_circuit(
+                circuit, output_pdf_path=pdf_path, tools=_RenderTools(which=_without_pdftoppm)
+            )
+            is None
+        )
+    assert len(record) == 1
+    assert pdf_path.is_file()
+
+
+def test_render_circuit_subprocess_invocations() -> None:
+    circuit = cirq.Circuit(cirq.measure(cirq.LineQubit(0)))
+
+    tools, calls = _fake_tools(env={})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _render_circuit(circuit, display_png_jupyter=False, tools=tools) is None
+    (cmd1, kw1), (cmd2, kw2), (cmd3, kw3) = calls
+    for cmd, kw in ((cmd1, kw1), (cmd2, kw2)):
+        assert "-no-shell-escape" in cmd
+        assert "-shell-escape" not in cmd
+        assert cmd[-3:] == ["-output-directory", ".", "./circuit_render.tex"]
+        assert kw["env"]["SOURCE_DATE_EPOCH"] == "0"
+    assert cmd3[-2:] == ["circuit_render.pdf", "circuit_render"]
+    assert kw3["env"]["SOURCE_DATE_EPOCH"] == "0"
+
+    tools, calls = _fake_tools(env={"SOURCE_DATE_EPOCH": "12345"})
+    _render_circuit(circuit, display_png_jupyter=False, tools=tools)
+    for _, kw in calls:
+        assert kw["env"]["SOURCE_DATE_EPOCH"] == "12345"
+
+
+def test_render_circuit_warns_when_output_missing() -> None:
+    circuit = cirq.Circuit(cirq.measure(cirq.LineQubit(0)))
+    tools, _ = _fake_tools(create_png=False)
+    with pytest.warns(UserWarning, match=r"was not created\.$") as record:
+        assert _render_circuit(circuit, tools=tools) is None
+    assert len(record) == 1
+
+    def exit_zero_with_log(
+        cmd: list[str], *args: Any, **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        (pathlib.Path(kwargs["cwd"]) / "circuit_render.log").write_text(
+            "no pages of output", encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    log_tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=exit_zero_with_log)
+    with pytest.warns(UserWarning, match="no pages of output") as record:
+        assert _render_circuit(circuit, tools=log_tools) is None
+    assert len(record) == 1
+    assert "circuit_render.pdf was not created" in str(record[0].message)
+
+
+def test_render_circuit_run_pdftoppm_false_preserves_existing_png(tmp_path: pathlib.Path) -> None:
+    circuit = cirq.Circuit(cirq.measure(cirq.LineQubit(0)))
+    stale_png = tmp_path / "stale.png"
+    stale_png.write_bytes(b"stale")
+    pdf_path = tmp_path / "out.pdf"
+    tools, calls = _fake_tools()
+    result = _render_circuit(
+        circuit,
+        output_png_path=stale_png,
+        output_pdf_path=pdf_path,
+        run_pdftoppm=False,
+        display_png_jupyter=False,
+        tools=tools,
+    )
+    assert result is None
+    assert stale_png.read_bytes() == b"stale"
+    assert pdf_path.is_file()
+    assert len(calls) == 2
+
+
+@requires_tex_tools
+@pytest.mark.parametrize(
+    ("shell", "save_png", "should_display"),
+    [
+        pytest.param(_ZMQ_SHELL_CLS(), True, True, id="jupyter"),
+        pytest.param(_COLAB_SHELL_CLS(), True, True, id="colab"),
+        pytest.param(None, False, False, id="no-shell"),
+    ],
+)
+def test_render_circuit_displays_in_jupyter_notebook(
+    tmp_path: pathlib.Path, shell: object, save_png: bool, should_display: bool
+) -> None:
+    image_cls = pytest.importorskip("IPython.display").Image
+    displayed: list[Any] = []
+    fake_modules = {
+        "IPython": types.SimpleNamespace(get_ipython=lambda: shell),
+        "IPython.display": types.SimpleNamespace(Image=image_cls, display=displayed.append),
+    }
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    # Use a non-.png extension deliberately to verify PNG format is preserved.
+    out_path = tmp_path / "diagram.jpg" if save_png else None
+    img = _render_circuit(
+        circuit,
+        output_png_path=out_path,
+        tools=_RenderTools(import_module=fake_modules.__getitem__),
+    )
+    assert isinstance(img, image_cls)
+    assert img.format == "png"
+    assert img.filename is None
+    if out_path is not None:
+        assert img.data == out_path.read_bytes()
+    assert displayed == ([img] if should_display else [])
