@@ -35,7 +35,7 @@ def _all_interaction_gates(exponents=(1,)) -> list[cirq.PauliInteractionGate]:
     ]
 
 
-@pytest.mark.parametrize('gate', _all_interaction_gates())
+@pytest.mark.parametrize('gate', _all_interaction_gates(exponents=(1, 0.1, sympy.Symbol('x'))))
 def test_pauli_interaction_gates_consistent_protocols(gate) -> None:
     cirq.testing.assert_implements_consistent_protocols(gate)
 
@@ -106,6 +106,21 @@ def test_decomposes_despite_symbol() -> None:
     q0, q1 = cirq.NamedQubit('q0'), cirq.NamedQubit('q1')
     gate = cirq.PauliInteractionGate(cirq.Z, False, cirq.X, False, exponent=sympy.Symbol('x'))
     assert cirq.decompose_once_with_qubits(gate, [q0, q1])
+
+
+def test_json_roundtrip_and_backwards_compat() -> None:
+    gate = cirq.PauliInteractionGate(cirq.Z, False, cirq.X, True, exponent=0.25)
+    assert cirq.read_json(json_text=cirq.to_json(gate)) == gate
+    legacy_json = (
+        '{"cirq_type": "PauliInteractionGate", '
+        '"pauli0": {"cirq_type": "_PauliZ", "exponent": 1.0, "global_shift": 0.0}, '
+        '"invert0": false, '
+        '"pauli1": {"cirq_type": "_PauliX", "exponent": 1.0, "global_shift": 0.0}, '
+        '"invert1": true}'
+    )
+    assert cirq.read_json(json_text=legacy_json) == cirq.PauliInteractionGate(
+        cirq.Z, False, cirq.X, True, exponent=1.0
+    )
 
 
 def test_text_diagrams() -> None:
