@@ -542,9 +542,18 @@ def test_svg_qudit_zero_control() -> None:
 def test_svg_measurement() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(
-        cirq.measure(q0), cirq.measure(q1, key='z'), cirq.measure(q0, invert_mask=(True,))
+        cirq.measure(q0),
+        cirq.measure(q1, key='z'),
+        cirq.measure(q0, invert_mask=(True,)),
+        cirq.measure(q0, confusion_map={(0,): np.eye(2)}),
+        cirq.measure(q0, key=''),
+        cirq.measure(q0, key='   '),
+        cirq.measure(q0, key='a\nb'),
+        cirq.measure_single_paulistring(cirq.X(q0)),
+        cirq.measure(q0).with_tags('tag'),
     )
-    root = ET.fromstring(circuit_to_svg(circuit))
+    svg = circuit_to_svg(circuit)
+    root = ET.fromstring(svg)
     paths = [el.attrib for el in root.findall(f'{_SVG_NS}path')]
     texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
 
@@ -553,7 +562,15 @@ def test_svg_measurement() -> None:
         p['fill'] == 'none' and p['stroke'] == 'black' and p['stroke-width'] == '1' for p in paths
     )
     assert 'M' not in texts and "M('z')" not in texts
-    assert '!M' in texts
+    assert set(_BOXED_LABEL_RE.findall(svg)) == {
+        '!M',
+        '?M',
+        "M('')",
+        "M('   ')",
+        '?',
+        'M(X)',
+        'M[tag]',
+    }
     assert texts['z']['font-size'] == '8px'
     assert float(texts['z']['y']) > float(texts['1:']['y'])
 
