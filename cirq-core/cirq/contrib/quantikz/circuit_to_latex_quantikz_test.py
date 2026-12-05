@@ -64,6 +64,10 @@ class _SubCZ(cirq.CZPowGate):
     pass
 
 
+class _SubZ(cirq.ZPowGate):
+    pass
+
+
 def test_empty_circuit_raises_value_error() -> None:
     with pytest.raises(ValueError, match="Input circuit cannot be empty."):
         CircuitToQuantikz(cirq.Circuit())
@@ -209,6 +213,7 @@ def test_preamble_template() -> None:
         (_SymbolGate(r"\beta**a_1"), r"\gate{\beta^{a\_1}}", r"\gate{\beta}"),
         (_SymbolGate("G", exponent="k_1"), r"\gate{G^{k\_1}}", r"\gate{G}"),
         (_SymbolGate(), r"\gate{EmptySym}", None),
+        (cirq.MatrixGate(cirq.unitary(cirq.X), name="sub:U"), r"\gate{{sub:U}}", None),
         (
             _SubCZ(exponent=0.5),
             r"\gate[wires=2]{\mathrm{CZ}^{0.5}}",
@@ -260,6 +265,18 @@ def test_float_precision_angles() -> None:
             float_precision_exps=3,
         )
         == r"\gate{PhX(0.12)^{0.679}}"
+    )
+    assert (
+        gate_cell(
+            cirq.PhasedISwapPowGate(phase_exponent=0.12345, exponent=0.6789),
+            float_precision_angles=2,
+            float_precision_exps=3,
+        )
+        == r"\gate[wires=2]{PhISwap(0.12)^{0.679}}"
+    )
+    assert (
+        gate_cell(_SubZ(exponent=0.501), float_precision_angles=2, float_precision_exps=3)
+        == r"\gate{Z^{0.501}}"
     )
 
 
@@ -329,11 +346,10 @@ def test_measurement() -> None:
 
 
 def test_classical_controls() -> None:
-    q0, q1 = cirq.LineQubit.range(2)
+    q0, q1, q2, q3 = cirq.LineQubit.range(4)
     pathed_key = cirq.MeasurementKey.parse_serialized("sub:k")
     circuit = cirq.Circuit(
         cirq.Moment(cirq.measure(q0, key="a")),
-        cirq.Moment(cirq.X(q0).with_classical_controls("a")),
         cirq.Moment(cirq.X(q1).with_classical_controls("a")),
         cirq.Moment(cirq.Z(q1).with_classical_controls("a").with_tags("t")),
     )
@@ -341,8 +357,8 @@ def test_classical_controls() -> None:
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \meter{a} & \gate{X} & \ctrl{} & \ctrl{} & \qw \\
-        \lstick{$q(1)$} & \qw & \qw & \gate{X} \vcw{-1} & \gate{Z} \vcw{-1} & \qw
+        \lstick{$q(0)$} & \meter{a} & \ctrl{} & \ctrl{} & \qw \\
+        \lstick{$q(1)$} & \qw & \gate{X} \vcw{-1} & \gate{Z} \vcw{-1} & \qw
         \end{quantikz}
         """,
         gate_styles={},
@@ -357,6 +373,22 @@ def test_classical_controls() -> None:
         \begin{quantikz}
         \lstick{$q(0)$} & \meter{{sub:k}} & \ctrl{} & \qw \\
         \lstick{$q(1)$} & \qw & \gate{Y} \vcw{-1} & \qw
+        \end{quantikz}
+        """,
+        gate_styles={},
+    )
+    # Control below a multi-qubit gate attaches to its bottom wire to avoid crossing it.
+    below_circuit = cirq.Circuit(
+        cirq.Moment(cirq.measure(q3, key="m3")),
+        cirq.Moment(cirq.CNOT(q2, q0).with_classical_controls("m3")),
+    )
+    assert_has_quantikz_body(
+        below_circuit,
+        r"""
+        \begin{quantikz}
+        \lstick{$q(0)$} & \qw & \targ{} & \qw \\
+        \lstick{$q(2)$} & \qw & \ctrl{-1} \vcw{1} & \qw \\
+        \lstick{$q(3)$} & \meter{m3} & \ctrl{} & \qw
         \end{quantikz}
         """,
         gate_styles={},
@@ -454,6 +486,54 @@ def test_classical_controls_warnings() -> None:
             \begin{quantikz}
             \lstick{$q(0)$} & \meter{a} & \qw & \qw \\
             \lstick{$q(1)$} & \qw & \gate{X} & \qw
+            \end{quantikz}
+            """,
+            gate_styles={},
+        )
+    assert len(record) == 1
+
+    q2 = cirq.LineQubit(2)
+    same_wire = cirq.Circuit(cirq.measure(q0, key="a"), cirq.X(q0).with_classical_controls("a"))
+    with pytest.warns(UserWarning, match="overlaps") as record:
+        assert_has_quantikz_body(
+            same_wire,
+            r"""
+            \begin{quantikz}
+            \lstick{$q(0)$} & \meter{a} & \gate{X} & \qw
+            \end{quantikz}
+            """,
+            gate_styles={},
+        )
+    assert len(record) == 1
+
+    interior_box = cirq.Circuit(
+        cirq.measure(q1, key="m1"), cirq.ISWAP(q0, q2).with_classical_controls("m1")
+    )
+    with pytest.warns(UserWarning, match="overlaps") as record:
+        assert_has_quantikz_body(
+            interior_box,
+            r"""
+            \begin{quantikz}
+            \lstick{$q(0)$} & \qw & \gate[wires=3]{i\mathrm{SWAP}} & \qw \\
+            \lstick{$q(1)$} & \meter{m1} & \qw & \qw \\
+            \lstick{$q(2)$} & \qw & \qw & \qw
+            \end{quantikz}
+            """,
+            gate_styles={},
+        )
+    assert len(record) == 1
+
+    interior_cnot = cirq.Circuit(
+        cirq.measure(q1, key="m1"), cirq.CNOT(q0, q2).with_classical_controls("m1")
+    )
+    with pytest.warns(UserWarning, match="overlaps") as record:
+        assert_has_quantikz_body(
+            interior_cnot,
+            r"""
+            \begin{quantikz}
+            \lstick{$q(0)$} & \qw & \ctrl{2} & \qw \\
+            \lstick{$q(1)$} & \meter{m1} & \qw & \qw \\
+            \lstick{$q(2)$} & \qw & \targ{} & \qw
             \end{quantikz}
             """,
             gate_styles={},
@@ -580,20 +660,23 @@ def test_qubit_order() -> None:
 
 def test_data_fields_escape_latex_metacharacters() -> None:
     q0 = cirq.NamedQubit(r"\input{/etc/passwd}")
-    q1 = cirq.NamedQubit("q#1$2%3&4{5}~6^7_8\n\n9")
+    q1 = cirq.NamedQubit("q#1$2%3&4{5}~6^7_8\r\n\f\v\x009")
+    q2 = cirq.NamedQubit("q_π")
     circuit = cirq.Circuit(
         cirq.measure(q0, key=r"\input{/etc/passwd}"),
-        cirq.measure(q1, key="m%1&2#3$4{5}~6^7_8\n\n9"),
+        cirq.measure(q1, key="m%1&2#3$4{5}~6^7_8\r\n\f\v\x009"),
+        cirq.measure(q2, key="m_π"),
     )
     esc_input = r"\text{\textbackslash}input\{/etc/passwd\}"
-    esc_q1 = r"q\#1\$2\%3\&4\{5\}\text{\textasciitilde}6\text{\textasciicircum}7\_8  9"
-    esc_m1 = r"m\%1\&2\#3\$4\{5\}\text{\textasciitilde}6\text{\textasciicircum}7\_8  9"
+    esc_q1 = r"q\#1\$2\%3\&4\{5\}\text{\textasciitilde}6\text{\textasciicircum}7\_8     9"
+    esc_m1 = r"m\%1\&2\#3\$4\{5\}\text{\textasciitilde}6\text{\textasciicircum}7\_8     9"
     assert_has_quantikz_body(
         circuit,
         rf"""
         \begin{{quantikz}}
         \lstick{{${esc_input}$}} & \meter{{{esc_input}}} & \qw \\
-        \lstick{{${esc_q1}$}} & \meter{{{esc_m1}}} & \qw
+        \lstick{{${esc_q1}$}} & \meter{{{esc_m1}}} & \qw \\
+        \lstick{{$q\_\ensuremath{{\pi}}$}} & \meter{{m\_\ensuremath{{\pi}}}} & \qw
         \end{{quantikz}}
         """,
         gate_styles={},
@@ -604,15 +687,38 @@ def test_options_styles_and_name_map() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     assert_has_quantikz_body(
         cirq.Circuit(cirq.H(q0), cirq.CNOT(q0, q1)),
-        r"""
-        \begin{quantikz}[column sep=1em, row sep=0.5em]
-        \lstick{$q(0)$} & \gate[style={fill=red!20}]{Hadamard} & \ctrl[style={draw=red}]{1} & \qw \\
-        \lstick{$q(1)$} & \qw & \targ[style={draw=red}]{} & \qw
-        \end{quantikz}
-        """,
+        "\n".join(
+            [
+                r"\begin{quantikz}[column sep=1em, row sep=0.5em]",
+                (
+                    r"\lstick{$q(0)$} & \gate[style={fill=red!20}]{Hadamard} "
+                    r"& \control[style={draw=red}]{} \vqw{1} & \qw \\"
+                ),
+                r"\lstick{$q(1)$} & \qw & \targ[style={draw=red}]{} & \qw",
+                r"\end{quantikz}",
+            ]
+        ),
         quantikz_options="column sep=1em, row sep=0.5em",
         gate_styles={"H": "style={fill=red!20}", "CXideal": "style={draw=red}"},
         gate_name_map={"H": "Hadamard"},
+    )
+    assert_has_quantikz_body(
+        cirq.Circuit(cirq.CZ(q0, q1), cirq.SWAP(q0, q1)),
+        "\n".join(
+            [
+                r"\begin{quantikz}",
+                (
+                    r"\lstick{$q(0)$} & \control[style={draw=blue}]{} \vqw{1} "
+                    r"& \targX[style={draw=green}]{} \vqw{1} & \qw \\"
+                ),
+                (
+                    r"\lstick{$q(1)$} & \control[style={draw=blue}]{} "
+                    r"& \targX[style={draw=green}]{} & \qw"
+                ),
+                r"\end{quantikz}",
+            ]
+        ),
+        gate_styles={"CZideal": "style={draw=blue}", "Swapideal": "style={draw=green}"},
     )
     # gate_name_map values are treated as LaTeX consistently across all gate paths.
     name_map = {"Rx": r"\tilde{R}_x", "X": r"X_{\mathrm{c}}", "Foo": r"F_{1}", "Bar": r"B_{1}"}

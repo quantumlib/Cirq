@@ -86,6 +86,24 @@ def _find(
     return path
 
 
+def _format_output_details(
+    result: subprocess.CompletedProcess[str], log_file: pathlib.Path | None
+) -> str:
+    log_text = (
+        log_file.read_text(encoding="utf-8", errors="replace")
+        if log_file is not None and log_file.is_file()
+        else ""
+    )
+    primary = log_text.strip() or (result.stdout or "")
+    parts = []
+    for text in (primary, result.stderr):
+        stripped = text.strip() if text else ""
+        if stripped:
+            parts.append(stripped[-2000:])
+    details = "\n".join(parts)
+    return f":\n{details}" if details else "."
+
+
 def _run(
     command: list[str],
     output: pathlib.Path,
@@ -110,23 +128,12 @@ def _run(
     )
     tool = pathlib.Path(command[0]).stem
     if result.returncode:
-        log_text = (
-            log_file.read_text(encoding="utf-8", errors="replace").strip()
-            if log_file is not None and log_file.is_file()
-            else ""
-        )
-        primary = log_text or (result.stdout or "")
-        parts = []
-        for text in (primary, result.stderr):
-            stripped = text.strip() if text else ""
-            if stripped:
-                parts.append(stripped[-2000:])
-        details = "\n".join(parts)
-        suffix = f":\n{details}" if details else "."
+        suffix = _format_output_details(result, log_file)
         warnings.warn(f"{tool} failed with exit code {result.returncode}{suffix}")
         return False
     if not output.is_file():
-        warnings.warn(f"{tool} completed, but {output.name} was not created.")
+        suffix = _format_output_details(result, log_file)
+        warnings.warn(f"{tool} completed, but {output.name} was not created{suffix}")
         return False
     return True
 
@@ -186,7 +193,7 @@ def _render_circuit(
         if pdflatex:
             command = [
                 pdflatex,
-                "-no-shell-escape",  # Refuse \write18 etc. from gate labels / measurement keys.
+                "-no-shell-escape",  # Block \write18 shell execution (TeX can still read files).
                 "-interaction=nonstopmode",
                 "-halt-on-error",
                 "-output-directory",
@@ -244,10 +251,17 @@ def render_circuit(
     qubit_order: cirq.QubitOrderOrList = ops.QubitOrder.DEFAULT,
     **kwargs: Any,
 ) -> str | Image | None:
-    """Renders a Cirq circuit to a LaTeX diagram, compiles it, and optionally displays it.
+    r"""Renders a Cirq circuit to a LaTeX diagram, compiles it, and optionally displays it.
 
     A warning is issued if `pdflatex` or `pdftoppm` is requested but not found,
     fails, or does not produce its output file.
+
+    Note:
+        `pdflatex` runs with `-no-shell-escape`, which blocks shell execution
+        (`\write18`) but does not prevent TeX file reads (e.g., `\input`).
+        Gate names, `sympy.Symbol` names, `gate_name_map`, `custom_preamble`,
+        and `custom_postamble` are emitted as raw LaTeX, so only render
+        trusted circuits.
 
     Args:
         circuit: The `cirq.Circuit` object to render.

@@ -159,19 +159,21 @@ _PARAMETERIZED_GATE_KEYS: dict[type[cirq.Gate], str] = {
 }
 
 # Gates drawn with a pair of Quantikz commands instead of a box when exponent == 1.
-_TWO_QUBIT_COMMANDS: dict[type[cirq.EigenGate], tuple[str, str, str]] = {
-    ops.CNotPowGate: ("CXideal", r"\ctrl", r"\targ"),
-    ops.CZPowGate: ("CZideal", r"\ctrl", r"\control"),
-    ops.SwapPowGate: ("Swapideal", r"\swap", r"\targX"),
+# Each entry is (style_key, first_command, styled_first_command, second_command).
+_TWO_QUBIT_COMMANDS: dict[type[cirq.EigenGate], tuple[str, str, str, str]] = {
+    ops.CNotPowGate: ("CXideal", r"\ctrl", r"\control", r"\targ"),
+    ops.CZPowGate: ("CZideal", r"\ctrl", r"\control", r"\control"),
+    ops.SwapPowGate: ("Swapideal", r"\swap", r"\targX", r"\targX"),
 }
 
 _PARAMETERS_START = re.compile(r"\^|\*\*|\(")
 
 # Escape table for untrusted data fields (qubit names, measurement keys).
-# Uses `\text{...}` for text-only commands so the result compiles without warnings
-# in both math mode (`\lstick{$...$}`) and text mode (`\meter{...}`).
+# Uses `\text{...}` and `\ensuremath{...}` so the result compiles without
+# warnings in both math mode (`\lstick{$...$}`) and text mode (`\meter{...}`).
 _LATEX_ESCAPES = str.maketrans(
     {
+        **{chr(c): " " for c in (*range(0x20), 0x7F)},
         "\\": r"\text{\textbackslash}",
         "{": r"\{",
         "}": r"\}",
@@ -182,7 +184,7 @@ _LATEX_ESCAPES = str.maketrans(
         "_": r"\_",
         "~": r"\text{\textasciitilde}",
         "^": r"\text{\textasciicircum}",
-        "\n": " ",
+        "π": r"\ensuremath{\pi}",
     }
 )
 
@@ -190,6 +192,11 @@ _LATEX_ESCAPES = str.maketrans(
 def _escape_latex(text: str) -> str:
     """Escapes LaTeX metacharacters in untrusted data fields."""
     return text.translate(_LATEX_ESCAPES)
+
+
+def _guard_colon(text: str) -> str:
+    # Guard colons so TikZ does not parse `prefix:text` as a label angle.
+    return f"{{{text}}}" if ":" in text else text
 
 
 def _escape(text: str) -> str:
@@ -230,7 +237,7 @@ def _unwrap_gate(op: cirq.Operation) -> cirq.Gate:
     return gate
 
 
-def _two_qubit_commands(gate: cirq.Gate) -> tuple[str, str, str] | None:
+def _two_qubit_commands(gate: cirq.Gate) -> tuple[str, str, str, str] | None:
     for gate_type, commands in _TWO_QUBIT_COMMANDS.items():
         if isinstance(gate, gate_type) and gate.exponent in (1, 1.0):
             return commands
@@ -239,6 +246,13 @@ def _two_qubit_commands(gate: cirq.Gate) -> tuple[str, str, str] | None:
 
 class CircuitToQuantikz:
     r"""Converts a Cirq Circuit object to a Quantikz LaTeX string.
+
+    Note:
+        Qubit names and measurement keys are LaTeX-escaped, whereas gate names,
+        `sympy.Symbol` names, `gate_name_map` values, `custom_preamble`, and
+        `custom_postamble` are emitted as raw LaTeX so callers can pass math
+        markup (such as `\alpha`). Do not compile output from untrusted
+        circuits with TeX.
 
     Args:
         circuit: The `cirq.Circuit` object to convert.
@@ -397,12 +411,17 @@ class CircuitToQuantikz:
         info = protocols.circuit_diagram_info(gate, self._angle_diagram_args, default=None)
         if info is None or not info.wire_symbols:
             return gate_type.__name__, self._label_from_str(gate)
-        exponent = (
-            protocols.circuit_diagram_info(gate, self._exp_diagram_args).exponent
-            if isinstance(gate, ops.EigenGate)
-            else info.exponent
-        )
-        return gate_type.__name__, self._label_from_symbol(gate, info.wire_symbols[0], exponent)
+        symbol, exponent = info.wire_symbols[0], info.exponent
+        if isinstance(gate, ops.EigenGate):
+            exp_info = protocols.circuit_diagram_info(gate, self._exp_diagram_args)
+            exponent = exp_info.exponent
+            exp_symbol = exp_info.wire_symbols[0]
+            if (
+                _PARAMETERS_START.split(symbol, maxsplit=1)[0]
+                != _PARAMETERS_START.split(exp_symbol, maxsplit=1)[0]
+            ):
+                symbol = exp_symbol
+        return gate_type.__name__, self._label_from_symbol(gate, symbol, exponent)
 
     def _classical_control_wires(
         self, op: cirq.Operation, measurements: dict[str, list[list[int]]]
@@ -432,38 +451,44 @@ class CircuitToQuantikz:
         """Returns the Quantikz cells that draw an operation, keyed by wire index."""
         wires = sorted(self.qubit_to_index[q] for q in op.qubits)
         top = wires[0]
+        # Reserve every wire spanned by the operation so classical controls cannot overwrite it.
+        cells = dict.fromkeys(range(top, wires[-1] + 1), r"\qw")
         if isinstance(gate, ops.MeasurementGate):
             style = _options(self.gate_styles.get("Measure", ""))
-            key = _escape_latex(gate.key)
-            if ":" in key:
-                # Guard colons so TikZ does not parse `prefix:text` as a label angle.
-                key = f"{{{key}}}"
-            cells = {top: rf"\meter{style}{{{key}}}"}
+            key = _guard_colon(_escape_latex(gate.key))
+            cells[top] = rf"\meter{style}{{{key}}}"
             for above, wire in itertools.pairwise(wires):
                 cells[wire] = rf"\meter{style}{{}} \vqw{{{above - wire}}}"
         elif (commands := _two_qubit_commands(gate)) is not None:
-            style_key, first_command, second_command = commands
+            style_key, first_command, styled_first, second_command = commands
             style = _options(self.gate_styles.get(style_key, ""))
             # CNOT preserves control->target direction; symmetric CZ/SWAP use sorted wires.
             if isinstance(gate, ops.CNotPowGate):
                 first, second = (self.qubit_to_index[q] for q in op.qubits)
             else:
                 first, second = wires
-            cells = {
-                first: f"{first_command}{style}{{{second - first}}}",
-                second: f"{second_command}{style}{{}}",
-            }
+            if style:
+                # Quantikz v1 rejects optional [style] on \ctrl and \swap.
+                cells[first] = rf"{styled_first}{style}{{}} \vqw{{{second - first}}}"
+            else:
+                cells[first] = f"{first_command}{{{second - first}}}"
+            cells[second] = f"{second_command}{style}{{}}"
         else:
             style_key, label = self._style_key_and_label(gate)
+            label = _guard_colon(label)
             span = f"wires={wires[-1] - top + 1}" if len(wires) > 1 else ""
             style = _options(span, self.gate_styles.get(style_key, ""))
-            # Reserve every wire spanned by the box so classical controls cannot overwrite it.
-            cells = dict.fromkeys(range(top, wires[-1] + 1), r"\qw")
             cells[top] = rf"\gate{style}{{{label}}}"
         for wire in control_wires:
-            if wire not in cells:
-                cells[top] += rf" \vcw{{{wire - top}}}"
-                cells[wire] = r"\ctrl{}"
+            if wire in cells:
+                warnings.warn(
+                    f"Classical control on wire {self.sorted_qubits[wire]!r} overlaps {op!r} "
+                    "and will be omitted."
+                )
+                continue
+            anchor = top if wire < top else wires[-1]
+            cells[anchor] += rf" \vcw{{{wire - anchor}}}"
+            cells[wire] = r"\ctrl{}"
         return cells
 
     def _moment_columns(

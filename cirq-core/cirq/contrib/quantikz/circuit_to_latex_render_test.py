@@ -33,10 +33,10 @@ from cirq.contrib.quantikz.circuit_to_latex_render import (
     render_circuit,
 )
 
-_requires_pdflatex = pytest.mark.skipif(
+requires_pdflatex = pytest.mark.skipif(
     shutil.which("pdflatex") is None, reason="pdflatex not installed"
 )
-_requires_tex_tools = pytest.mark.skipif(
+requires_tex_tools = pytest.mark.skipif(
     shutil.which("pdflatex") is None or shutil.which("pdftoppm") is None,
     reason="pdflatex and pdftoppm not installed",
 )
@@ -76,7 +76,7 @@ def _fake_tools(
     return tools, calls
 
 
-@_requires_tex_tools
+@requires_tex_tools
 def test_render_circuit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     q0, q1 = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(
@@ -110,7 +110,7 @@ def test_render_circuit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[st
     assert re.fullmatch(r"\[Debug\] Working directory: .+", capsys.readouterr().out.strip())
 
 
-@_requires_pdflatex
+@requires_pdflatex
 def test_render_circuit_ignores_tex_env_overrides(tmp_path: pathlib.Path) -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
     pdf_path = tmp_path / "my_circuit.pdf"
@@ -136,7 +136,36 @@ def test_render_circuit_ignores_tex_env_overrides(tmp_path: pathlib.Path) -> Non
     assert not ignored_texmf.exists()
 
 
-@_requires_tex_tools
+@requires_pdflatex
+def test_render_circuit_compiles_escaped_and_styled_latex(tmp_path: pathlib.Path) -> None:
+    q0 = cirq.NamedQubit("q_π")
+    q1 = cirq.NamedQubit("a\r\n\r\n\f\v\x00b")
+    circuit = cirq.Circuit(
+        cirq.MatrixGate(cirq.unitary(cirq.X), name="sub:U").on(q0),
+        cirq.CNOT(q0, q1),
+        cirq.CZ(q0, q1),
+        cirq.SWAP(q0, q1),
+        cirq.measure(q0, key="m_π\r\n\r\n\x00"),
+    )
+    pdf_path = tmp_path / "out.pdf"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = render_circuit(
+            circuit,
+            output_pdf_path=pdf_path,
+            run_pdftoppm=False,
+            display_png_jupyter=False,
+            gate_styles={
+                "CXideal": "style={draw=red}",
+                "CZideal": "style={draw=blue}",
+                "Swapideal": "style={draw=green}",
+            },
+        )
+    assert result is None
+    assert pdf_path.is_file()
+
+
+@requires_tex_tools
 def test_render_circuit_without_ipython(tmp_path: pathlib.Path) -> None:
     def missing_ipython(name: str) -> Any:
         raise ImportError(f"No module named {name!r}")
@@ -186,7 +215,7 @@ def test_render_circuit_cleanup(capsys: pytest.CaptureFixture[str]) -> None:
         shutil.rmtree(kept_dir, ignore_errors=True)
 
 
-@_requires_pdflatex
+@requires_pdflatex
 def test_render_circuit_warns_when_pdflatex_fails(tmp_path: pathlib.Path) -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
     tex_path = tmp_path / "out.tex"
@@ -276,7 +305,7 @@ def test_render_circuit_warns_when_pdflatex_missing() -> None:
             _render_circuit(cirq.Circuit(), tools=tools)
 
 
-@_requires_pdflatex
+@requires_pdflatex
 def test_render_circuit_warns_when_pdftoppm_missing(tmp_path: pathlib.Path) -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
     pdf_path = tmp_path / "out.pdf"
@@ -316,9 +345,23 @@ def test_render_circuit_subprocess_invocations() -> None:
 def test_render_circuit_warns_when_output_missing() -> None:
     circuit = cirq.Circuit(cirq.measure(cirq.LineQubit(0)))
     tools, _ = _fake_tools(create_png=False)
-    with pytest.warns(UserWarning, match="was not created") as record:
+    with pytest.warns(UserWarning, match=r"was not created\.$") as record:
         assert _render_circuit(circuit, tools=tools) is None
     assert len(record) == 1
+
+    def exit_zero_with_log(
+        cmd: list[str], *args: Any, **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        (pathlib.Path(kwargs["cwd"]) / "circuit_render.log").write_text(
+            "no pages of output", encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    log_tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=exit_zero_with_log)
+    with pytest.warns(UserWarning, match="no pages of output") as record:
+        assert _render_circuit(circuit, tools=log_tools) is None
+    assert len(record) == 1
+    assert "circuit_render.pdf was not created" in str(record[0].message)
 
 
 def test_render_circuit_run_pdftoppm_false_preserves_existing_png(tmp_path: pathlib.Path) -> None:
@@ -341,7 +384,7 @@ def test_render_circuit_run_pdftoppm_false_preserves_existing_png(tmp_path: path
     assert len(calls) == 2
 
 
-@_requires_tex_tools
+@requires_tex_tools
 @pytest.mark.parametrize(
     ("shell", "save_png", "should_display"),
     [
