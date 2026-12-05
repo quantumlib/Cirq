@@ -6,7 +6,7 @@ import collections
 import functools
 import re
 from collections.abc import Collection
-from typing import cast, NamedTuple, TYPE_CHECKING
+from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
 import matplotlib.textpath
@@ -212,17 +212,6 @@ def _rect(
     )
 
 
-class _MeterStyle(NamedTuple):
-    scale: float
-    key_fontsize: int
-
-
-def _meter_style(ref_boxwidth: float, ref_boxheight: float) -> _MeterStyle:
-    """Compute uniform meter icon scale and clamped key label font size."""
-    scale = min(ref_boxwidth, ref_boxheight) / _METER_REF_BOX_SIZE
-    return _MeterStyle(scale=scale, key_fontsize=max(1, round(_METER_KEY_FONTSIZE * scale)))
-
-
 def _meter(x: float, y: float, scale: float = 1.0, strokewidth: float = 1) -> str:
     """Draw an SVG meter symbol (arc and needle) relative to center (x, y).
 
@@ -237,14 +226,16 @@ def _meter(x: float, y: float, scale: float = 1.0, strokewidth: float = 1) -> st
     )
 
 
-def _render_measurement(x: float, y: float, key: str | None, style: _MeterStyle) -> str:
+def _render_measurement(
+    x: float, y: float, key: str | None, scale: float, key_fontsize: int
+) -> str:
     """Render a meter icon and optional key label centered in a gate box at (x, y)."""
     if key is None:
-        return _meter(x, y, style.scale)
+        return _meter(x, y, scale)
     # Shift the meter upward and place the key below it so both fit within the
     # 40x40 reference box (needle spans [-12, +7] relative to meter center).
-    return _meter(x, y - 3.5 * style.scale, style.scale) + _text(
-        x, y + 12.5 * style.scale, key, fontsize=style.key_fontsize
+    return _meter(x, y - 3.5 * scale, scale) + _text(
+        x, y + 12.5 * scale, key, fontsize=key_fontsize
     )
 
 
@@ -436,7 +427,8 @@ def tdd_to_svg(
         else ref_boxheight
     )
     resolved_boxwidth = resolved_boxheight if ref_boxwidth is None else ref_boxwidth
-    meter_style = _meter_style(resolved_boxwidth, resolved_boxheight)
+    meter_scale = min(resolved_boxwidth, resolved_boxheight) / _METER_REF_BOX_SIZE
+    meter_key_fontsize = max(1, round(_METER_KEY_FONTSIZE * meter_scale))
 
     row_starts, row_heights, yi_map = _fit_vertical(
         tdd=tdd, ref_boxheight=resolved_boxheight, row_padding=row_padding
@@ -446,7 +438,7 @@ def tdd_to_svg(
         ref_boxwidth=resolved_boxwidth,
         col_padding=col_padding,
         controlled_x_targets=controlled_x_targets,
-        key_fontsize=meter_style.key_fontsize,
+        key_fontsize=meter_key_fontsize,
         qudit_rows=qudit_rows,
     )
 
@@ -527,7 +519,7 @@ def tdd_to_svg(
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
         if m := _MEASUREMENT_RE.match(clean_text):
-            t += _render_measurement(x, y, m.group(1), meter_style)
+            t += _render_measurement(x, y, m.group(1), meter_scale, meter_key_fontsize)
         else:
             fontsize = _fontsize(v.text)
             # Single-character uppercase labels sit visibly high under 'middle' once
