@@ -236,8 +236,8 @@ def _meter(x: float, y: float, scale: float = 1.0, strokewidth: float = 1) -> st
     """
     r = 16 * scale
     return (
-        f'<path d="M {x - 14 * scale} {y - 1 * scale} A {r} {r} 0 0 1 {x + 14 * scale} '
-        f'{y - 1 * scale} M {x} {y + 7 * scale} L {x + 12 * scale} {y - 12 * scale}" '
+        f'<path d="M {x - 14 * scale} {y + 1.5 * scale} A {r} {r} 0 0 1 {x + 14 * scale} '
+        f'{y + 1.5 * scale} M {x} {y + 9.5 * scale} L {x + 12 * scale} {y - 9.5 * scale}" '
         f'fill="none" stroke="black" stroke-width="{strokewidth}" />'
     )
 
@@ -249,8 +249,8 @@ def _render_measurement(
     if key is None:
         return _meter(x, y, scale)
     # Shift the meter upward and place the key below it so both fit within the
-    # 40x40 reference box (needle spans [-12, +7] relative to meter center).
-    return _meter(x, y - 3.5 * scale, scale) + _text(
+    # 40x40 reference box (needle spans [-9.5, +9.5] relative to meter center).
+    return _meter(x, y - 6.0 * scale, scale) + _text(
         x, y + 12.5 * scale, key, fontsize=key_fontsize
     )
 
