@@ -551,6 +551,7 @@ def test_svg_measurement() -> None:
         cirq.measure(q0, key='a\nb'),
         cirq.measure_single_paulistring(cirq.X(q0)),
         cirq.measure(q0).with_tags('tag'),
+        cirq.While("k'", cirq.measure(q0, key='a')),
     )
     svg = circuit_to_svg(circuit)
     root = ET.fromstring(svg)
@@ -570,6 +571,8 @@ def test_svg_measurement() -> None:
         '?',
         'M(X)',
         'M[tag]',
+        "M('a')(While=k')",
+        '^',
     }
     assert texts['z']['font-size'] == '8px'
     assert float(texts['z']['y']) > float(texts['1:']['y'])

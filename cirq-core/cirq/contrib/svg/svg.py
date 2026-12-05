@@ -5,7 +5,7 @@ from __future__ import annotations
 import collections
 import functools
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -40,9 +40,10 @@ DOUBLED_LINE_OFFSET = 1.5
 _METER_REF_BOX_SIZE = 40.0
 _METER_KEY_FONTSIZE = 12
 # Match plain ('M') and non-whitespace keyed ("M('key')") measurement labels.
-# Use \A/\Z instead of ^/$ so trailing newlines are rejected, and leave
+# Use \A/\Z instead of ^/$ so trailing newlines are rejected, reject interior
+# "')" so wrapped labels like "M('a')(While=k')" stay boxed, and leave
 # annotated variants (!M, ?M, M(''), M(X), M[tag]) as boxed text.
-_MEASUREMENT_RE = re.compile(r"\AM(?:\('([^\S\n]*\S.*)'\))?\Z")
+_MEASUREMENT_RE = re.compile(r"\AM(?:\('(?!.*'\).)([^\S\n]*\S.*)'\))?\Z")
 
 
 def _strip_virtual_tags(text: str) -> str:
@@ -135,12 +136,11 @@ def _get_text_width(
 def _is_boxed_gate(
     xi: int,
     yi: float,
-    text: str,
+    clean_text: str,
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float],
 ) -> bool:
-    """Return True if the entry at `(xi, yi)` is drawn as text inside a gate box."""
-    clean_text = _strip_virtual_tags(text)
+    """Return True if the entry at `(xi, yi)` is drawn inside a gate box."""
     return not (
         xi == 0
         or clean_text == ''
@@ -151,17 +151,18 @@ def _is_boxed_gate(
 
 
 def _derive_box_height(
-    tdd: cirq.TextDiagramDrawer,
+    clean_texts: Mapping[tuple[int, int], str],
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float] = (),
+    measurements: Collection[tuple[int, int]] = (),
 ) -> float:
-    """Derive a uniform gate box height in px for `tdd` using `_BOX_PADDING`."""
+    """Derive a uniform gate box height in px using `_BOX_PADDING`."""
     max_text_h = max(
         (
-            _get_text_extents(v.text, _fontsize(v.text))[1]
-            for (xi, yi), v in tdd.entries.items()
-            if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows)
-            and _MEASUREMENT_RE.match(_strip_virtual_tags(v.text)) is None
+            _get_text_extents(text, _fontsize(text))[1]
+            for (xi, yi), text in clean_texts.items()
+            if (xi, yi) not in measurements
+            and _is_boxed_gate(xi, yi, text, controlled_x_targets, qudit_rows)
         ),
         default=0.0,
     )
@@ -271,6 +272,8 @@ def _fit_horizontal(
     ref_boxwidth: float,
     col_padding: float,
     controlled_x_targets: set[tuple[float, float]],
+    clean_texts: Mapping[tuple[int, int], str],
+    measurements: Mapping[tuple[int, int], str | None],
     key_fontsize: int,
     qudit_rows: Collection[float] = (),
 ) -> tuple[list[float], list[float]]:
@@ -280,23 +283,18 @@ def _fit_horizontal(
         col_starts: a list of where (in pixels) each column starts.
         col_widths: a list of each column's width in pixels
     """
-    max_xi = max(xi for xi, _ in tdd.entries.keys())
+    max_xi = max(xi for xi, _ in clean_texts.keys())
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
-    for (xi, yi), v in tdd.entries.items():
-        if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows):
-            if m := _MEASUREMENT_RE.match(_strip_virtual_tags(v.text)):
-                key = m.group(1)
-                tw = (
-                    ref_boxwidth
-                    if key is None
-                    else _get_text_width(key, fontsize=key_fontsize, stroke_width=1)
-                )
-            else:
-                tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
-        elif xi == 0 or _strip_virtual_tags(v.text) == '':
+    for (xi, yi), text in clean_texts.items():
+        if (xi, yi) in measurements:
+            key = measurements[(xi, yi)]
+            tw = 0.0 if key is None else _get_text_width(key, fontsize=key_fontsize, stroke_width=1)
+        elif _is_boxed_gate(xi, yi, text, controlled_x_targets, qudit_rows):
+            tw = _get_text_width(text, fontsize=_fontsize(text), stroke_width=1)
+        elif xi == 0 or text == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
-            tw = _get_text_width(v.text)
+            tw = _get_text_width(text)
         else:
             tw = 0.0
         col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
@@ -419,10 +417,18 @@ def tdd_to_svg(
         An SVG string representing the diagram.
     """
     controlled_x_targets = _controlled_x_targets(tdd)
+    clean_texts = {pos: _strip_virtual_tags(v.text) for pos, v in tdd.entries.items()}
+    measurements = {
+        pos: m.group(1)
+        for pos, text in clean_texts.items()
+        if pos[0] != 0 and (m := _MEASUREMENT_RE.match(text))
+    }
     symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
     control_radius = symbol_scale / 8
     resolved_boxheight = (
-        _derive_box_height(tdd, controlled_x_targets, qudit_rows=qudit_rows)
+        _derive_box_height(
+            clean_texts, controlled_x_targets, qudit_rows=qudit_rows, measurements=measurements
+        )
         if ref_boxheight is None
         else ref_boxheight
     )
@@ -438,6 +444,8 @@ def tdd_to_svg(
         ref_boxwidth=resolved_boxwidth,
         col_padding=col_padding,
         controlled_x_targets=controlled_x_targets,
+        clean_texts=clean_texts,
+        measurements=measurements,
         key_fontsize=meter_key_fontsize,
         qudit_rows=qudit_rows,
     )
@@ -474,7 +482,7 @@ def tdd_to_svg(
         # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
         t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
 
-    for (xi, yi), v in tdd.entries.items():
+    for (xi, yi), text in clean_texts.items():
         y_idx = yi_map[yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
@@ -488,14 +496,13 @@ def tdd_to_svg(
         if xi == 0:
             # Qubits
             t += _rect(boxx, boxy, boxwidth, boxheight, strokewidth=0)
-            t += _text(x, y, v.text)
+            t += _text(x, y, text)
             continue
 
-        clean_text = _strip_virtual_tags(v.text)
-        if clean_text == '@':
+        if text == '@':
             t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
             continue
-        if clean_text == '(0)' and yi not in qudit_rows:
+        if text == '(0)' and yi not in qudit_rows:
             stroke_width = 1.5
             r = control_radius - stroke_width / 2
             t += (
@@ -503,10 +510,10 @@ def tdd_to_svg(
                 f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
             )
             continue
-        if clean_text == '×':
+        if text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
             continue
-        if clean_text == '':
+        if text == '':
             continue
         if (xi, yi) in controlled_x_targets:
             cp_w = (
@@ -518,15 +525,15 @@ def tdd_to_svg(
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
-        if m := _MEASUREMENT_RE.match(clean_text):
-            t += _render_measurement(x, y, m.group(1), meter_scale, meter_key_fontsize)
+        if (xi, yi) in measurements:
+            t += _render_measurement(x, y, measurements[(xi, yi)], meter_scale, meter_key_fontsize)
         else:
-            fontsize = _fontsize(v.text)
+            fontsize = _fontsize(text)
             # Single-character uppercase labels sit visibly high under 'middle' once
             # boxes are compact, so center them with 'central'; multi-character
             # labels with parentheses/descenders stay balanced under 'middle'.
             baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
-            t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
+            t += _text(x, y, text, fontsize=fontsize, baseline=baseline)
 
     t += '</svg>'
     return t
