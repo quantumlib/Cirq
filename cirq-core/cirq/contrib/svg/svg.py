@@ -10,6 +10,9 @@ from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
 import matplotlib.textpath
+import sympy
+
+from cirq import protocols, value
 
 if TYPE_CHECKING:
     import cirq
@@ -75,12 +78,13 @@ def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float
     Operates purely on `TextDiagramDrawer` symbols so `svg.py` stays decoupled
     from `cirq.ops` and supports direct `tdd_to_svg` callers. Requires strictly
     one `'X'` and at least one quantum control on a vertical connector span
-    (allowing classical-control `'^'` markers alongside quantum controls, while
+    (ignoring classical-control markers on doubled rows and `'^'` symbols, while
     keeping purely classical `X` and multi-`'X'` spans boxed).
     """
+    classical_rows = {h.y for h in tdd.horizontal_lines if h.doubled}
     by_col: dict[float, list[tuple[float, str]]] = collections.defaultdict(list)
     for (xi, yi), entry in tdd.entries.items():
-        if xi != 0 and (text := _strip_virtual_tags(entry.text)):
+        if xi != 0 and yi not in classical_rows and (text := _strip_virtual_tags(entry.text)):
             by_col[xi].append((yi, text))
 
     targets: set[tuple[float, float]] = set()
@@ -132,6 +136,7 @@ def _is_boxed_gate(
     text: str,
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float],
+    classical_rows: Collection[float] = (),
 ) -> bool:
     """Return True if the entry at `(xi, yi)` is drawn as text inside a gate box."""
     clean_text = _strip_virtual_tags(text)
@@ -139,6 +144,7 @@ def _is_boxed_gate(
         xi == 0
         or clean_text == ''
         or clean_text in _UNBOXED_SYMBOLS
+        or (clean_text == '^' and yi in classical_rows)
         or (clean_text == '(0)' and yi not in qudit_rows)
         or (xi, yi) in controlled_x_targets
     )
@@ -148,13 +154,14 @@ def _derive_box_height(
     tdd: cirq.TextDiagramDrawer,
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float] = (),
+    classical_rows: Collection[float] = (),
 ) -> float:
     """Derive a uniform gate box height in px for `tdd` using `_BOX_PADDING`."""
     max_text_h = max(
         (
             _get_text_extents(v.text, _fontsize(v.text))[1]
             for (xi, yi), v in tdd.entries.items()
-            if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows)
+            if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows, classical_rows)
         ),
         default=0.0,
     )
@@ -238,6 +245,7 @@ def _fit_horizontal(
     col_padding: float,
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float] = (),
+    classical_rows: Collection[float] = (),
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
 
@@ -249,7 +257,7 @@ def _fit_horizontal(
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
     for (xi, yi), v in tdd.entries.items():
-        if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows):
+        if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows, classical_rows):
             tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
         elif xi == 0 or _strip_virtual_tags(v.text) == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
@@ -376,10 +384,15 @@ def tdd_to_svg(
         An SVG string representing the diagram.
     """
     controlled_x_targets = _controlled_x_targets(tdd)
+    # Doubled lines mark classical rows, where '@' is a measurement output
+    # (drawn as an arrowhead) and '^' is a classical control (drawn as a dot).
+    classical_rows = {h.y for h in tdd.horizontal_lines if h.doubled}
     symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
     control_radius = symbol_scale / 8
     resolved_boxheight = (
-        _derive_box_height(tdd, controlled_x_targets, qudit_rows=qudit_rows)
+        _derive_box_height(
+            tdd, controlled_x_targets, qudit_rows=qudit_rows, classical_rows=classical_rows
+        )
         if ref_boxheight is None
         else ref_boxheight
     )
@@ -394,7 +407,16 @@ def tdd_to_svg(
         col_padding=col_padding,
         controlled_x_targets=controlled_x_targets,
         qudit_rows=qudit_rows,
+        classical_rows=classical_rows,
     )
+    classical_arrows = {
+        (xi, yi)
+        for (xi, yi), v in tdd.entries.items()
+        if xi != 0 and yi in classical_rows and _strip_virtual_tags(v.text) == '@'
+    }
+    # Calibrated to 14x12 px at 40x40 gate boxes, scaling proportionally with box size.
+    arrow_scale = min(resolved_boxwidth, resolved_boxheight) / _DEFAULT_SYMBOL_SCALE
+    arrow_h, arrow_hw = 12.0 * arrow_scale, 7.0 * arrow_scale
 
     t = (
         f'<svg xmlns="http://www.w3.org/2000/svg" '
@@ -417,10 +439,12 @@ def tdd_to_svg(
         t += _line(x1, y, x2, y, doubled=doubled)
 
     for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
-        yi1 = yi_map[yi1]
-        yi2 = yi_map[yi2]
-        y1 = row_starts[yi1] + row_heights[yi1] / 2
-        y2 = row_starts[yi2] + row_heights[yi2] / 2
+        yi1, yi2 = min(yi1, yi2), max(yi1, yi2)
+        y1 = row_starts[yi_map[yi1]] + row_heights[yi_map[yi1]] / 2
+        y2 = row_starts[yi_map[yi2]] + row_heights[yi_map[yi2]] / 2
+        if (xi, yi2) in classical_arrows:
+            # Stop the wire flush at the arrowhead base without inverting short segments.
+            y2 = max(y1, y2 - arrow_h)
 
         xi = cast(int, xi)
         x = col_starts[xi] + col_widths[xi] / 2
@@ -446,7 +470,13 @@ def tdd_to_svg(
             continue
 
         clean_text = _strip_virtual_tags(v.text)
-        if clean_text == '@':
+        if (xi, yi) in classical_arrows:
+            t += (
+                f'<polygon points="{x - arrow_hw},{y - arrow_h} '
+                f'{x + arrow_hw},{y - arrow_h} {x},{y}" fill="black" />'
+            )
+            continue
+        if clean_text == '@' or (clean_text == '^' and yi in classical_rows):
             t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
             continue
         if clean_text == '(0)' and yi not in qudit_rows:
@@ -512,6 +542,58 @@ class SVGCircuit:
         return circuit_to_svg(self.circuit)
 
 
+def _is_zero_condition(cond: cirq.Condition) -> bool:
+    """Return True if `cond` checks `key == 0`, `0 == key`, or `~key` for a single key."""
+    if isinstance(cond, value.BitMaskKeyCondition):
+        return cond.bitmask is None and cond.equal_target and cond.target_value == 0
+    if isinstance(cond, value.SympyCondition):
+        expr = cond.expr
+        return (isinstance(expr, sympy.Not) and isinstance(expr.args[0], sympy.Symbol)) or (
+            isinstance(expr, sympy.Equality)
+            and sympy.S.Zero in expr.args
+            and any(isinstance(a, sympy.Symbol) for a in expr.args)
+        )
+    return False
+
+
+def _zero_control_keys(op: cirq.Operation) -> set[cirq.MeasurementKey]:
+    """Return measurement keys on `op` conditioned strictly on zero."""
+    # While.classical_controls omits its sub-operation's conditions, and
+    # ClassicallyControlledOperation only exposes `_sub_operation`, so walk both.
+    zero: set[cirq.MeasurementKey] = set()
+    other: set[cirq.MeasurementKey] = set()
+    cur: cirq.Operation | None = op
+    while cur is not None:
+        for cond in cur.classical_controls:
+            parts = (
+                map(value.SympyCondition, sympy.And.make_args(cond.expr))
+                if isinstance(cond, value.SympyCondition)
+                else (cond,)
+            )
+            for part in parts:
+                (zero if _is_zero_condition(part) else other).update(part.keys)
+        cur = getattr(cur, 'sub_operation', getattr(cur, '_sub_operation', None))
+    return zero - other
+
+
+def _diagram_info_with_zero_controls(
+    op: cirq.Operation, args: cirq.CircuitDiagramInfoArgs
+) -> cirq.CircuitDiagramInfo:
+    """Return Cirq's default diagram info, with '^' changed to '(0)' for zero-conditioned keys.
+
+    '(0)' is Cirq's symbol for a control on zero, which `tdd_to_svg` draws as an open circle.
+    """
+    info = protocols.circuit_diagram_info_protocol._op_info_with_fallback(op, args)
+    if not args.label_map or not args.known_qubits or not (zero_keys := _zero_control_keys(op)):
+        return info
+    # Classical rows follow qubit rows in the order used by circuit.py.
+    labels = (*args.known_qubits, *(protocols.measurement_keys_touched(op) & args.label_map.keys()))
+    return info.with_wire_symbols(
+        '(0)' if sym == '^' and label in zero_keys else sym
+        for sym, label in zip(info.wire_symbols, labels)
+    )
+
+
 def circuit_to_svg(circuit: cirq.Circuit) -> str:
     """Render a circuit as SVG.
 
@@ -525,7 +607,9 @@ def circuit_to_svg(circuit: cirq.Circuit) -> str:
         ValueError: If the circuit is empty.
     """
     _validate_circuit(circuit)
-    tdd = circuit.to_text_diagram_drawer(transpose=False)
+    tdd = circuit.to_text_diagram_drawer(
+        transpose=False, get_circuit_diagram_info=_diagram_info_with_zero_controls
+    )
     if len(tdd.horizontal_lines) == 0:  # in circuits with no non-empty moments,return a blank SVG
         return '<svg></svg>'
     qubit_ys = sorted({h.y for h in tdd.horizontal_lines if h.x1 == 0 and not h.doubled})
