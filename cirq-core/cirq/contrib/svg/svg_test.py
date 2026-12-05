@@ -204,7 +204,7 @@ def test_tall_symbol_grows_box_height(symbol: str, fontsize: int) -> None:
     expected_h = text_h + 1 + 2 * svg_module._BOX_PADDING
     expected_w = max(expected_h, text_w + 1 + 2 * svg_module._BOX_PADDING)
     assert expected_h > 26.0
-    assert [h for _, h in boxes] == pytest.approx([expected_h, expected_h])
+    assert [h for _, h in boxes] == [expected_h, expected_h]
     assert [w for w, _ in boxes] == pytest.approx([expected_h, expected_w])
 
 
