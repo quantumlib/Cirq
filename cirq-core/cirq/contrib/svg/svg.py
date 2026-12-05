@@ -39,11 +39,26 @@ _CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 DOUBLED_LINE_OFFSET = 1.5
 _METER_REF_BOX_SIZE = 40.0
 _METER_KEY_FONTSIZE = 12
-# Match plain ('M') and non-whitespace keyed ("M('key')") measurement labels.
-# Use \A/\Z instead of ^/$ so trailing newlines are rejected, reject interior
-# "')" so wrapped labels like "M('a')(While=k')" stay boxed, and leave
-# annotated variants (!M, ?M, M(''), M(X), M[tag]) as boxed text.
-_MEASUREMENT_RE = re.compile(r"\AM(?:\('(?!.*'\).)([^\S\n]*\S.*)'\))?\Z")
+# Match plain ('M') and non-whitespace keyed ("M('key')") measurement labels,
+# leaving annotated variants (!M, ?M, M(''), M(X), M[tag]) as boxed text.
+_MEASUREMENT_RE = re.compile(
+    r"""
+    \A                 # Start of string (unlike ^/$, \A/\Z reject trailing newlines).
+    M                  # Literal measurement gate symbol.
+    (?:                # Optional keyed suffix "('key')":
+        \('            #   Opening delimiter "('".
+        (?!.*'\).)     #   Reject interior "')" followed by text, e.g. "M('a')(While=k')".
+        (              #   Capture the key (single-line, at least one non-whitespace char):
+            [^\S\n]*   #     Optional leading horizontal whitespace.
+            \S         #     At least one non-whitespace character.
+            .*         #     Remainder of the key (does not cross newlines).
+        )
+        '\)            #   Closing delimiter "')".
+    )?
+    \Z                 # End of string.
+    """,
+    re.VERBOSE,
+)
 
 
 def _strip_virtual_tags(text: str) -> str:
