@@ -34,7 +34,7 @@ _compat.deprecate_attributes(
             "v1.9",
             (
                 "This object will be removed from the cirq.contrib module.\n"
-                "Please import it from the cirq.contrib.circuitdag instead."
+                "Please import it from the cirq.contrib.circuitdag module instead."
             ),
         ),
     ),
