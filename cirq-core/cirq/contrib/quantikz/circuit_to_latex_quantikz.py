@@ -64,7 +64,6 @@ from __future__ import annotations
 import itertools
 import math
 import numbers
-import os
 import re
 import warnings
 from collections.abc import Iterator
@@ -167,7 +166,6 @@ _TWO_QUBIT_COMMANDS: dict[type[cirq.EigenGate], tuple[str, str, str]] = {
 }
 
 _PARAMETERS_START = re.compile(r"\^|\*\*|\(")
-_PACKAGE_PREFIX = f"{os.path.dirname(__file__)}{os.sep}"
 
 # Escape table for untrusted data fields (qubit names, measurement keys).
 # Uses `\text{...}` for text-only commands so the result compiles without warnings
@@ -414,8 +412,7 @@ class CircuitToQuantikz:
         for condition in sorted(op.classical_controls, key=str):
             if not isinstance(condition, value.KeyCondition):
                 warnings.warn(
-                    f"Unsupported classical control condition {condition!r} will be omitted.",
-                    skip_file_prefixes=(_PACKAGE_PREFIX,),
+                    f"Unsupported classical control condition {condition!r} will be omitted."
                 )
                 continue
             key = str(condition.key)
@@ -423,8 +420,7 @@ class CircuitToQuantikz:
             if history is None or not (-len(history) <= condition.index < len(history)):
                 warnings.warn(
                     f"Classical control key {str(condition)!r} has no matching prior measurement "
-                    "and will be omitted.",
-                    skip_file_prefixes=(_PACKAGE_PREFIX,),
+                    "and will be omitted."
                 )
                 continue
             wires.update(history[condition.index])
@@ -483,9 +479,7 @@ class CircuitToQuantikz:
         new_measurements: list[tuple[str, list[int]]] = []
         for op in moment:
             if not op.qubits:
-                warnings.warn(
-                    f"Skipping {op!r}: it acts on no qubits.", skip_file_prefixes=(_PACKAGE_PREFIX,)
-                )
+                warnings.warn(f"Skipping {op!r}: it acts on no qubits.")
                 continue
             gate = _unwrap_gate(op)
             control_wires = self._classical_control_wires(op, measurements)

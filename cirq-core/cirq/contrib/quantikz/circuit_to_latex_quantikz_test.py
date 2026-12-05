@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import os
 import textwrap
 from typing import Any
 
@@ -27,8 +26,6 @@ from cirq.contrib.quantikz.circuit_to_latex_quantikz import (
     CircuitToQuantikz,
     DEFAULT_PREAMBLE_TEMPLATE,
 )
-
-_PACKAGE_PREFIX = f"{os.path.dirname(__file__)}{os.sep}"
 
 
 def assert_has_quantikz_body(circuit: cirq.Circuit, expected: str, **kwargs: Any) -> None:
@@ -170,6 +167,11 @@ def test_preamble_template() -> None:
             cirq.PhasedXPowGate(phase_exponent=0.25, exponent=0.5),
             r"\gate{PhX(0.25)^{0.5}}",
             r"\gate{PhX}",
+        ),
+        (
+            cirq.PhasedXZGate(x_exponent=0.25, z_exponent=0.5, axis_phase_exponent=0.75),
+            r"\gate[style={fill=green!20}]{\Phi(a=0.75,x=0.25,z=0.5)}",
+            r"\gate[style={fill=green!20}]{\Phi}",
         ),
         (cirq.ISWAP, r"\gate[wires=2, style={fill=orange!20}]{i\mathrm{SWAP}}", None),
         (
@@ -423,7 +425,6 @@ def test_classical_controls_warnings() -> None:
             gate_styles={},
         )
     assert len(record) == 1
-    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
     missing_key_circuit = cirq.Circuit(cirq.X(q0).with_classical_controls("missing"))
     with pytest.warns(
@@ -439,7 +440,6 @@ def test_classical_controls_warnings() -> None:
             gate_styles={},
         )
     assert len(record) == 1
-    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
     out_of_range = cirq.Circuit(
         cirq.measure(q0, key="a"),
@@ -459,7 +459,6 @@ def test_classical_controls_warnings() -> None:
             gate_styles={},
         )
     assert len(record) == 1
-    assert not record[0].filename.startswith(_PACKAGE_PREFIX)
 
 
 def test_classical_control_overlap_splits_moment() -> None:
@@ -658,4 +657,3 @@ def test_global_phase_warns() -> None:
             """,
         )
     assert len(record) == 1
-    assert not record[0].filename.startswith(_PACKAGE_PREFIX)

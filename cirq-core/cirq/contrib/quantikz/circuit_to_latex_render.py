@@ -26,21 +26,37 @@ separately on the user's system: `pdflatex` (from a TeX distribution) and
 
 from __future__ import annotations
 
+import dataclasses
+import importlib
 import os
 import pathlib
 import shutil
 import subprocess
 import tempfile
 import warnings
+from collections.abc import Callable, Mapping
 from typing import Any, TYPE_CHECKING
 
 from cirq import ops
-from cirq.contrib.quantikz.circuit_to_latex_quantikz import _PACKAGE_PREFIX, CircuitToQuantikz
+from cirq.contrib.quantikz import circuit_to_latex_quantikz
 
 if TYPE_CHECKING:
     from IPython.display import Image
 
     import cirq
+
+
+@dataclasses.dataclass(frozen=True)
+class _RenderTools:
+    """External tool hooks used by `_render_circuit`, overridable in tests."""
+
+    which: Callable[[str], str | None] = shutil.which
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    env: Mapping[str, str] | None = None
+    import_module: Callable[[str], Any] = importlib.import_module
+
+
+_DEFAULT_TOOLS = _RenderTools()
 
 _PDFLATEX_MISSING = (
     "'pdflatex' not found. Cannot compile LaTeX. "
@@ -61,20 +77,28 @@ _PDFTOPPM_MISSING = (
 )
 
 
-def _find(tool: str, missing_message: str) -> str | None:
-    path = shutil.which(tool)
+def _find(
+    tool: str, missing_message: str, which: Callable[[str], str | None] = shutil.which
+) -> str | None:
+    path = which(tool)
     if path is None:
-        warnings.warn(missing_message, skip_file_prefixes=(_PACKAGE_PREFIX,))
+        warnings.warn(missing_message)
     return path
 
 
 def _run(
-    command: list[str], output: pathlib.Path, timeout: int, log_file: pathlib.Path | None = None
+    command: list[str],
+    output: pathlib.Path,
+    timeout: int,
+    log_file: pathlib.Path | None = None,
+    *,
+    tools: _RenderTools = _DEFAULT_TOOLS,
 ) -> bool:
     """Runs a command in the directory of its output file and returns whether it succeeded."""
     if log_file is not None:
         log_file.unlink(missing_ok=True)
-    result = subprocess.run(
+    base_env = os.environ if tools.env is None else tools.env
+    result = tools.run(
         command,
         capture_output=True,
         encoding="utf-8",
@@ -82,7 +106,7 @@ def _run(
         cwd=output.parent,
         timeout=timeout,
         # Make the output reproducible, i.e., independent of its creation time.
-        env={"SOURCE_DATE_EPOCH": "0", **os.environ},
+        env={"SOURCE_DATE_EPOCH": "0", **base_env},
     )
     tool = pathlib.Path(command[0]).stem
     if result.returncode:
@@ -99,16 +123,10 @@ def _run(
                 parts.append(stripped[-2000:])
         details = "\n".join(parts)
         suffix = f":\n{details}" if details else "."
-        warnings.warn(
-            f"{tool} failed with exit code {result.returncode}{suffix}",
-            skip_file_prefixes=(_PACKAGE_PREFIX,),
-        )
+        warnings.warn(f"{tool} failed with exit code {result.returncode}{suffix}")
         return False
     if not output.is_file():
-        warnings.warn(
-            f"{tool} completed, but {output.name} was not created.",
-            skip_file_prefixes=(_PACKAGE_PREFIX,),
-        )
+        warnings.warn(f"{tool} completed, but {output.name} was not created.")
         return False
     return True
 
@@ -119,16 +137,89 @@ def _copy(source: pathlib.Path, destination: pathlib.Path | str) -> pathlib.Path
     return pathlib.Path(shutil.copy2(source, destination))
 
 
-def _ipython_image(png_path: pathlib.Path) -> Image | None:
+def _ipython_image(
+    png_path: pathlib.Path, import_module: Callable[[str], Any] = importlib.import_module
+) -> Image | None:
     try:
-        from IPython import display, get_ipython
+        ipython = import_module("IPython")
+        display = import_module("IPython.display")
     except ImportError:
         return None
     image = display.Image(data=png_path.read_bytes(), format="png")
-    shell = get_ipython()
+    shell = ipython.get_ipython()
     if any(cls.__name__ == "ZMQInteractiveShell" for cls in type(shell).__mro__):
         display.display(image)
     return image
+
+
+def _render_circuit(
+    circuit: cirq.Circuit,
+    *,
+    output_png_path: pathlib.Path | str | None = None,
+    output_pdf_path: pathlib.Path | str | None = None,
+    output_tex_path: pathlib.Path | str | None = None,
+    dpi: int = 300,
+    run_pdflatex: bool = True,
+    run_pdftoppm: bool = True,
+    display_png_jupyter: bool = True,
+    cleanup: bool = True,
+    debug: bool = False,
+    timeout: int = 120,
+    tools: _RenderTools = _DEFAULT_TOOLS,
+    **quantikz_kwargs: Any,
+) -> str | Image | None:
+    latex = circuit_to_latex_quantikz.CircuitToQuantikz(
+        circuit, **quantikz_kwargs
+    ).generate_latex_document()
+    pdflatex = _find("pdflatex", _PDFLATEX_MISSING, tools.which) if run_pdflatex else None
+
+    with tempfile.TemporaryDirectory(delete=cleanup) as tmp_dir:
+        if debug:
+            print(f"[Debug] Working directory: {tmp_dir}")
+        tex = pathlib.Path(tmp_dir, "circuit_render.tex")
+        pdf = tex.with_suffix(".pdf")
+        png = tex.with_suffix(".png")
+        tex.write_text(latex, encoding="utf-8")
+        if output_tex_path:
+            _copy(tex, output_tex_path)
+
+        if pdflatex:
+            command = [
+                pdflatex,
+                "-no-shell-escape",  # Refuse \write18 etc. from gate labels / measurement keys.
+                "-interaction=nonstopmode",
+                "-halt-on-error",
+                "-output-directory",
+                ".",
+                # Leading "./" pins TeX to cwd instead of searching TEXINPUTS.
+                f"./{tex.name}",
+            ]
+            # Run pdflatex twice for correct cross-references and layout.
+            for _ in range(2):
+                if not _run(command, pdf, timeout, log_file=tex.with_suffix(".log"), tools=tools):
+                    return None
+
+        if output_pdf_path and pdflatex:
+            _copy(pdf, output_pdf_path)
+
+        if (
+            pdflatex
+            and run_pdftoppm
+            and (pdftoppm := _find("pdftoppm", _PDFTOPPM_MISSING, tools.which))
+        ):
+            pdftoppm_cmd = [pdftoppm, "-png", "-r", str(dpi), "-singlefile", pdf.name, tex.stem]
+            if _run(pdftoppm_cmd, png, timeout, tools=tools):
+                saved_png = _copy(png, output_png_path) if output_png_path else None
+                # Load the Image before TemporaryDirectory deletes temp files.
+                if (
+                    display_png_jupyter
+                    and (image := _ipython_image(png, tools.import_module)) is not None
+                ):
+                    return image
+                if saved_png is not None:
+                    return str(saved_png)
+
+    return latex if output_tex_path else None
 
 
 def render_circuit(
@@ -230,8 +321,18 @@ def render_circuit(
         ...     show_parameters=False,
         ... )
     """
-    latex = CircuitToQuantikz(
+    return _render_circuit(
         circuit,
+        output_png_path=output_png_path,
+        output_pdf_path=output_pdf_path,
+        output_tex_path=output_tex_path,
+        dpi=dpi,
+        run_pdflatex=run_pdflatex,
+        run_pdftoppm=run_pdftoppm,
+        display_png_jupyter=display_png_jupyter,
+        cleanup=cleanup,
+        debug=debug,
+        timeout=timeout,
         gate_styles=gate_styles,
         quantikz_options=quantikz_options,
         fold_at=fold_at,
@@ -241,46 +342,4 @@ def render_circuit(
         float_precision_exps=float_precision_exps,
         qubit_order=qubit_order,
         **kwargs,
-    ).generate_latex_document()
-    pdflatex = _find("pdflatex", _PDFLATEX_MISSING) if run_pdflatex else None
-
-    with tempfile.TemporaryDirectory(delete=cleanup) as tmp_dir:
-        if debug:
-            print(f"[Debug] Working directory: {tmp_dir}")
-        tex = pathlib.Path(tmp_dir, "circuit_render.tex")
-        pdf = tex.with_suffix(".pdf")
-        png = tex.with_suffix(".png")
-        tex.write_text(latex, encoding="utf-8")
-        if output_tex_path:
-            _copy(tex, output_tex_path)
-
-        if pdflatex:
-            command = [
-                pdflatex,
-                "-no-shell-escape",  # Refuse \write18 etc. from gate labels / measurement keys.
-                "-interaction=nonstopmode",
-                "-halt-on-error",
-                "-output-directory",
-                ".",
-                # Leading "./" pins TeX to cwd instead of searching TEXINPUTS.
-                f"./{tex.name}",
-            ]
-            # Run pdflatex twice for correct cross-references and layout.
-            for _ in range(2):
-                if not _run(command, pdf, timeout, log_file=tex.with_suffix(".log")):
-                    return None
-
-        if output_pdf_path and pdflatex:
-            _copy(pdf, output_pdf_path)
-
-        if pdflatex and run_pdftoppm and (pdftoppm := _find("pdftoppm", _PDFTOPPM_MISSING)):
-            pdftoppm_cmd = [pdftoppm, "-png", "-r", str(dpi), "-singlefile", pdf.name, tex.stem]
-            if _run(pdftoppm_cmd, png, timeout):
-                saved_png = _copy(png, output_png_path) if output_png_path else None
-                # Load the Image before TemporaryDirectory deletes temp files.
-                if display_png_jupyter and (image := _ipython_image(png)) is not None:
-                    return image
-                if saved_png is not None:
-                    return str(saved_png)
-
-    return latex if output_tex_path else None
+    )
