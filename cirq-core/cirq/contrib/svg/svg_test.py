@@ -534,3 +534,37 @@ def test_svg_qudit_zero_control() -> None:
     assert len(re.findall(r'<circle\b', svg)) == 1
     assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
     assert '>(0)</text>' in svg
+
+
+def test_svg_white_background_and_padding() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.H(q0))))
+    bg = root[0]
+    assert bg.tag == f'{_SVG_NS}rect'
+    assert bg.attrib['fill'] == 'white'
+    assert 'stroke' not in bg.attrib and 'stroke-width' not in bg.attrib
+
+    vx, vy, vw, vh = (float(v) for v in root.attrib['viewBox'].split())
+    assert (float(root.attrib['width']), float(root.attrib['height'])) == (vw, vh)
+    assert [float(bg.attrib[k]) for k in ('x', 'y', 'width', 'height')] == [vx, vy, vw, vh]
+
+    label = next(el for el in root.findall(f'{_SVG_NS}text') if el.text == '0: ')
+    label_w, _ = svg_module._get_text_extents('0: ')
+    wire = root.find(f'{_SVG_NS}line')
+    box = root.find(f'{_SVG_NS}rect[@stroke-width="1"]')
+    assert wire is not None and box is not None
+    pad = svg_module._BOX_PADDING
+    assert float(label.attrib['x']) - label_w / 2 - vx == pytest.approx(pad)
+    assert (vx + vw) - float(wire.attrib['x2']) == pytest.approx(pad)
+    assert float(box.attrib['y']) - 0.5 - vy == pytest.approx(pad)
+    box_bottom = float(box.attrib['y']) + float(box.attrib['height']) + 0.5
+    assert (vy + vh) - box_bottom == pytest.approx(pad)
+
+    # Unboxed rows tighten the viewBox; keep qubit wire-hiding masks inside it.
+    swap_root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.SWAP(q0, q1))))
+    sx, sy, sw, sh = (float(v) for v in swap_root.attrib['viewBox'].split())
+    for mask in swap_root.findall(f'{_SVG_NS}rect[@stroke-width="0"]'):
+        mx, my = float(mask.attrib['x']), float(mask.attrib['y'])
+        mw, mh = float(mask.attrib['width']), float(mask.attrib['height'])
+        assert sx <= mx and mx + mw <= sx + sw
+        assert sy <= my and my + mh <= sy + sh

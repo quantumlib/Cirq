@@ -216,12 +216,15 @@ def _text(
     )
 
 
+def _circled_plus_metrics(scale: float) -> tuple[float, float]:
+    """Return `(radius, stroke_width)` for a circled-plus symbol of size `scale`."""
+    # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
+    return round(0.225 * scale, 2), round(0.05 * scale, 2)
+
+
 def _circled_plus(x: float, y: float, boxwidth: float, boxheight: float) -> str:
     """Draw a circled-plus (⊕) SVG symbol centered at (x, y)."""
-    # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
-    scale = min(boxwidth, boxheight)
-    r = round(0.225 * scale, 2)
-    sw = round(0.05 * scale, 2)
+    r, sw = _circled_plus_metrics(min(boxwidth, boxheight))
     cx, cy = round(x, 2), round(y, 2)
     return (
         f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="black" fill="white" stroke-width="{sw}" />'
@@ -396,14 +399,20 @@ def tdd_to_svg(
         qudit_rows=qudit_rows,
     )
 
-    t = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'width="{col_starts[-1]}" height="{row_starts[-1]}">'
-    )
+    parts: list[str] = []
+    min_x = min_y = float('inf')
+    max_x = max_y = float('-inf')
+
+    def include(x_lo: float, y_lo: float, x_hi: float, y_hi: float) -> None:
+        nonlocal min_x, min_y, max_x, max_y
+        min_x = min(min_x, x_lo)
+        min_y = min(min_y, y_lo)
+        max_x = max(max_x, x_hi)
+        max_y = max(max_y, y_hi)
 
     # Developers: uncomment below to draw green lines to debug
     #             col_starts and row_starts
-    # t += _debug_spacing(col_starts, row_starts)
+    # parts.append(_debug_spacing(col_starts, row_starts))
 
     for yi, xi1, xi2, _, doubled in tdd.horizontal_lines:
         xi1 = cast(int, xi1)
@@ -414,7 +423,9 @@ def tdd_to_svg(
         yi = yi_map[yi]
         y = row_starts[yi] + row_heights[yi] / 2
 
-        t += _line(x1, y, x2, y, doubled=doubled)
+        parts.append(_line(x1, y, x2, y, doubled=doubled))
+        half_h = DOUBLED_LINE_OFFSET + 0.5 if doubled else 0.5
+        include(min(x1, x2), y - half_h, max(x1, x2), y + half_h)
 
     for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
         yi1 = yi_map[yi1]
@@ -426,7 +437,9 @@ def tdd_to_svg(
         x = col_starts[xi] + col_widths[xi] / 2
 
         # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
-        t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
+        parts.append(_line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled))
+        half_w = DOUBLED_LINE_OFFSET + 0.5 if doubled else 1.5
+        include(x - half_w, min(y1, y2), x + half_w, max(y1, y2))
 
     for (xi, yi), v in tdd.entries.items():
         y_idx = yi_map[yi]
@@ -441,24 +454,38 @@ def tdd_to_svg(
 
         if xi == 0:
             # Qubits
-            t += _rect(boxx, boxy, boxwidth, boxheight, strokewidth=0)
-            t += _text(x, y, v.text)
+            tw, th = _get_text_extents(v.text)
+            # Keep the wire-hiding mask inside the tight viewBox so it cannot
+            # protrude at subpixel edges on unboxed rows.
+            mask_x = x - max(tw / 2, 1.5)
+            mask_h = max(th, 2 * DOUBLED_LINE_OFFSET + 2)
+            parts.append(
+                _rect(mask_x, y - mask_h / 2, boxx + boxwidth - mask_x, mask_h, strokewidth=0)
+            )
+            parts.append(_text(x, y, v.text))
+            if tw or th:
+                include(x - tw / 2, y - th / 2, x + tw / 2, y + th / 2)
             continue
 
         clean_text = _strip_virtual_tags(v.text)
         if clean_text == '@':
-            t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
+            parts.append(f'<circle cx="{x}" cy="{y}" r="{control_radius}" />')
+            include(x - control_radius, y - control_radius, x + control_radius, y + control_radius)
             continue
         if clean_text == '(0)' and yi not in qudit_rows:
             stroke_width = 1.5
             r = control_radius - stroke_width / 2
-            t += (
+            parts.append(
                 f'<circle cx="{x}" cy="{y}" r="{r}" '
                 f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
             )
+            include(x - control_radius, y - control_radius, x + control_radius, y + control_radius)
             continue
         if clean_text == '×':
-            t += _text(x, y + 1.5, '×', fontsize=20)
+            parts.append(_text(x, y + 1.5, '×', fontsize=20))
+            tw, th = _get_text_extents('×', fontsize=20)
+            # The +1.5 baseline offset visually centers '×' on y.
+            include(x - tw / 2, y - th / 2, x + tw / 2, y + th / 2)
             continue
         if clean_text == '':
             continue
@@ -468,19 +495,32 @@ def tdd_to_svg(
                 if ref_boxheight is None and ref_boxwidth is None
                 else boxwidth
             )
-            t += _circled_plus(x, y, cp_w, symbol_scale)
+            parts.append(_circled_plus(x, y, cp_w, symbol_scale))
+            r, sw = _circled_plus_metrics(min(cp_w, symbol_scale))
+            cp_r = r + sw / 2
+            cx, cy = round(x, 2), round(y, 2)
+            include(cx - cp_r, cy - cp_r, cx + cp_r, cy + cp_r)
             continue
 
-        t += _rect(boxx, boxy, boxwidth, boxheight)
+        parts.append(_rect(boxx, boxy, boxwidth, boxheight))
         fontsize = _fontsize(v.text)
         # Single-character uppercase labels sit visibly high under 'middle' once
         # boxes are compact, so center them with 'central'; multi-character
         # labels with parentheses/descenders stay balanced under 'middle'.
         baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
-        t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
+        parts.append(_text(x, y, v.text, fontsize=fontsize, baseline=baseline))
+        include(boxx - 0.5, boxy - 0.5, boxx + boxwidth + 0.5, boxy + boxheight + 0.5)
 
-    t += '</svg>'
-    return t
+    vx = min_x - _BOX_PADDING
+    vy = min_y - _BOX_PADDING
+    vw = max_x - min_x + 2 * _BOX_PADDING
+    vh = max_y - min_y + 2 * _BOX_PADDING
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" '
+        f'width="{vw}" height="{vh}" viewBox="{vx} {vy} {vw} {vh}">'
+        f'<rect x="{vx}" y="{vy}" width="{vw}" height="{vh}" fill="white" />'
+        f'{"".join(parts)}</svg>'
+    )
 
 
 def _validate_circuit(circuit: cirq.Circuit):
