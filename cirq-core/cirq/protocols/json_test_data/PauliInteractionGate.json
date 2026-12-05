@@ -11,5 +11,6 @@
     "exponent": 1.0,
     "global_shift": 0.0
   },
-  "invert1": true
+  "invert1": true,
+  "exponent": 0.5
 }
