@@ -207,6 +207,9 @@ Q0, Q1, Q2, Q3, Q4 = QUBITS
 # deprecation error in testing. It is cleaner to just turn it off than to assert
 # deprecation for each submodule.
 @mock.patch.dict(os.environ, {'CIRQ_TESTING': 'false'})
+# Suppress noise from expected deprecation warnings.  Remove this filterwarnings
+# mark when CircuitDag and Unique are removed from cirq contrib for cirq v1.9.
+@pytest.mark.filterwarnings(r'ignore:(CircuitDag|Unique) was used.*\n.*removed in cirq v1.9')
 def test_shouldnt_be_serialized_no_superfluous(mod_spec: ModuleJsonTestSpec) -> None:
     # everything in the list should be ignored for a reason
     names = set(mod_spec.get_all_names())
@@ -223,6 +226,9 @@ def test_shouldnt_be_serialized_no_superfluous(mod_spec: ModuleJsonTestSpec) -> 
 # deprecation error in testing. It is cleaner to just turn it off than to assert
 # deprecation for each submodule.
 @mock.patch.dict(os.environ, {'CIRQ_TESTING': 'false'})
+# Suppress noise from expected deprecation warnings.  Remove this filterwarnings
+# mark when CircuitDag and Unique are removed from cirq contrib for cirq v1.9.
+@pytest.mark.filterwarnings(r'ignore:(CircuitDag|Unique) was used.*\n.*removed in cirq v1.9')
 def test_not_yet_serializable_no_superfluous(mod_spec: ModuleJsonTestSpec) -> None:
     # everything in the list should be ignored for a reason
     names = set(mod_spec.get_all_names())
