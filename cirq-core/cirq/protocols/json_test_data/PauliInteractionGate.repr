@@ -1,1 +1,1 @@
-cirq.PauliInteractionGate(cirq.Z, False, cirq.X, True)
+cirq.PauliInteractionGate(cirq.Z, False, cirq.X, True, exponent=0.5)

@@ -102,6 +102,12 @@ def test_repr() -> None:
     cirq.testing.assert_equivalent_repr(cnot)
 
 
+@pytest.mark.parametrize('exponent', [1, 0.1, -0.5, sympy.Symbol('t')])
+def test_json_roundtrip_keeps_exponent(exponent) -> None:
+    gate = cirq.PauliInteractionGate(cirq.Z, False, cirq.Y, True) ** exponent
+    cirq.testing.assert_json_roundtrip_works(gate)
+
+
 def test_decomposes_despite_symbol() -> None:
     q0, q1 = cirq.NamedQubit('q0'), cirq.NamedQubit('q1')
     gate = cirq.PauliInteractionGate(cirq.Z, False, cirq.X, False, exponent=sympy.Symbol('x'))
