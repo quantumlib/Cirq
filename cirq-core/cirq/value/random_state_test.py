@@ -27,17 +27,19 @@ def test_parse_random_state() -> None:
         np.random.set_state(global_state)
         return prng.rand()
 
-    prngs = [np.random, cirq.value.parse_random_state(None)]
+    with cirq.testing.assert_deprecated('parse_random_state was used', deadline='v1.9'):
+        prngs = [np.random, cirq.value.parse_random_state(None)]
     vals = [rand(prng) for prng in prngs]
     eq = cirq.testing.EqualsTester()
     eq.add_equality_group(*vals)
 
     seed = np.random.randint(2**31)
-    prngs1 = [
-        np.random.RandomState(seed),
-        cirq.value.parse_random_state(np.random.RandomState(seed)),
-        cirq.value.parse_random_state(seed),
-    ]
+    with cirq.testing.assert_deprecated('parse_random_state was used', deadline='v1.9', count=2):
+        prngs1 = [
+            np.random.RandomState(seed),
+            cirq.value.parse_random_state(np.random.RandomState(seed)),
+            cirq.value.parse_random_state(seed),
+        ]
     vals = [prng.rand() for prng in prngs1]
     eq = cirq.testing.EqualsTester()
     eq.add_equality_group(*vals)
@@ -45,7 +47,8 @@ def test_parse_random_state() -> None:
 
 def test_parse_random_state_generator() -> None:
     generator = np.random.default_rng(42)
-    prng = cirq.value.parse_random_state(generator)
+    with cirq.testing.assert_deprecated('parse_random_state was used', deadline='v1.9'):
+        prng = cirq.value.parse_random_state(generator)
     assert isinstance(prng, np.random.RandomState)
     # The RandomState shares the generator's bit generator, so draws interleave on one stream.
     expected = np.random.default_rng(42)

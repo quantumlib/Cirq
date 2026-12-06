@@ -18,6 +18,7 @@ from typing import cast
 
 import numpy as np
 
+from cirq._compat import deprecated
 from cirq._doc import document
 
 RANDOM_STATE_OR_SEED_LIKE = None | int | np.integer | np.random.RandomState | np.random.Generator
@@ -50,6 +51,7 @@ def reseed_default_prng(seed: int) -> None:
     _DEFAULT_RNG = np.random.default_rng(seed)
 
 
+@deprecated(deadline='v1.9', fix='Use cirq.value.parse_random_generator instead.')
 def parse_random_state(random_state: RANDOM_STATE_OR_SEED_LIKE) -> np.random.RandomState:
     """Interpret an object as a pseudorandom number generator.
 

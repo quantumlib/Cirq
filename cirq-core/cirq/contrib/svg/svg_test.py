@@ -436,7 +436,14 @@ def test_svg_classical_controls_doubled_lines() -> None:
     assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
-    x_cnot, x_meas, x_ctrl = cx, texts['M'][0], texts['^'][0]
+    rects = [
+        el.attrib
+        for el in root.findall(f'{_SVG_NS}rect')
+        if el.attrib.get('stroke-width', '0') != '0'
+    ]
+    [meas_rect] = [r for r in rects if float(r['y']) + float(r['height']) / 2 == y0]
+    x_meas = float(meas_rect['x']) + float(meas_rect['width']) / 2
+    x_cnot, x_ctrl = cx, texts['^'][0]
     assert [float(a['x1']) for a in vert] == [
         x_cnot,
         x_meas - offset,
@@ -580,6 +587,7 @@ def test_svg_foreground_and_background_colors() -> None:
         cirq.X(q2).controlled_by(q0, control_values=[0]),
         cirq.SWAP(q1, q2),
         cirq.measure(q0, key='m'),
+        cirq.measure(q2, key='z'),
         cirq.If('m', cirq.CNOT(q0, q1)),
         cirq.Z(q1).with_classical_controls('m'),
     )
@@ -589,6 +597,10 @@ def test_svg_foreground_and_background_colors() -> None:
     assert root[0].tag == f'{_SVG_NS}rect' and root[0].attrib['fill'] == '#1e1e1e'
     assert all(el.attrib['stroke'] == '#e0e0e0' for el in root.findall(f'{_SVG_NS}line'))
     assert all(el.attrib['fill'] == '#e0e0e0' for el in root.findall(f'{_SVG_NS}text'))
+    paths = root.findall(f'{_SVG_NS}path')
+    assert paths and all(
+        el.attrib['stroke'] == '#e0e0e0' and el.attrib['fill'] == 'none' for el in paths
+    )
     assert all(
         el.attrib['stroke'] == '#e0e0e0' and el.attrib['fill'] == '#1e1e1e'
         for el in root.findall(f'{_SVG_NS}rect')[1:]
@@ -650,3 +662,60 @@ def test_svg_foreground_and_background_colors() -> None:
             if x1 == x2 and abs(x1 - cx) < r:
                 dy = (r * r - (x1 - cx) ** 2) ** 0.5
                 assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
+
+
+def test_svg_measurement() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(
+        cirq.measure(q0),
+        cirq.measure(q1, key='z'),
+        cirq.measure(q0, invert_mask=(True,)),
+        cirq.measure(q0, confusion_map={(0,): np.eye(2)}),
+        cirq.measure(q0, key=''),
+        cirq.measure(q0, key='   '),
+        cirq.measure(q0, key='a\nb'),
+        cirq.measure_single_paulistring(cirq.X(q0)),
+        cirq.measure(q0).with_tags('tag'),
+        cirq.While("k'", cirq.measure(q0, key='a')),
+    )
+    svg = circuit_to_svg(circuit)
+    root = ET.fromstring(svg)
+    paths = [el.attrib for el in root.findall(f'{_SVG_NS}path')]
+    texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
+
+    assert len(paths) == 2
+    assert all(
+        p['fill'] == 'none' and p['stroke'] == 'black' and p['stroke-width'] == '1' for p in paths
+    )
+    assert 'M' not in texts and "M('z')" not in texts
+    assert set(_BOXED_LABEL_RE.findall(svg)) == {
+        '!M',
+        '?M',
+        "M('')",
+        "M('   ')",
+        '?',
+        'M(X)',
+        'M[tag]',
+        "M('a')(While=k')",
+        '^',
+    }
+    assert texts['z']['font-size'] == '8px'
+    assert float(texts['z']['y']) > float(texts['1:']['y'])
+
+
+def test_svg_measurement_box_sizing() -> None:
+    q0 = cirq.LineQubit(0)
+    tall_key_svg = circuit_to_svg(cirq.Circuit(cirq.measure(q0, key='Åg')))
+    assert _GATE_BOX_RE.findall(tall_key_svg) == [('26.0', '26.0')]
+
+    long_key = 'long_measurement_key'
+    long_key_svg = circuit_to_svg(cirq.Circuit(cirq.measure(q0, key=long_key)))
+    [(w, h)] = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(long_key_svg)]
+    key_w, _ = svg_module._get_text_extents(long_key, fontsize=8)
+    assert h == 26.0
+    assert w == pytest.approx(key_w + 1 + 2 * svg_module._BOX_PADDING)
+
+    tdd = cirq.Circuit(cirq.measure(q0, key='z')).to_text_diagram_drawer(transpose=False)
+    root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=40, ref_boxheight=40))
+    texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
+    assert texts['z']['font-size'] == '12px'
