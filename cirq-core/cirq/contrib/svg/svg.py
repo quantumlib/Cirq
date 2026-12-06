@@ -118,6 +118,11 @@ def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float
     return targets
 
 
+def _fontname(font: matplotlib.font_manager.FontProperties) -> str:
+    """Return the SVG `font-family` string for `font`."""
+    return ', '.join(font.get_family()) or font.get_name()
+
+
 def _fontsize(text: str) -> int:
     """Return the font size in px used to draw a boxed gate label."""
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
@@ -262,7 +267,7 @@ def _text(
     return (
         f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
-        f'font-family="{FONT}">{fixup_text(text)}</text>'
+        f'font-family="{_fontname(FONT)}">{fixup_text(text)}</text>'
     )
 
 
