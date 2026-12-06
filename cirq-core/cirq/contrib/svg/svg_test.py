@@ -14,7 +14,7 @@ import sympy
 
 import cirq
 from cirq.contrib.svg import circuit_to_svg, svg as svg_module, SVGCircuit
-from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, tdd_to_svg
+from cirq.contrib.svg.svg import DOUBLED_LINE_OFFSET, tdd_to_svg
 
 _SVG_NS = '{http://www.w3.org/2000/svg}'
 _NUM = r'-?[\d.]+'
@@ -487,46 +487,70 @@ def test_tdd_to_svg_black_horizontal_lines() -> None:
 
 
 @pytest.mark.parametrize(
-    'coords,stroke,strokewidth,offset_xy',
+    'start,end,at,horizontal,stroke,strokewidth,expected',
     [
-        pytest.param((10.0, 20.0, 59.0, 20.0), 'black', 1, (0.0, DOUBLED_LINE_OFFSET), id='horiz'),
         pytest.param(
-            (59.0, 20.0, 10.0, 20.0), 'black', 1, (0.0, DOUBLED_LINE_OFFSET), id='horiz_rev'
+            10.0,
+            59.0,
+            20.0,
+            True,
+            'black',
+            1,
+            [
+                (10.0, 20.0 - DOUBLED_LINE_OFFSET, 59.0, 20.0 - DOUBLED_LINE_OFFSET),
+                (10.0, 20.0 + DOUBLED_LINE_OFFSET, 59.0, 20.0 + DOUBLED_LINE_OFFSET),
+            ],
+            id='horiz',
         ),
-        pytest.param((15.0, 10.0, 15.0, 59.0), 'red', 2, (DOUBLED_LINE_OFFSET, 0.0), id='vert'),
         pytest.param(
-            (15.0, 59.0, 15.0, 10.0), 'black', 1, (DOUBLED_LINE_OFFSET, 0.0), id='vert_rev'
+            59.0,
+            10.0,
+            0.0,
+            True,
+            'black',
+            1,
+            [
+                (10.0, -DOUBLED_LINE_OFFSET, 59.0, -DOUBLED_LINE_OFFSET),
+                (10.0, DOUBLED_LINE_OFFSET, 59.0, DOUBLED_LINE_OFFSET),
+            ],
+            id='horiz_rev_origin',
         ),
         pytest.param(
-            (0.0, 0.0, 10.0, 0.0), 'black', 1, (0.0, DOUBLED_LINE_OFFSET), id='horiz_origin'
-        ),
-        pytest.param(
-            (0.0, 0.0, 0.0, 10.0), 'black', 1, (DOUBLED_LINE_OFFSET, 0.0), id='vert_origin'
+            10.0,
+            59.0,
+            0.0,
+            False,
+            'red',
+            2,
+            [
+                (-DOUBLED_LINE_OFFSET, 10.0, -DOUBLED_LINE_OFFSET, 59.0),
+                (DOUBLED_LINE_OFFSET, 10.0, DOUBLED_LINE_OFFSET, 59.0),
+            ],
+            id='vert_origin',
         ),
     ],
 )
-def test_line_doubled(
-    coords: tuple[float, float, float, float],
+def test_render_wire_doubled(
+    start: float,
+    end: float,
+    at: float,
+    horizontal: bool,
     stroke: str,
     strokewidth: float,
-    offset_xy: tuple[float, float],
+    expected: list[tuple[float, float, float, float]],
 ) -> None:
-    x1, y1, x2, y2 = coords
-    dx, dy = offset_xy
-    svg = _line(x1, y1, x2, y2, stroke=stroke, strokewidth=strokewidth, doubled=True)
+    svg = svg_module._render_wire(
+        start, end, at, horizontal=horizontal, stroke=stroke, strokewidth=strokewidth, doubled=True
+    )
     lines = [el.attrib for el in ET.fromstring(f'<svg>{svg}</svg>').findall('line')]
     assert len(lines) == 2
-    assert all(a['stroke-width'] == str(strokewidth) for a in lines)
+    assert all(a['stroke'] == stroke and a['stroke-width'] == str(strokewidth) for a in lines)
     assert all(a[k] != '-0.0' for a in lines for k in ('x1', 'x2', 'y1', 'y2'))
-    actual = sorted((float(a['x1']), float(a['y1']), float(a['x2']), float(a['y2'])) for a in lines)
-    expected = sorted([(x1 - dx, y1 - dy, x2 - dx, y2 - dy), (x1 + dx, y1 + dy, x2 + dx, y2 + dy)])
+    actual = [(float(a['x1']), float(a['y1']), float(a['x2']), float(a['y2'])) for a in lines]
     assert actual == expected
-
-
-def test_line_doubled_zero_length() -> None:
-    svg = _line(5.0, 7.0, 5.0, 7.0, doubled=True)
-    lines = ET.fromstring(f'<svg>{svg}</svg>').findall('line')
-    assert len(lines) == 2
+    assert (
+        svg_module._render_wire(5.0, 5.0, 7.0, horizontal=True, stroke='black', doubled=True) == ''
+    )
 
 
 def test_svg_negative_control() -> None:
@@ -767,21 +791,56 @@ def test_clipped_segments() -> None:
     ]
 
 
+def test_svg_text_font_family() -> None:
+    root = ET.fromstring(
+        circuit_to_svg(cirq.Circuit(cirq.H(cirq.NamedQubit('ancilla_register_0'))))
+    )
+    texts = root.findall(f'{_SVG_NS}text')
+    assert texts
+    expected_family = ', '.join(
+        dict.fromkeys((svg_module.FONT.get_name(), *svg_module.FONT.get_family()))
+    )
+    assert all(el.attrib['font-family'] == expected_family for el in texts)
+    assert ':' not in expected_family
+
+
 @pytest.mark.parametrize(
-    'kwargs',
+    'kwargs,match',
     [
-        {'foreground': ''},
-        {'foreground': '   '},
-        {'foreground': None},
-        {'background': ''},
-        {'background': '   '},
-        {'background': 123},
+        pytest.param(
+            {'foreground': ''}, r'foreground color must be a non-empty string\.', id='fg_empty'
+        ),
+        pytest.param(
+            {'foreground': '   '},
+            r'foreground color must be a non-empty string\.',
+            id='fg_whitespace',
+        ),
+        pytest.param(
+            {'foreground': None}, r'foreground color must be a non-empty string\.', id='fg_none'
+        ),
+        pytest.param(
+            {'background': ''},
+            r'background color must be None or a non-empty string\.',
+            id='bg_empty',
+        ),
+        pytest.param(
+            {'background': '   '},
+            r'background color must be None or a non-empty string\.',
+            id='bg_whitespace',
+        ),
+        pytest.param(
+            {'background': 123},
+            r'background color must be None or a non-empty string\.',
+            id='bg_non_str',
+        ),
     ],
 )
-def test_svg_invalid_colors(kwargs: dict[str, Any]) -> None:
+def test_svg_invalid_colors(kwargs: dict[str, Any], match: str) -> None:
     for circuit in (cirq.Circuit(cirq.H(cirq.LineQubit(0))), cirq.Circuit(cirq.Moment())):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=match):
             circuit_to_svg(circuit, **kwargs)
+        with pytest.raises(ValueError, match=match):
+            SVGCircuit(circuit, **kwargs)
 
 
 def test_svg_measurement() -> None:

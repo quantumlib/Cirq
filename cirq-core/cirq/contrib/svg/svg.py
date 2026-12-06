@@ -39,8 +39,6 @@ _CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5
-_DEFAULT_FOREGROUND = 'black'
-_DEFAULT_BACKGROUND = 'white'
 _TRANSPARENT_VALUES = frozenset({'transparent', 'none'})
 _MIN_SEGMENT_LENGTH = 1e-9
 _METER_REF_BOX_SIZE = 40.0
@@ -190,29 +188,8 @@ def _derive_box_height(
     return max(_MIN_BOX_CONTENT_HEIGHT, max_text_h + 1) + 2 * _BOX_PADDING
 
 
-def _line(
-    x1: float,
-    y1: float,
-    x2: float,
-    y2: float,
-    stroke: str = 'black',
-    strokewidth: float = 1,
-    *,
-    doubled: bool = False,
-) -> str:
-    """Draw an SVG <line> segment, or two parallel segments if doubled.
-
-    When `doubled` is True, assumes an axis-aligned segment and returns two
-    concatenated `<line>` elements offset by ±DOUBLED_LINE_OFFSET along the
-    perpendicular axis. Callers must ensure `strokewidth < 2 * DOUBLED_LINE_OFFSET`
-    to preserve a visible gap between the paired lines.
-    """
-    if doubled:
-        # Lines in circuit diagrams are axis-aligned; offset perpendicular to the line.
-        dx, dy = (0.0, DOUBLED_LINE_OFFSET) if y1 == y2 else (DOUBLED_LINE_OFFSET, 0.0)
-        return _line(
-            x1 - dx, y1 - dy, x2 - dx, y2 - dy, stroke=stroke, strokewidth=strokewidth
-        ) + _line(x1 + dx, y1 + dy, x2 + dx, y2 + dy, stroke=stroke, strokewidth=strokewidth)
+def _line(x1: float, y1: float, x2: float, y2: float, *, stroke: str, strokewidth: float) -> str:
+    """Draw an SVG <line> segment."""
     return (
         f'<line x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}" '
         f'stroke="{stroke}" stroke-width="{strokewidth}" />'
@@ -263,6 +240,11 @@ def _render_measurement(
     )
 
 
+def _font_family() -> str:
+    """Return a valid CSS font-family list for `FONT` with its generic fallback."""
+    return html.escape(', '.join(dict.fromkeys((FONT.get_name(), *FONT.get_family()))))
+
+
 def _text(
     x: float,
     y: float,
@@ -276,7 +258,7 @@ def _text(
     return (
         f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
-        f'font-family="{FONT}" fill="{fill}">{fixup_text(text)}</text>'
+        f'font-family="{_font_family()}" fill="{fill}">{fixup_text(text)}</text>'
     )
 
 
@@ -300,7 +282,8 @@ def _subtract_intervals(
     segments: list[tuple[float, float]] = []
     cursor = lo
     for c_lo, c_hi in sorted(cuts):
-        if (seg_end := min(c_lo, hi)) - cursor > _MIN_SEGMENT_LENGTH:
+        seg_end = min(c_lo, hi)
+        if seg_end - cursor > _MIN_SEGMENT_LENGTH:
             segments.append((cursor, seg_end))
         cursor = max(cursor, c_hi)
     if hi - cursor > _MIN_SEGMENT_LENGTH:
@@ -479,18 +462,18 @@ def _debug_spacing(col_starts, row_starts):  # pragma: no cover
     return t
 
 
-def _escape_color(color: str, *, name: str) -> str:
+def _escape_color(color: str, *, message: str) -> str:
     if not isinstance(color, str) or not (stripped := color.strip()):
-        raise ValueError(f'{name} color must be a non-empty string.')
+        raise ValueError(message)
     return html.escape(stripped)
 
 
 def _normalize_colors(foreground: str, background: str | None) -> tuple[str, str]:
     """Validate and attribute-escape colors; map transparent backgrounds to `'none'`."""
-    fg = _escape_color(foreground, name='foreground')
+    fg = _escape_color(foreground, message='foreground color must be a non-empty string.')
     if background is None:
         return fg, 'none'
-    bg = _escape_color(background, name='background')
+    bg = _escape_color(background, message='background color must be None or a non-empty string.')
     return fg, ('none' if bg.lower() in _TRANSPARENT_VALUES else bg)
 
 
@@ -502,8 +485,8 @@ def tdd_to_svg(
     row_padding: float = 10,
     *,
     qudit_rows: Collection[float] = (),
-    foreground: str = _DEFAULT_FOREGROUND,
-    background: str | None = _DEFAULT_BACKGROUND,
+    foreground: str = 'black',
+    background: str | None = 'white',
 ) -> str:
     """Render a text diagram drawer as SVG.
 
@@ -522,13 +505,10 @@ def tdd_to_svg(
             which `(0)` controls should remain boxed text rather than open
             control circles.
         foreground: Non-empty CSS/SVG color string for wires, borders, symbols,
-            and text. Use `foreground='currentColor', background=None` for
-            theme-adaptive inline SVGs.
-        background: Non-empty opaque CSS/SVG color string for the diagram
-            background rectangle and gate/symbol fills, or `None`,
-            `'transparent'`, or `'none'` (case-insensitive) for a transparent
-            background (including boxes and open symbols). Alpha/translucent
-            background colors are unsupported; use `None` for transparent.
+            and text. Defaults to `'black'`. See `circuit_to_svg` for details.
+        background: Opaque CSS/SVG color string, or `None`/`'transparent'`/`'none'`
+            (case-insensitive) for a transparent diagram. Defaults to `'white'`.
+            See `circuit_to_svg` for details.
 
     Returns:
         An SVG string representing the diagram.
@@ -666,6 +646,7 @@ def tdd_to_svg(
 
         entry_parts.append(_rect(boxx, boxy, boxwidth, boxheight, stroke=fg, fill=bg))
         rect_occluders.append((boxx, boxy, boxx + boxwidth, boxy + boxheight))
+        extents.append((boxx - 0.5, boxy - 0.5, boxx + boxwidth + 0.5, boxy + boxheight + 0.5))
         if (xi, yi) in measurements:
             entry_parts.append(
                 _render_measurement(
@@ -679,7 +660,6 @@ def tdd_to_svg(
             # labels with parentheses/descenders stay balanced under 'middle'.
             baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
             entry_parts.append(_text(x, y, text, fontsize=fontsize, baseline=baseline, fill=fg))
-        extents.append((boxx - 0.5, boxy - 0.5, boxx + boxwidth + 0.5, boxy + boxheight + 0.5))
 
     rects, circles = (rect_occluders, circle_occluders) if is_transparent else ((), ())
     for hline in tdd.horizontal_lines:
@@ -755,37 +735,30 @@ class SVGCircuit:
     Attributes:
         circuit: The circuit to display.
         foreground: Non-empty CSS/SVG color string for wires, borders, symbols,
-            and text. Use `foreground='currentColor', background=None` for
-            theme-adaptive inline SVGs.
-        background: Non-empty opaque CSS/SVG color string for the diagram
-            background rectangle and gate/symbol fills, or `None`,
-            `'transparent'`, or `'none'` (case-insensitive) for a transparent
-            background (including boxes and open symbols). Alpha/translucent
-            background colors are unsupported; use `None` for transparent.
+            and text (default `'black'`).
+        background: Opaque CSS/SVG color string, or `None`/`'transparent'`/`'none'`
+            for a transparent diagram (default `'white'`).
     """
 
     def __init__(
-        self,
-        circuit: cirq.Circuit,
-        *,
-        foreground: str = _DEFAULT_FOREGROUND,
-        background: str | None = _DEFAULT_BACKGROUND,
+        self, circuit: cirq.Circuit, *, foreground: str = 'black', background: str | None = 'white'
     ) -> None:
         """Inits SVGCircuit.
 
         Args:
             circuit: The circuit to display.
             foreground: Non-empty CSS/SVG color string for wires, borders,
-                symbols, and text. Use
-                `foreground='currentColor', background=None` for theme-adaptive
-                inline SVGs.
-            background: Non-empty opaque CSS/SVG color string for the diagram
-                background rectangle and gate/symbol fills, or `None`,
-                `'transparent'`, or `'none'` (case-insensitive) for a
-                transparent background (including boxes and open symbols).
-                Alpha/translucent background colors are unsupported; use `None`
-                for transparent.
+                symbols, and text. Defaults to `'black'`. See `circuit_to_svg`
+                for details.
+            background: Opaque CSS/SVG color string, or `None`, `'transparent'`,
+                or `'none'` (case-insensitive) for a transparent diagram.
+                Defaults to `'white'`. See `circuit_to_svg` for details.
+
+        Raises:
+            ValueError: If `foreground` is not a non-empty string, or
+                `background` is neither `None` nor a non-empty string.
         """
+        _normalize_colors(foreground, background)
         self.circuit = circuit
         self.foreground = foreground
         self.background = background
@@ -795,23 +768,22 @@ class SVGCircuit:
 
 
 def circuit_to_svg(
-    circuit: cirq.Circuit,
-    *,
-    foreground: str = _DEFAULT_FOREGROUND,
-    background: str | None = _DEFAULT_BACKGROUND,
+    circuit: cirq.Circuit, *, foreground: str = 'black', background: str | None = 'white'
 ) -> str:
     """Render a circuit as SVG.
 
     Args:
         circuit: The circuit to render.
         foreground: Non-empty CSS/SVG color string for wires, borders, symbols,
-            and text. Use `foreground='currentColor', background=None` for
-            theme-adaptive inline SVGs.
+            and text. Defaults to `'black'`. Use
+            `foreground='currentColor', background=None` for theme-adaptive
+            inline SVGs.
         background: Non-empty opaque CSS/SVG color string for the diagram
             background rectangle and gate/symbol fills, or `None`,
             `'transparent'`, or `'none'` (case-insensitive) for a transparent
-            background (including boxes and open symbols). Alpha/translucent
-            background colors are unsupported; use `None` for transparent.
+            background (including boxes and open symbols). Defaults to
+            `'white'`. Alpha/translucent background colors are unsupported; use
+            `None` for transparent.
 
     Returns:
         An SVG string representing the circuit.
