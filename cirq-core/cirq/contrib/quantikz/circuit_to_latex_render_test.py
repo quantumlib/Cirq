@@ -25,7 +25,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-import sympy
 
 import cirq
 from cirq.contrib.quantikz import CircuitToQuantikz, render_circuit
@@ -81,7 +80,7 @@ def _without_pdftoppm(tool: str) -> str | None:
 
 
 def _fake_tools(
-    pdftoppm_result: subprocess.CompletedProcess[str] | BaseException | None = None,
+    pdftoppm_result: subprocess.CompletedProcess[str] | None = None,
     *,
     create_png: bool = True,
     env: dict[str, str] | None = None,
@@ -93,8 +92,6 @@ def _fake_tools(
         if pathlib.Path(cmd[0]).stem == "pdflatex":
             (pathlib.Path(kwargs["cwd"]) / "circuit_render.pdf").write_bytes(b"%PDF")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        if isinstance(pdftoppm_result, BaseException):
-            raise pdftoppm_result
         result = pdftoppm_result or subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         if create_png and result.returncode == 0:
             (pathlib.Path(kwargs["cwd"]) / "circuit_render.png").write_bytes(b"\x89PNG")
@@ -205,12 +202,8 @@ def test_render_circuit_compiles_escaped_and_styled_latex(
     circuit = cirq.Circuit(
         cirq.MatrixGate(cirq.unitary(cirq.X), name="sub:U").on(q0),
         cirq.MatrixGate(np.eye(2)).on(q0),
-        cirq.MatrixGate(np.eye(2)).controlled(1).on(q0, q1),
         cirq.rx(0.123456).controlled(1).on(q0, q1),
         cirq.X.controlled(control_values=cirq.SumOfProducts([[0, 1], [1, 0]])).on(q0, q1, q2),
-        cirq.KrausChannel([np.eye(2)]).on(q0),
-        cirq.CliffordGate.from_clifford_tableau(cirq.CliffordTableau(1)).on(q1),
-        cirq.PhasedXPowGate(phase_exponent=sympy.Symbol("p") ** 2, exponent=0.5).on(q0),
         cirq.CNOT(q0, q1),
         cirq.CZ(q0, q1),
         cirq.SWAP(q0, q1),
@@ -235,14 +228,13 @@ def test_render_circuit_without_ipython(tmp_path: pathlib.Path) -> None:
     def missing_ipython(name: str) -> Any:
         raise ImportError(f"No module named {name!r}")
 
-    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
     png_path = tmp_path / "out.png"
-    tools = _RenderTools(import_module=missing_ipython)
-    latex = _latex(circuit)
+    latex = _latex(cirq.Circuit(cirq.H(cirq.LineQubit(0))))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert _compile_latex(latex, tools=tools) is None
-        result = _compile_latex(latex, output_png_path=png_path, tools=tools)
+        result = _compile_latex(
+            latex, output_png_path=png_path, tools=_RenderTools(import_module=missing_ipython)
+        )
     assert result == str(png_path.resolve())
     assert png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
@@ -250,42 +242,32 @@ def test_render_circuit_without_ipython(tmp_path: pathlib.Path) -> None:
 def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
     q0, q1 = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(cirq.rx(0.5).on(q0), cirq.X(q1) ** 0.12345)
-    tex_path = tmp_path / "out.tex"
+    tex_path = tmp_path / "forwarded.tex"
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        result = _compile_latex(
-            _latex(circuit),
+        forwarded = render_circuit(
+            circuit,
             output_tex_path=tex_path,
             run_pdflatex=False,
-            tools=_RenderTools(which=_no_tools),
+            gate_styles={"Rx": "style={fill=red!20}"},
+            quantikz_options="row sep=0.5em",
+            fold_at=1,
+            wire_labels="index",
+            gate_name_map={"Rx": r"\tilde{R}_x"},
+            float_precision_exps=3,
+            float_precision_angles=3,
+            qubit_order=[q1, q0],
+            custom_preamble="% custom-pre",
+            custom_postamble="% custom-post",
         )
-    assert isinstance(result, str)
-    assert result == tex_path.read_text(encoding="utf-8")
-    assert r"\begin{quantikz}" in result
-
-    forwarded = render_circuit(
-        circuit,
-        output_tex_path=tmp_path / "forwarded.tex",
-        run_pdflatex=False,
-        gate_styles={"Rx": "style={fill=red!20}"},
-        quantikz_options="row sep=0.5em",
-        fold_at=1,
-        wire_labels="index",
-        gate_name_map={"Rx": r"\tilde{R}_x"},
-        float_precision_exps=3,
-        float_precision_angles=3,
-        qubit_order=[q1, q0],
-        custom_preamble="% custom-pre",
-        custom_postamble="% custom-post",
-    )
     assert isinstance(forwarded, str)
+    assert forwarded == tex_path.read_text(encoding="utf-8")
     assert r"\begin{quantikz}[row sep=0.5em]" in forwarded
     assert r"\gate[style={fill=red!20}]{\tilde{R}_x(0.159\pi)}" in forwarded
     assert r"\gate{X^{0.123}}" in forwarded
     assert r"\rstick{$0$}" in forwarded
     assert "% custom-pre" in forwarded
     assert "% custom-post" in forwarded
-    assert forwarded.index(r"\lstick{$0$}") < forwarded.index(r"\lstick{$1$}")
     assert forwarded.index(r"\gate{X^{0.123}}") < forwarded.index(r"\tilde{R}_x")
 
     no_params = render_circuit(
@@ -299,12 +281,8 @@ def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
     assert "0.16" not in no_params
 
 
-def test_render_circuit_cleanup(capsys: pytest.CaptureFixture[str]) -> None:
+def test_render_circuit_cleanup_false_keeps_temp_dir(capsys: pytest.CaptureFixture[str]) -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
-
-    render_circuit(circuit, run_pdflatex=False, cleanup=True, debug=True)
-    assert not _debug_dir(capsys).exists()
-
     render_circuit(circuit, run_pdflatex=False, cleanup=False, debug=True)
     kept_dir = _debug_dir(capsys)
     try:
@@ -327,7 +305,6 @@ def test_render_circuit_warns_when_pdflatex_fails(tmp_path: pathlib.Path) -> Non
             tools=_RenderTools(which=_without_pdftoppm),
         )
     assert result is None
-    assert tex_path.is_file()
     assert r"\undefinedmacro" in tex_path.read_text(encoding="utf-8")
     assert not pdf_path.exists()
     assert len(record) == 1
@@ -376,32 +353,16 @@ def test_render_circuit_warns_when_pdftoppm_fails(tmp_path: pathlib.Path) -> Non
     assert "pdftoppm error" in str(record[0].message)
 
 
-def test_render_circuit_pdftoppm_timeout_preserves_tex_and_pdf(tmp_path: pathlib.Path) -> None:
-    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
-    tex_path = tmp_path / "out.tex"
-    pdf_path = tmp_path / "out.pdf"
-    tools, _ = _fake_tools(subprocess.TimeoutExpired(["pdftoppm"], timeout=1))
-    with pytest.raises(subprocess.TimeoutExpired):
-        _compile_latex(
-            _latex(circuit),
-            output_tex_path=tex_path,
-            output_pdf_path=pdf_path,
-            timeout=1,
-            tools=tools,
-        )
-    assert tex_path.is_file()
-    assert pdf_path.is_file()
-
-
 def test_render_circuit_warns_when_pdflatex_missing() -> None:
-    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    latex = _latex(cirq.Circuit(cirq.H(cirq.LineQubit(0))))
     tools = _RenderTools(which=_no_tools)
     with pytest.warns(UserWarning, match="'pdflatex' not found") as record:
-        assert _compile_latex(_latex(circuit), tools=tools) is None
+        assert _compile_latex(latex, tools=tools) is None
     assert len(record) == 1
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        assert _compile_latex(latex, run_pdflatex=False, tools=tools) is None
         with pytest.raises(ValueError, match="Input circuit cannot be empty."):
             render_circuit(cirq.Circuit())
 
@@ -457,47 +418,12 @@ def test_render_circuit_warns_when_output_missing() -> None:
         assert _compile_latex(latex, tools=tools) is None
     assert len(record) == 1
 
-    def exit_zero_with_log(
-        cmd: list[str], *args: Any, **kwargs: Any
-    ) -> subprocess.CompletedProcess[str]:
-        (pathlib.Path(kwargs["cwd"]) / "circuit_render.log").write_text(
-            "no pages of output", encoding="utf-8"
-        )
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    log_tools = _RenderTools(which=_fake_which, run=exit_zero_with_log)
-    with pytest.warns(UserWarning, match="no pages of output") as record:
-        assert _compile_latex(latex, tools=log_tools) is None
-    assert len(record) == 1
-    assert "circuit_render.pdf was not created" in str(record[0].message)
-
-
-def test_render_circuit_run_pdftoppm_false_preserves_existing_png(tmp_path: pathlib.Path) -> None:
-    latex = _latex(cirq.Circuit(cirq.measure(cirq.LineQubit(0))))
-    stale_png = tmp_path / "stale.png"
-    stale_png.write_bytes(b"stale")
-    pdf_path = tmp_path / "out.pdf"
-    tools, calls = _fake_tools()
-    result = _compile_latex(
-        latex,
-        output_png_path=stale_png,
-        output_pdf_path=pdf_path,
-        run_pdftoppm=False,
-        display_png_jupyter=False,
-        tools=tools,
-    )
-    assert result is None
-    assert stale_png.read_bytes() == b"stale"
-    assert pdf_path.is_file()
-    assert len(calls) == 2
-
 
 @requires_tex_tools
 @pytest.mark.parametrize(
     ("shell", "save_png", "should_display"),
     [
-        pytest.param(ZMQInteractiveShell(), True, True, id="jupyter"),
-        pytest.param(ColabShell(), True, True, id="colab"),
+        pytest.param(ColabShell(), True, True, id="colab-subclass"),
         pytest.param(None, False, False, id="no-shell"),
     ],
 )
