@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Convenience constructors for uniform undirected graph devices."""
+
 from __future__ import annotations
 
 from collections.abc import Hashable, Iterable, Mapping
@@ -25,11 +27,24 @@ from cirq.contrib.graph_device.hypergraph import UndirectedHypergraph
 def uniform_undirected_graph_device(
     edges: Iterable[Iterable[ops.Qid]], edge_label: UndirectedGraphDeviceEdge | None = None
 ) -> UndirectedGraphDevice:
-    """An undirected graph device all of whose edges are the same.
+    """An undirected graph device all of whose edges share the same label.
+
+    Each element of `edges` is converted to a `frozenset` of qubits and added to
+    the device graph (along with its constituent qubits as vertices) with label
+    `edge_label`.
 
     Args:
-        edges: The edges.
-        edge_label: The label to apply to all edges. Defaults to None.
+        edges: An iterable of qubit iterables specifying the hyperedges of the
+            device graph.
+        edge_label: The label to apply to every edge. Defaults to `None`. Pass
+            a `cirq.contrib.graph_device.graph_device.UndirectedGraphDeviceEdge`
+            instance (such as `UnconstrainedUndirectedGraphDeviceEdge` or a
+            `FixedDurationUndirectedGraphDeviceEdge(duration)` instance) if the
+            resulting device will be used to validate operations or query
+            durations.
+
+    Returns:
+        An `UndirectedGraphDevice` with the specified edges and uniform label.
     """
 
     labelled_edges: dict[Iterable[Hashable], Any] = {frozenset(edge): edge_label for edge in edges}
@@ -40,18 +55,26 @@ def uniform_undirected_graph_device(
 def uniform_undirected_linear_device(
     n_qubits: int, edge_labels: Mapping[int, UndirectedGraphDeviceEdge | None]
 ) -> UndirectedGraphDevice:
-    """A uniform, undirected graph device whose qubits are arranged
-    on a line.
+    """A uniform, undirected graph device whose qubits are arranged on a line.
 
-    Uniformity refers to the fact that all edges of the same size have the same
-    label.
+    Uniformity refers to the fact that all edges of the same size (arity) have
+    the same label. For each `(arity, label)` entry in `edge_labels`, every
+    contiguous group of `arity` qubits along `cirq.LineQubit.range(n_qubits)`
+    is added as an edge with that label. If `edge_labels` is empty (or every key
+    exceeds `n_qubits`), an empty device is returned.
 
     Args:
-        n_qubits: The number of qubits.
-        edge_labels: The labels to apply to all edges of a given size.
+        n_qubits: The number of `cirq.LineQubit`s on the line.
+        edge_labels: A mapping from edge arity (at least 1) to the edge label
+            applied to all contiguous edges of that size.
+
+    Returns:
+        An `UndirectedGraphDevice` over `cirq.LineQubit.range(n_qubits)` with
+        the specified uniform edge labels (or an empty device if `edge_labels`
+        is empty or no key is `<= n_qubits`).
 
     Raises:
-        ValueError: keys to edge_labels are not all at least 1.
+        ValueError: If any key in `edge_labels` is less than 1.
     """
 
     if edge_labels and (min(edge_labels) < 1):
