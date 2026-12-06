@@ -28,12 +28,8 @@ import pytest
 import sympy
 
 import cirq
-from cirq.contrib.quantikz.circuit_to_latex_quantikz import CircuitToQuantikz
-from cirq.contrib.quantikz.circuit_to_latex_render import (
-    _compile_latex,
-    _RenderTools,
-    render_circuit,
-)
+from cirq.contrib.quantikz import CircuitToQuantikz, render_circuit
+from cirq.contrib.quantikz.circuit_to_latex_render import _compile_latex, _RenderTools
 
 requires_pdflatex = pytest.mark.skipif(
     shutil.which("pdflatex") is None, reason="pdflatex not installed"
@@ -42,12 +38,28 @@ requires_tex_tools = pytest.mark.skipif(
     shutil.which("pdflatex") is None or shutil.which("pdftoppm") is None,
     reason="pdflatex and pdftoppm not installed",
 )
-_ZMQ_SHELL_CLS = type("ZMQInteractiveShell", (), {})
-_COLAB_SHELL_CLS = type("ColabShell", (_ZMQ_SHELL_CLS,), {})
+
+
+class ZMQInteractiveShell:
+    pass
+
+
+class ColabShell(ZMQInteractiveShell):
+    pass
 
 
 def _latex(circuit: cirq.Circuit, **kwargs: Any) -> str:
     return CircuitToQuantikz(circuit, **kwargs).generate_latex_document()
+
+
+def _fake_which(tool: str) -> str:
+    return f"/usr/bin/{tool}"
+
+
+def _debug_dir(capsys: pytest.CaptureFixture[str]) -> pathlib.Path:
+    match = re.fullmatch(r"\[Debug\] Working directory: (.+)", capsys.readouterr().out.strip())
+    assert match is not None
+    return pathlib.Path(match.group(1))
 
 
 def _no_tools(_: str) -> None:
@@ -78,7 +90,7 @@ def _fake_tools(
             (pathlib.Path(kwargs["cwd"]) / "circuit_render.png").write_bytes(b"\x89PNG")
         return result
 
-    tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=fake_run, env=env)
+    tools = _RenderTools(which=_fake_which, run=fake_run, env=env)
     return tools, calls
 
 
@@ -98,22 +110,26 @@ def test_render_circuit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[st
     tex_path = tmp_path / "nested" / "my_circuit.tex"
     pdf_path = tmp_path / "nested" / "my_circuit.pdf"
 
-    result = render_circuit(
-        circuit,
-        output_png_path=out_dir,
-        output_tex_path=tex_path,
-        output_pdf_path=pdf_path,
-        fold_at=2,
-        debug=True,
-        wire_labels="qid",
-        display_png_jupyter=False,
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = render_circuit(
+            circuit,
+            output_png_path=out_dir,
+            output_tex_path=tex_path,
+            output_pdf_path=pdf_path,
+            dpi=150,
+            timeout=60,
+            fold_at=2,
+            debug=True,
+            wire_labels="qid",
+            display_png_jupyter=False,
+        )
     expected_png = out_dir / "circuit_render.png"
     assert result == str(expected_png.resolve())
-    assert expected_png.is_file()
+    assert expected_png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert tex_path.is_file()
-    assert pdf_path.is_file()
-    assert re.fullmatch(r"\[Debug\] Working directory: .+", capsys.readouterr().out.strip())
+    assert pdf_path.read_bytes().startswith(b"%PDF-")
+    assert not _debug_dir(capsys).exists()
 
 
 @requires_pdflatex
@@ -130,15 +146,17 @@ def test_render_circuit_ignores_tex_env_overrides(tmp_path: pathlib.Path) -> Non
         "TEXINPUTS": f"{hijack_dir}{os.pathsep}",
     }
 
-    result = _compile_latex(
-        _latex(circuit),
-        output_pdf_path=pdf_path,
-        run_pdftoppm=False,
-        display_png_jupyter=False,
-        tools=_RenderTools(env=env),
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = _compile_latex(
+            _latex(circuit),
+            output_pdf_path=pdf_path,
+            run_pdftoppm=False,
+            display_png_jupyter=False,
+            tools=_RenderTools(env=env),
+        )
     assert result is None
-    assert pdf_path.is_file()
+    assert pdf_path.read_bytes().startswith(b"%PDF-")
     assert not ignored_texmf.exists()
 
 
@@ -170,7 +188,7 @@ def test_render_circuit_compiles_escaped_and_styled_latex(tmp_path: pathlib.Path
             },
         )
     assert result is None
-    assert pdf_path.is_file()
+    assert pdf_path.read_bytes().startswith(b"%PDF-")
 
 
 @requires_tex_tools
@@ -187,11 +205,12 @@ def test_render_circuit_without_ipython(tmp_path: pathlib.Path) -> None:
         assert _compile_latex(latex, tools=tools) is None
         result = _compile_latex(latex, output_png_path=png_path, tools=tools)
     assert result == str(png_path.resolve())
-    assert png_path.is_file()
+    assert png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
-    circuit = cirq.Circuit(cirq.rx(0.5).on(cirq.LineQubit(0)))
+    q0, q1 = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(cirq.rx(0.5).on(q0), cirq.X(q1) ** 0.12345)
     tex_path = tmp_path / "out.tex"
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -205,12 +224,40 @@ def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
     assert result == tex_path.read_text(encoding="utf-8")
     assert r"\begin{quantikz}" in result
 
-    tex_path_angles = tmp_path / "angles.tex"
-    angles_result = render_circuit(
-        circuit, output_tex_path=tex_path_angles, run_pdflatex=False, float_precision_angles=3
+    forwarded = render_circuit(
+        circuit,
+        output_tex_path=tmp_path / "forwarded.tex",
+        run_pdflatex=False,
+        gate_styles={"Rx": "style={fill=red!20}"},
+        quantikz_options="row sep=0.5em",
+        fold_at=1,
+        wire_labels="index",
+        gate_name_map={"Rx": r"\tilde{R}_x"},
+        float_precision_exps=3,
+        float_precision_angles=3,
+        qubit_order=[q1, q0],
+        custom_preamble="% custom-pre",
+        custom_postamble="% custom-post",
     )
-    assert isinstance(angles_result, str)
-    assert r"R_{X}(0.159\pi)" in angles_result
+    assert isinstance(forwarded, str)
+    assert r"\begin{quantikz}[row sep=0.5em]" in forwarded
+    assert r"\gate[style={fill=red!20}]{\tilde{R}_x(0.159\pi)}" in forwarded
+    assert r"\gate{X^{0.123}}" in forwarded
+    assert r"\rstick{$0$}" in forwarded
+    assert "% custom-pre" in forwarded
+    assert "% custom-post" in forwarded
+    assert forwarded.index(r"\lstick{$0$}") < forwarded.index(r"\lstick{$1$}")
+    assert forwarded.index(r"\gate{X^{0.123}}") < forwarded.index(r"\tilde{R}_x")
+
+    no_params = render_circuit(
+        circuit,
+        output_tex_path=tmp_path / "no_params.tex",
+        run_pdflatex=False,
+        show_parameters=False,
+    )
+    assert isinstance(no_params, str)
+    assert r"\gate[style={fill=green!20}]{R_{X}}" in no_params
+    assert "0.16" not in no_params
 
 
 @pytest.mark.parametrize("run_pdflatex", [False, True])
@@ -224,14 +271,10 @@ def test_render_circuit_cleanup(capsys: pytest.CaptureFixture[str]) -> None:
     circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
 
     render_circuit(circuit, run_pdflatex=False, cleanup=True, debug=True)
-    match = re.fullmatch(r"\[Debug\] Working directory: (.+)", capsys.readouterr().out.strip())
-    assert match is not None
-    assert not pathlib.Path(match.group(1)).exists()
+    assert not _debug_dir(capsys).exists()
 
     render_circuit(circuit, run_pdflatex=False, cleanup=False, debug=True)
-    match = re.fullmatch(r"\[Debug\] Working directory: (.+)", capsys.readouterr().out.strip())
-    assert match is not None
-    kept_dir = pathlib.Path(match.group(1))
+    kept_dir = _debug_dir(capsys)
     try:
         assert (kept_dir / "circuit_render.tex").is_file()
     finally:
@@ -272,7 +315,7 @@ def test_render_circuit_pdflatex_pass2_unlinks_stale_log() -> None:
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         return subprocess.CompletedProcess(cmd, 1, stdout="pass 2 error", stderr="")
 
-    tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=fail_pass_2)
+    tools = _RenderTools(which=_fake_which, run=fail_pass_2)
     with pytest.warns(UserWarning, match="pass 2 error") as record:
         assert _compile_latex(_latex(circuit), tools=tools) is None
     assert len(record) == 1
@@ -345,7 +388,7 @@ def test_render_circuit_warns_when_pdftoppm_missing(tmp_path: pathlib.Path) -> N
             is None
         )
     assert len(record) == 1
-    assert pdf_path.is_file()
+    assert pdf_path.read_bytes().startswith(b"%PDF-")
 
 
 def test_render_circuit_subprocess_invocations() -> None:
@@ -354,14 +397,19 @@ def test_render_circuit_subprocess_invocations() -> None:
     tools, calls = _fake_tools(env={})
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert _compile_latex(latex, display_png_jupyter=False, tools=tools) is None
+        assert (
+            _compile_latex(latex, dpi=150, timeout=45, display_png_jupyter=False, tools=tools)
+            is None
+        )
     (cmd1, kw1), (cmd2, kw2), (cmd3, kw3) = calls
     for cmd, kw in ((cmd1, kw1), (cmd2, kw2)):
         assert "-no-shell-escape" in cmd
         assert "-shell-escape" not in cmd
         assert cmd[-3:] == ["-output-directory", ".", "./circuit_render.tex"]
+        assert kw["timeout"] == 45
         assert kw["env"]["SOURCE_DATE_EPOCH"] == "0"
-    assert cmd3[-2:] == ["circuit_render.pdf", "circuit_render"]
+    assert cmd3[1:] == ["-png", "-r", "150", "-singlefile", "circuit_render.pdf", "circuit_render"]
+    assert kw3["timeout"] == 45
     assert kw3["env"]["SOURCE_DATE_EPOCH"] == "0"
 
     tools, calls = _fake_tools(env={"SOURCE_DATE_EPOCH": "12345"})
@@ -385,7 +433,7 @@ def test_render_circuit_warns_when_output_missing() -> None:
         )
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-    log_tools = _RenderTools(which=lambda tool: f"/usr/bin/{tool}", run=exit_zero_with_log)
+    log_tools = _RenderTools(which=_fake_which, run=exit_zero_with_log)
     with pytest.warns(UserWarning, match="no pages of output") as record:
         assert _compile_latex(latex, tools=log_tools) is None
     assert len(record) == 1
@@ -416,8 +464,8 @@ def test_render_circuit_run_pdftoppm_false_preserves_existing_png(tmp_path: path
 @pytest.mark.parametrize(
     ("shell", "save_png", "should_display"),
     [
-        pytest.param(_ZMQ_SHELL_CLS(), True, True, id="jupyter"),
-        pytest.param(_COLAB_SHELL_CLS(), True, True, id="colab"),
+        pytest.param(ZMQInteractiveShell(), True, True, id="jupyter"),
+        pytest.param(ColabShell(), True, True, id="colab"),
         pytest.param(None, False, False, id="no-shell"),
     ],
 )
