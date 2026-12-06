@@ -16,8 +16,9 @@
 
 The main class in this module is `CircuitDag`, a `networkx.DiGraph` whose nodes
 hold the operations of a circuit and whose edges record which operations must
-be applied before which others.  By default, the order of two operations
-matters only if they act on a common qubit.  This representation is useful for
+be applied before which others.  By default, two operations are directly
+ordered when they act on a common qubit; the graph also contains every ordering
+that follows from those by transitivity.  This representation is useful for
 tasks that depend on the ordering constraints between operations rather than on
 the moment structure of a circuit, such as reordering or routing operations.
 
@@ -32,12 +33,12 @@ For example:
 >>> q0, q1, q2 = cirq.LineQubit.range(3)
 >>> circuit = cirq.Circuit(cirq.H(q0), cirq.CNOT(q0, q1), cirq.X(q2), cirq.CZ(q1, q2))
 >>> dag = circuitdag.CircuitDag.from_circuit(circuit)
->>> for before, after in dag.edges:
-...     print(f'{before.val} precedes {after.val}')
+>>> for line in sorted(f'{before.val} precedes {after.val}' for before, after in dag.edges):
+...     print(line)
+CNOT(q(0), q(1)) precedes CZ(q(1), q(2))
 H(q(0)) precedes CNOT(q(0), q(1))
 H(q(0)) precedes CZ(q(1), q(2))
 X(q(2)) precedes CZ(q(1), q(2))
-CNOT(q(0), q(1)) precedes CZ(q(1), q(2))
 >>> print(dag.to_circuit())
 0: ───H───@───────
           │

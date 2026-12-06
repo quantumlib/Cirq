@@ -78,18 +78,26 @@ class CircuitDag(networkx.DiGraph):
     application order between two operations.  The first must be applied before
     the second.
 
-    The graph is maximalist (transitive completion).  That is, if operation A
-    must be applied before B, and B before C, then the graph contains the edge
-    (A, C) in addition to the edges (A, B) and (B, C).
+    Graphs built with `append`, `from_ops`, or `from_circuit` are transitively
+    closed: if operation A must be applied before B, and B before C, then the
+    graph contains the edge (A, C) in addition to (A, B) and (B, C).  This is
+    not enforced when a graph is built or changed by other means, such as
+    `incoming_graph_data` or `add_edge`.
 
-    The `can_reorder` predicate decides which pairs of operations need an edge.
-    By default, two operations can be reordered only if they have no qubits in
-    common.  The graph does not store the moment structure of a circuit.
+    The `can_reorder` predicate decides which pairs of operations are directly
+    ordered; the remaining edges follow by transitivity.  By default, two
+    operations can be reordered only if they have no qubits in common.  The
+    default predicate does not account for dependencies through measurement
+    keys, such as classically controlled operations; supply a custom
+    `can_reorder` for circuits that use them.  The graph does not store the
+    moment structure of a circuit.
 
     Because CircuitDag is a subclass of `networkx.DiGraph`, the NetworkX graph
-    methods and algorithms can be used with it.  Two CircuitDags are equal if
-    their graphs are isomorphic and the corresponding nodes contain equal
-    operations.
+    methods and algorithms can be used with it.  Note that graphs made by
+    inherited methods such as `copy()` use the default `can_reorder` predicate,
+    not the predicate of the original graph.  Two CircuitDags are equal if and
+    only if their graphs are isomorphic and the corresponding nodes contain
+    equal operations; their `can_reorder` predicates are not compared.
 
     For example, the order of the first two operations below does not matter
     because they act on different qubits:
@@ -119,9 +127,10 @@ class CircuitDag(networkx.DiGraph):
 
         Args:
             incoming_graph_data: Data to initialize the graph.  This can be any
-                value supported by networkx.DiGraph() e.g. an edge list or
-                another graph.  If it is another CircuitDag, its `can_reorder`
-                predicate is not copied; pass it explicitly if it is needed.
+                value supported by networkx.DiGraph(), e.g., an edge list or
+                another graph, whose nodes are operations wrapped in `Unique`.
+                If it is another CircuitDag, its `can_reorder` predicate is not
+                copied; pass it explicitly if it is needed.
             can_reorder: A predicate that determines if two operations may be
                 reordered.  Graph edges are created for pairs of operations
                 where this returns False.  It is called with the earlier
@@ -185,7 +194,7 @@ class CircuitDag(networkx.DiGraph):
         return dag
 
     def append(self, op: cirq.Operation) -> None:
-        """Adds an operation to the graph after all the existing operations.
+        """Adds an operation as if it were applied after all existing operations.
 
         An edge to the new node is added from each existing node whose operation
         cannot be reordered with `op`, and from all predecessors of those nodes.
@@ -291,7 +300,8 @@ class CircuitDag(networkx.DiGraph):
         """Finds all nodes before blocking ones.
 
         A node is produced if its operation is not blocking and no blocking
-        operation must be applied before it.
+        operation must be applied before it.  This relies on the graph being
+        transitively closed.
 
         Args:
             is_blocker: The predicate that indicates whether or not an operation is blocking.
