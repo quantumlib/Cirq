@@ -80,9 +80,12 @@ class CircuitDag(networkx.DiGraph):
 
     Graphs built with `append`, `from_ops`, or `from_circuit` are transitively
     closed: if operation A must be applied before B, and B before C, then the
-    graph contains the edge (A, C) in addition to (A, B) and (B, C).  This is
-    not enforced when a graph is built or changed by other means, such as
-    `incoming_graph_data` or `add_edge`.
+    graph contains the edge (A, C) in addition to (A, B) and (B, C).  Neither
+    this property nor the absence of cycles is enforced when a graph is built
+    or changed by other means, such as `incoming_graph_data` or `add_edge`.
+    Methods that order the nodes (`ordered_nodes`, `all_operations`,
+    `to_circuit`, and `findall_nodes_until_blocked`) do not terminate if the
+    graph contains a cycle.
 
     The `can_reorder` predicate decides which pairs of operations are directly
     ordered; the remaining edges follow by transitivity.  By default, two
@@ -93,11 +96,12 @@ class CircuitDag(networkx.DiGraph):
     moment structure of a circuit.
 
     Because CircuitDag is a subclass of `networkx.DiGraph`, the NetworkX graph
-    methods and algorithms can be used with it.  Note that graphs made by
-    inherited methods such as `copy()` use the default `can_reorder` predicate,
-    not the predicate of the original graph.  Two CircuitDags are equal if and
-    only if their graphs are isomorphic and the corresponding nodes contain
-    equal operations; their `can_reorder` predicates are not compared.
+    methods and algorithms can be used with it.  Note that CircuitDags made by
+    inherited methods such as `copy()`, `reverse()`, and `subgraph()` use the
+    default `can_reorder` predicate, not the predicate of the original graph.
+    Two CircuitDags are equal if and only if their graphs are isomorphic and
+    the corresponding nodes contain equal operations; their `can_reorder`
+    predicates are not compared.
 
     For example, the order of the first two operations below does not matter
     because they act on different qubits:
@@ -113,6 +117,11 @@ class CircuitDag(networkx.DiGraph):
     0: ───H───@───
               │
     1: ───X───X───
+
+    Attributes:
+        can_reorder: Predicate taking two operations `(earlier, later)` and
+            returning whether they may be reordered when adding operations
+            with `append`.  Defaults to `CircuitDag.disjoint_qubits`.
     """
 
     disjoint_qubits = staticmethod(_disjoint_qubits)
@@ -127,15 +136,19 @@ class CircuitDag(networkx.DiGraph):
 
         Args:
             incoming_graph_data: Data to initialize the graph.  This can be any
-                value supported by networkx.DiGraph(), e.g., an edge list or
-                another graph, whose nodes are operations wrapped in `Unique`.
-                If it is another CircuitDag, its `can_reorder` predicate is not
-                copied; pass it explicitly if it is needed.
+                value supported by `networkx.DiGraph()`, e.g., an edge list or
+                another graph.  Its nodes must be `Unique` instances that wrap
+                operations; this is not checked.  If it is another CircuitDag,
+                its `can_reorder` predicate is not copied; pass it explicitly
+                if it is needed.
             can_reorder: A predicate that determines if two operations may be
-                reordered.  Graph edges are created for pairs of operations
-                where this returns False.  It is called with the earlier
-                operation as the first argument and the later operation as the
-                second argument.
+                reordered when operations are added with `append` (or via
+                `from_ops` / `from_circuit`).  Direct edges are created for pairs
+                of operations where this returns False; further edges are added
+                to keep the graph transitively closed.  It is called with the
+                earlier operation as the first argument and the later operation
+                as the second argument.  It is not applied to
+                `incoming_graph_data`.
 
                 The default predicate allows reordering only when the operations
                 don't share common qubits.
@@ -197,7 +210,9 @@ class CircuitDag(networkx.DiGraph):
         """Adds an operation as if it were applied after all existing operations.
 
         An edge to the new node is added from each existing node whose operation
-        cannot be reordered with `op`, and from all predecessors of those nodes.
+        cannot be reordered with `op`, and from all direct predecessors of those
+        nodes (preserving transitive closure when the graph is already
+        transitively closed).
 
         Args:
             op: The operation to add.
@@ -273,7 +288,7 @@ class CircuitDag(networkx.DiGraph):
         """Returns an iterator over the operations in the graph.
 
         The operations are produced in the order given by `ordered_nodes`,
-        which is an order in which they can be applied.
+        which respects every ordering constraint recorded in the graph.
         """
         return (node.val for node in self.ordered_nodes())
 
@@ -285,9 +300,13 @@ class CircuitDag(networkx.DiGraph):
         """Converts the graph to a circuit.
 
         The operations are inserted in the order given by `all_operations`
-        using `cirq.InsertStrategy.EARLIEST`.  If the graph was created from a
-        circuit, the result can have different moments than that circuit
-        because the graph does not store the moment structure.
+        using `cirq.InsertStrategy.EARLIEST`, which places each operation in
+        the earliest moment allowed by its qubits and measurement keys.  An
+        ordering that a custom `can_reorder` imposes between operations that
+        share neither is therefore not reflected in the moments of the result.
+        If the graph was created from a circuit, the result can have different
+        moments than that circuit because the graph does not store the moment
+        structure.
 
         Returns:
             A circuit containing the operations in the graph.
