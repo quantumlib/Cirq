@@ -12,54 +12,150 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-r"""Provides tools for rendering Cirq circuits as Quantikz LaTeX diagrams.
+"""Provides tools for rendering Cirq circuits as Quantikz LaTeX diagrams.
 
-This module offers a high-level interface for converting `cirq.Circuit` objects
-into visually appealing quantum circuit diagrams using the `quantikz` LaTeX package.
-It extends the functionality of `CircuitToQuantikz` by handling the full rendering
-pipeline: generating LaTeX, compiling it to PDF using `pdflatex`, and converting
-the PDF to a PNG image using `pdftoppm`.
+This module offers a high-level interface, `render_circuit`, for converting
+`cirq.AbstractCircuit` objects into quantum circuit diagrams using
+`CircuitToQuantikz`, compiling the LaTeX to PDF with `pdflatex`, and converting
+the PDF to PNG with `pdftoppm`.
 
-The primary function, `render_circuit`, streamlines this process, allowing users
-to easily generate and optionally display circuit diagrams in environments like
-Jupyter notebooks. It provides extensive customization options for the output
-format, file paths, and rendering parameters, including direct control over
-gate styling, circuit folding, and qubit labeling through arguments passed
-to the underlying `CircuitToQuantikz` converter.
-
-Note: the creation of PDF or PNG output is done by invoking external software
-that must be installed separately on the user's system. The programs are
-`pdflatex` (included in many TeX distributions) and `pdftoppm` (part of the
-"poppler-utils" software package).
+Note: PDF and PNG creation invokes external software that must be installed
+separately on the user's system: `pdflatex` (from a TeX distribution) and
+`pdftoppm` (from `poppler-utils`).
 """
 
 from __future__ import annotations
 
+import dataclasses
+import importlib
 import os
 import pathlib
 import shutil
 import subprocess
 import tempfile
-import traceback
 import warnings
-from pathlib import Path
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, TYPE_CHECKING
 
-from IPython import get_ipython
-from IPython.display import display, Image
+from cirq import ops
+from cirq.contrib.quantikz import circuit_to_latex_quantikz
 
-# Import individual Cirq packages as recommended for internal Cirq code
-from cirq import circuits, ops
+if TYPE_CHECKING:
+    from IPython.display import Image
 
-# Use absolute import for the sibling module
-from cirq.contrib.quantikz.circuit_to_latex_quantikz import CircuitToQuantikz
+    import cirq
 
 
-# =============================================================================
-# High-Level Wrapper Function
-# =============================================================================
-def render_circuit(
-    circuit: circuits.Circuit,
+@dataclasses.dataclass(frozen=True)
+class _RenderTools:
+    """External tool hooks used by `_compile_latex`, overridable in tests."""
+
+    which: Callable[[str], str | None] = shutil.which
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    env: Mapping[str, str] = dataclasses.field(default_factory=lambda: os.environ)
+    import_module: Callable[[str], Any] = importlib.import_module
+
+
+_DEFAULT_TOOLS = _RenderTools()
+_MAX_DETAIL_CHARS = 2000
+
+_PDFLATEX_MISSING = (
+    "'pdflatex' not found. Cannot compile LaTeX. "
+    "Please install a LaTeX distribution (e.g., TeX Live, MiKTeX) "
+    "and ensure pdflatex is in your PATH. "
+    "On Ubuntu/Debian: `sudo apt-get install texlive-latex-extra texlive-science` "
+    "(or `texlive-full`). "
+    "On macOS: `brew install --cask mactex` (or `brew install texlive`). "
+    "On Windows: install MiKTeX or TeX Live."
+)
+
+_PDFTOPPM_MISSING = (
+    "'pdftoppm' not found. Cannot convert PDF to PNG. "
+    "This tool is part of the Poppler utilities. "
+    "On Ubuntu/Debian: `sudo apt-get install poppler-utils`. "
+    "On macOS: `brew install poppler`. "
+    "On Windows: install Poppler for Windows and add its `bin` directory to PATH."
+)
+
+
+def _find(tool: str, missing_message: str, tools: _RenderTools) -> str | None:
+    path = tools.which(tool)
+    if path is None:
+        warnings.warn(missing_message)
+    return path
+
+
+def _format_output_details(
+    result: subprocess.CompletedProcess[str], log_file: pathlib.Path | None
+) -> str:
+    log_text = (
+        log_file.read_text(encoding="utf-8", errors="replace")
+        if log_file is not None and log_file.is_file()
+        else ""
+    )
+    primary = log_text.strip() or (result.stdout or "")
+    details = "\n".join(
+        stripped[-_MAX_DETAIL_CHARS:]
+        for text in (primary, result.stderr)
+        if (stripped := (text or "").strip())
+    )
+    return f":\n{details}" if details else "."
+
+
+def _run(
+    command: list[str],
+    output: pathlib.Path,
+    timeout: int,
+    tools: _RenderTools,
+    *,
+    log_file: pathlib.Path | None = None,
+) -> bool:
+    """Runs a command in the directory of its output file and returns whether it succeeded."""
+    if log_file is not None:
+        log_file.unlink(missing_ok=True)
+    result = tools.run(
+        command,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=output.parent,
+        timeout=timeout,
+        # Make the output reproducible, i.e., independent of its creation time.
+        env={"SOURCE_DATE_EPOCH": "0", **tools.env},
+    )
+    tool = pathlib.Path(command[0]).stem
+    if result.returncode:
+        problem = f"failed with exit code {result.returncode}"
+    elif not output.is_file():
+        problem = f"completed, but {output.name} was not created"
+    else:
+        return True
+    warnings.warn(f"{tool} {problem}{_format_output_details(result, log_file)}")
+    return False
+
+
+def _copy(source: pathlib.Path, destination: pathlib.Path | str) -> pathlib.Path:
+    destination = pathlib.Path(destination).expanduser().resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    return pathlib.Path(shutil.copy2(source, destination))
+
+
+def _ipython_image(png_path: pathlib.Path, tools: _RenderTools) -> Image | None:
+    try:
+        ipython = tools.import_module("IPython")
+        display = tools.import_module("IPython.display")
+    except ImportError:
+        return None
+    image = display.Image(data=png_path.read_bytes(), format="png")
+    shell = ipython.get_ipython()
+    if any(cls.__name__ == "ZMQInteractiveShell" for cls in type(shell).__mro__):
+        display.display(image)
+    return image
+
+
+def _compile_latex(
+    latex: str,
+    *,
     output_png_path: pathlib.Path | str | None = None,
     output_pdf_path: pathlib.Path | str | None = None,
     output_tex_path: pathlib.Path | str | None = None,
@@ -70,356 +166,188 @@ def render_circuit(
     cleanup: bool = True,
     debug: bool = False,
     timeout: int = 120,
-    # Carried over CircuitToQuantikz args
-    gate_styles: dict[str, str] | None = None,
+    tools: _RenderTools = _DEFAULT_TOOLS,
+) -> str | Image | None:
+    pdflatex = _find("pdflatex", _PDFLATEX_MISSING, tools) if run_pdflatex else None
+    fallback = latex if output_tex_path else None
+
+    with tempfile.TemporaryDirectory(delete=cleanup) as tmp_dir:
+        if debug:
+            print(f"[Debug] Working directory: {tmp_dir}")
+        tex = pathlib.Path(tmp_dir, "circuit_render.tex")
+        pdf = tex.with_suffix(".pdf")
+        png = tex.with_suffix(".png")
+        tex.write_text(latex, encoding="utf-8")
+        if output_tex_path:
+            _copy(tex, output_tex_path)
+        if not pdflatex:
+            return fallback
+
+        command = [
+            pdflatex,
+            "-no-shell-escape",  # Block \write18 shell execution (TeX can still read files).
+            "-interaction=nonstopmode",
+            "-halt-on-error",
+            "-output-directory",
+            ".",
+            # Leading "./" pins TeX to cwd instead of searching TEXINPUTS.
+            f"./{tex.name}",
+        ]
+        # Run pdflatex twice for correct cross-references and layout.
+        for _ in range(2):
+            if not _run(command, pdf, timeout, tools, log_file=tex.with_suffix(".log")):
+                return None
+        if output_pdf_path:
+            _copy(pdf, output_pdf_path)
+
+        if not run_pdftoppm or not (pdftoppm := _find("pdftoppm", _PDFTOPPM_MISSING, tools)):
+            return fallback
+        pdftoppm_cmd = [pdftoppm, "-png", "-r", str(dpi), "-singlefile", pdf.name, tex.stem]
+        if not _run(pdftoppm_cmd, png, timeout, tools):
+            return fallback
+        saved_png = _copy(png, output_png_path) if output_png_path else None
+        # Load the Image before TemporaryDirectory deletes temp files.
+        if display_png_jupyter and (image := _ipython_image(png, tools)) is not None:
+            return image
+        return str(saved_png) if saved_png is not None else fallback
+
+
+def render_circuit(
+    circuit: cirq.AbstractCircuit,
+    output_png_path: pathlib.Path | str | None = None,
+    output_pdf_path: pathlib.Path | str | None = None,
+    output_tex_path: pathlib.Path | str | None = None,
+    dpi: int = 300,
+    run_pdflatex: bool = True,
+    run_pdftoppm: bool = True,
+    display_png_jupyter: bool = True,
+    cleanup: bool = True,
+    debug: bool = False,
+    timeout: int = 120,
+    gate_styles: Mapping[str, str] | None = None,
     quantikz_options: str | None = None,
     fold_at: int | None = None,
     wire_labels: str = "qid",
     show_parameters: bool = True,
-    gate_name_map: dict[str, str] | None = None,
+    gate_name_map: Mapping[str, str] | None = None,
     float_precision_exps: int = 2,
-    qubit_order: ops.QubitOrderOrList = ops.QubitOrder.DEFAULT,
-    **kwargs: Any,
+    qubit_order: cirq.QubitOrderOrList = ops.QubitOrder.DEFAULT,
+    float_precision_angles: int = 2,
+    custom_preamble: str = "",
+    custom_postamble: str = "",
 ) -> str | Image | None:
     r"""Renders a Cirq circuit to a LaTeX diagram, compiles it, and optionally displays it.
 
-    This function takes a `cirq.Circuit` object, converts it into a Quantikz
-    LaTeX string, compiles the LaTeX into a PDF, and then converts the PDF
-    into a PNG image. It can optionally save these intermediate and final
-    files and display the PNG in a Jupyter environment.
+    A warning is issued if `pdflatex` or `pdftoppm` is requested but not found,
+    fails, or does not produce its output file.
+
+    Note:
+        `pdflatex` runs with `-no-shell-escape`, which blocks shell execution
+        (`\write18`) but does not prevent TeX file reads (e.g., `\input`).
+        Gate names, `sympy.Symbol` names, `gate_name_map`, `custom_preamble`,
+        and `custom_postamble` are emitted as raw LaTeX, so only render
+        trusted circuits.
 
     Args:
-        circuit: The `cirq.Circuit` object to be rendered.
-        output_png_path: Optional path to save the generated PNG image. If
-            `None`, the PNG is only kept in a temporary directory (if
-            `cleanup` is `True`) or not generated if `run_pdftoppm` is `False`.
-        output_pdf_path: Optional path to save the generated PDF document.
-        output_tex_path: Optional path to save the generated LaTeX source file.
-        dpi: The DPI (dots per inch) for the output PNG image. Higher DPI
-            results in a larger and higher-resolution image.
-        run_pdflatex: If `True`, `pdflatex` is executed to compile the LaTeX
-            file into a PDF. Requires `pdflatex` to be installed and in PATH.
-        run_pdftoppm: If `True`, `pdftoppm` (from poppler-utils) is executed
-            to convert the PDF into a PNG image. Requires `pdftoppm` to be
-            installed and in PATH. This option is ignored if `run_pdflatex`
-            is `False`.
-        display_png_jupyter: If `True` and running in a Jupyter environment,
-            the generated PNG image will be displayed directly in the output
-            cell.
-        cleanup: If `True`, temporary files and directories created during
-            the process (LaTeX, log, aux, PDF, temporary PNGs) will be removed.
-            If `False`, they are kept for debugging.
-        debug: If `True`, prints additional debugging information to the console.
-        timeout: Maximum time in seconds to wait for `pdflatex` and `pdftoppm`
-            commands to complete.
-        gate_styles: An optional dictionary mapping gate names (strings) to
-            Quantikz style options (strings). These styles are applied to
-            the generated gates. If `None`, `GATE_STYLES_COLORFUL1` is used.
-            Passed to `CircuitToQuantikz`.
-        quantikz_options: An optional string of global options to pass to the
-            `quantikz` environment (e.g., `"[row sep=0.5em]"`). Passed to
-            `CircuitToQuantikz`.
-        fold_at: An optional integer specifying the number of moments after
-            which the circuit should be folded into a new line in the LaTeX
-            output. If `None`, the circuit is not folded. Passed to `CircuitToQuantikz`.
-        wire_labels: A string specifying how qubit wire labels should be
-            rendered. Passed to `CircuitToQuantikz`.
-        show_parameters: A Boolean indicating whether gate parameters (e.g.,
-            exponents for `XPowGate`, angles for `Rx`) should be displayed
-            in the gate labels. Passed to `CircuitToQuantikz`.
-        gate_name_map: An optional dictionary mapping Cirq gate names (strings)
-            to custom LaTeX strings for rendering. This allows renaming gates
-            in the output. Passed to `CircuitToQuantikz`.
-        float_precision_exps: An integer specifying the number of decimal
-            places for formatting floating-point exponents. Passed to `CircuitToQuantikz`.
-        qubit_order: The order of the qubit lines in the rendered diagram.
-        **kwargs: Additional keyword arguments passed directly to the
-            `CircuitToQuantikz` constructor. Refer to `CircuitToQuantikz` for
-            available options. Note that explicit arguments in `render_circuit`
-            will override values provided via `**kwargs`.
+        circuit: The `cirq.AbstractCircuit` object to render.
+        output_png_path: Optional file or existing directory path to save the
+            generated PNG image (directories receive `circuit_render.png`).
+        output_pdf_path: Optional file or existing directory path to save the
+            generated PDF document (directories receive `circuit_render.pdf`).
+        output_tex_path: Optional file or existing directory path to save the
+            generated LaTeX source file (directories receive
+            `circuit_render.tex`). Written before `pdflatex` runs so the `.tex`
+            source is available if compilation fails.
+        dpi: Resolution (dots per inch) for the output PNG image.
+        run_pdflatex: If `True`, compile the LaTeX file to PDF with `pdflatex`.
+        run_pdftoppm: If `True`, convert the PDF to PNG with `pdftoppm`.
+            Ignored if `run_pdflatex` is `False`.
+        display_png_jupyter: Whether to return the PNG as an
+            `IPython.display.Image` (displaying it inline in Jupyter notebooks).
+            Ignored if IPython is not installed.
+        cleanup: If `True`, remove temporary files created during rendering.
+            If `False`, keep them for debugging (pass `debug=True` to print
+            their location).
+        debug: If `True`, print the temporary working directory path.
+        timeout: Maximum time in seconds for each `pdflatex` or `pdftoppm`
+            subprocess invocation (`pdflatex` runs twice).
+        gate_styles: Custom gate styles (replaces `GATE_STYLES_COLORFUL`);
+            see `CircuitToQuantikz`.
+        quantikz_options: Global `quantikz` environment options
+            (e.g., `"row sep=0.5em"`); see `CircuitToQuantikz`.
+        fold_at: Number of moments per folded row; see `CircuitToQuantikz`.
+        wire_labels: Wire label mode (`"q"`, `"index"`, or `"qid"`);
+            see `CircuitToQuantikz`.
+        show_parameters: Whether to display gate parameters;
+            see `CircuitToQuantikz`.
+        gate_name_map: Custom gate label overrides; see `CircuitToQuantikz`.
+        float_precision_exps: Decimal places for floating-point exponents;
+            see `CircuitToQuantikz`.
+        qubit_order: Wire ordering for the circuit qubits;
+            see `CircuitToQuantikz`.
+        float_precision_angles: Decimal places for floating-point gate angles
+            and parameters; see `CircuitToQuantikz`.
+        custom_preamble: Custom LaTeX code inserted into the preamble;
+            see `CircuitToQuantikz`.
+        custom_postamble: Custom LaTeX code inserted before
+            `\end{document}`; see `CircuitToQuantikz`.
 
     Returns:
-        An `IPython.display.Image` object if `display_png_jupyter` is `True`
-        and running in a Jupyter environment, and the PNG was successfully
-        generated. Otherwise, returns the string path to the saved PNG if
-        `output_png_path` was provided and successful, or `None` if no PNG
-        was generated or displayed.
+        The PNG as an `IPython.display.Image` if it was generated,
+        `display_png_jupyter` is `True`, and IPython is installed. Otherwise,
+        the path of the saved PNG if it was generated and `output_png_path`
+        was given. Otherwise, the LaTeX source if `output_tex_path` was given.
+        Otherwise `None`. `None` is also returned when `pdflatex` fails.
 
     Raises:
-        warnings.warn: If `pdflatex` or `pdftoppm` executables are not found
-            when their respective `run_` flags are `True`.
+        ValueError: If `circuit` is empty, contains no qubits, or contains
+            unsupported operations.
+        subprocess.TimeoutExpired: If a `pdflatex` or `pdftoppm` subprocess
+            exceeds `timeout` seconds.
 
     Example:
         >>> import cirq
         >>> import numpy as np
         >>> from cirq.contrib.quantikz import render_circuit
-        >>> q0, q1, q2 = cirq.LineQubit.range(3)
+        >>> q0, q1 = cirq.LineQubit.range(2)
         >>> circuit = cirq.Circuit(
         ...     cirq.H(q0),
         ...     cirq.CNOT(q0, q1),
-        ...     cirq.rx(0.25*np.pi).on(q1),
-        ...     cirq.measure(q0, q1, key='result')
+        ...     cirq.rx(0.25 * np.pi).on(q1),
+        ...     cirq.measure(q0, q1, key='result'),
         ... )
-        >>> # Render and display in Jupyter (if available), optionally saving to a file.
-        >>> img_or_path = render_circuit(
+        >>> img = render_circuit(
         ...     circuit,
-        ...     # output_png_path="my_circuit.png",
         ...     fold_at=2,
         ...     wire_labels="qid",
         ...     quantikz_options="column sep=0.7em",
-        ...     show_parameters=False # Example of new parameter
+        ...     show_parameters=False,
         ... )
-        >>> # To view the saved PNG outside Jupyter:
-        >>> # import matplotlib.pyplot as plt
-        >>> # import matplotlib.image as mpimg
-        >>> # img = mpimg.imread('my_circuit.png')
-        >>> # plt.imshow(img)
-        >>> # plt.axis('off')
-        >>> # plt.show()
     """
-
-    def _debug_print(*args: Any, **kwargs_print: Any) -> None:
-        if debug:
-            print("[Debug]", *args, **kwargs_print)
-
-    # Convert string paths to Path objects and resolve them
-    final_tex_path = Path(output_tex_path).expanduser().resolve() if output_tex_path else None
-    final_pdf_path = Path(output_pdf_path).expanduser().resolve() if output_pdf_path else None
-    final_png_path = Path(output_png_path).expanduser().resolve() if output_png_path else None
-
-    # Check for external tool availability
-    pdflatex_exec = shutil.which("pdflatex")
-    pdftoppm_exec = shutil.which("pdftoppm")
-
-    # Make the output PDF reproducible (independent of creation time)
-    env = dict(os.environ)
-    env.setdefault("SOURCE_DATE_EPOCH", "0")
-
-    if run_pdflatex and not pdflatex_exec:  # pragma: no cover
-        warnings.warn(
-            "'pdflatex' not found. Cannot compile LaTeX. "
-            "Please install a LaTeX distribution (e.g., TeX Live, MiKTeX) "
-            "and ensure pdflatex is in your PATH. "
-            "On Ubuntu/Debian: `sudo apt-get install texlive-full` "
-            "(or `texlive-base` for minimal). "
-            "On macOS: `brew install --cask mactex` (or `brew install texlive` for minimal). "
-            "On Windows: Download and install MiKTeX or TeX Live."
-        )
-        # Disable dependent steps
-        run_pdflatex = run_pdftoppm = False
-    if run_pdftoppm and not pdftoppm_exec:  # pragma: no cover
-        warnings.warn(
-            "'pdftoppm' not found. Cannot convert PDF to PNG. "
-            "This tool is part of the Poppler utilities. "
-            "On Ubuntu/Debian: `sudo apt-get install poppler-utils`. "
-            "On macOS: `brew install poppler`. "
-            "On Windows: Download Poppler for Windows "
-            "(e.g., from Poppler for Windows GitHub releases) "
-            "and add its `bin` directory to your system PATH."
-        )
-        # Disable dependent step
-        run_pdftoppm = False
-
-    # Use TemporaryDirectory for safe handling of temporary files
-    with tempfile.TemporaryDirectory() as tmpdir_s:
-        tmp_p = Path(tmpdir_s)
-        _debug_print(f"Temporary directory created at: {tmp_p}")
-        base_name = "circuit_render"
-        tmp_tex_path = tmp_p / f"{base_name}.tex"
-        tmp_pdf_path = tmp_p / f"{base_name}.pdf"
-        tmp_png_path = tmp_p / f"{base_name}.png"  # Single PNG output from pdftoppm
-
-        # Prepare kwargs for CircuitToQuantikz, prioritizing explicit args
-        converter_kwargs = {
-            "gate_styles": gate_styles,
-            "quantikz_options": quantikz_options,
-            "fold_at": fold_at,
-            "wire_labels": wire_labels,
-            "show_parameters": show_parameters,
-            "gate_name_map": gate_name_map,
-            "float_precision_exps": float_precision_exps,
-            "qubit_order": qubit_order,
-            **kwargs,  # Existing kwargs are merged, but explicit args take precedence
-        }
-
-        converter = CircuitToQuantikz(circuit, **converter_kwargs)
-
-        _debug_print("Generating LaTeX source...")
-        latex_s = converter.generate_latex_document()
-        _debug_print("Generated LaTeX (first 500 chars):\n", latex_s[:500] + "...")
-
-        tmp_tex_path.write_text(latex_s, encoding="utf-8")
-        _debug_print(f"LaTeX saved to temporary file: {tmp_tex_path}")
-
-        pdf_generated = False
-        if run_pdflatex and pdflatex_exec:
-            _debug_print(f"Running pdflatex ({pdflatex_exec})...")
-            # Run pdflatex twice for correct cross-references and layout
-            cmd_latex = [
-                pdflatex_exec,
-                "-no-shell-escape",  # Refuse \write18 etc. from gate labels / measurement keys
-                "-interaction=nonstopmode",  # Don't prompt for input
-                "-halt-on-error",  # Exit on first error
-                "-output-directory",
-                str(tmp_p),  # Output files to temp directory
-                str(tmp_tex_path),
-            ]
-            latex_failed = False
-            for i in range(2):  # Run pdflatex twice
-                _debug_print(f"  pdflatex run {i+1}/2...")
-                proc = subprocess.run(
-                    cmd_latex,
-                    capture_output=True,
-                    text=True,
-                    check=False,  # Don't raise CalledProcessError immediately
-                    cwd=tmp_p,
-                    timeout=timeout,
-                    env=env,
-                )
-                if proc.returncode != 0:  # pragma: no cover
-                    latex_failed = True
-                    print(f"!!! pdflatex failed on run {i+1} (exit code {proc.returncode}) !!!")
-                    log_file = tmp_tex_path.with_suffix(".log")
-                    if log_file.exists():
-                        print(
-                            f"--- Tail of {log_file.name} ---\n"
-                            f"{log_file.read_text(errors='ignore')[-2000:]}"
-                        )
-                    else:
-                        if proc.stdout:
-                            print(f"--- pdflatex stdout ---\n{proc.stdout[-2000:]}")
-                        if proc.stderr:
-                            print(f"--- pdflatex stderr ---\n{proc.stderr}")
-                    break  # Exit loop if pdflatex failed
-                if not tmp_pdf_path.is_file() and i == 1:  # pragma: no cover
-                    latex_failed = True
-                    print("!!! pdflatex completed, but PDF file not found. Check logs. !!!")
-                    log_file = tmp_tex_path.with_suffix(".log")
-                    if log_file.exists():
-                        print(
-                            f"--- Tail of {log_file.name} ---\n"
-                            f"{log_file.read_text(errors='ignore')[-2000:]}"
-                        )
-                    break
-                if tmp_pdf_path.is_file():
-                    _debug_print(f"  pdflatex run {i+1}/2 successful (PDF exists).")
-
-            if not latex_failed and tmp_pdf_path.is_file():
-                pdf_generated = True
-                _debug_print(f"PDF successfully generated at: {tmp_pdf_path}")
-            elif not latex_failed:  # pragma: no cover
-                # pdflatex returned 0 but PDF not found
-                print("pdflatex reported success but PDF file was not found.")
-            if latex_failed:  # pragma: no cover
-                return None  # Critical failure, return None
-
-        png_generated, final_output_path_for_display = False, None
-        if run_pdftoppm and pdftoppm_exec and pdf_generated:
-            _debug_print(f"Running pdftoppm ({pdftoppm_exec})...")
-            # pdftoppm outputs to <prefix>-<page_number>.png if multiple pages,
-            # or <prefix>.png if single page with -singlefile.
-            # We expect a single page output here.
-            cmd_ppm = [
-                pdftoppm_exec,
-                "-png",
-                "-r",
-                str(dpi),
-                "-singlefile",  # Ensures single output file for single-page PDFs
-                str(tmp_pdf_path),
-                str(tmp_p / base_name),  # Output prefix for the PNG
-            ]
-            try:
-                proc = subprocess.run(
-                    cmd_ppm,
-                    capture_output=True,
-                    text=True,
-                    check=True,  # Raise CalledProcessError for non-zero exit codes
-                    cwd=tmp_p,
-                    timeout=timeout,
-                    env=env,
-                )
-                if tmp_png_path.is_file():
-                    png_generated = True
-                    _debug_print(f"PNG successfully generated at: {tmp_png_path}")
-                else:
-                    print(
-                        f"!!! pdftoppm succeeded but PNG ({tmp_png_path}) not found. !!!"
-                    )  # pragma: no cover
-            except subprocess.CalledProcessError as e_ppm:  # pragma: no cover
-                print(
-                    f"!!! pdftoppm failed (exit code {e_ppm.returncode}) !!!\n"
-                    f"Stdout: {e_ppm.stdout}\nStderr: {e_ppm.stderr}"
-                )
-            except subprocess.TimeoutExpired:  # pragma: no cover
-                print("!!! pdftoppm timed out. !!!")
-            except Exception as e_ppm_other:  # pragma: no cover
-                print(f"An unexpected error occurred during pdftoppm: {e_ppm_other}")
-
-        # Copy files to final destinations if requested
-        if final_tex_path and tmp_tex_path.exists():
-            final_tex_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(tmp_tex_path, final_tex_path)
-            _debug_print(f"Copied .tex to: {final_tex_path}")
-        if final_pdf_path and pdf_generated and tmp_pdf_path.exists():
-            final_pdf_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(tmp_pdf_path, final_pdf_path)
-            _debug_print(f"Copied .pdf to: {final_pdf_path}")
-        if final_png_path and png_generated and tmp_png_path.exists():
-            final_png_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(tmp_png_path, final_png_path)
-            _debug_print(f"Copied .png to: {final_png_path}")
-            final_output_path_for_display = final_png_path  # Use the final path for display
-        elif png_generated and tmp_png_path.exists() and not final_png_path:  # pragma: no cover
-            # If PNG was generated but no specific output_png_path,
-            # use the temp path for display
-            final_output_path_for_display = tmp_png_path
-
-        jupyter_image_object: Image | None = None
-
-        if (
-            display_png_jupyter
-            and final_output_path_for_display
-            and final_output_path_for_display.is_file()
-        ):  # pragma: no cover
-            _debug_print(f"Attempting to display PNG in Jupyter: {final_output_path_for_display}")
-            try:
-                # Check if running in a Jupyter-like environment that supports display
-                # get_ipython() returns a shell object if in IPython, None otherwise.
-                # ZMQInteractiveShell is for Jupyter notebooks,
-                # TerminalInteractiveShell for IPython console.
-                sh_obj = get_ipython()
-                if sh_obj is not None and sh_obj.__class__.__name__ == "ZMQInteractiveShell":
-                    current_image_obj = Image(filename=str(final_output_path_for_display))
-                    display(current_image_obj)
-                    jupyter_image_object = current_image_obj
-                    _debug_print("PNG displayed in Jupyter notebook.")
-                else:
-                    _debug_print(
-                        "Not in a ZMQInteractiveShell (Jupyter notebook). "
-                        "PNG not displayed inline."
-                    )
-                    # Still create Image object if it might be returned later
-                    jupyter_image_object = Image(filename=str(final_output_path_for_display))
-            except Exception as e_disp:
-                print(f"Error displaying PNG in Jupyter: {e_disp}")
-                if debug:
-                    traceback.print_exc()
-                jupyter_image_object = None
-        elif display_png_jupyter and (
-            not final_output_path_for_display or not final_output_path_for_display.is_file()
-        ):  # pragma: no cover
-            if run_pdflatex and run_pdftoppm:
-                print("PNG display requested, but PNG not successfully created/found.")
-
-        # Determine return value based on requested outputs
-        if jupyter_image_object:
-            return jupyter_image_object
-        elif final_png_path and final_png_path.is_file():  # pragma: no cover
-            # Return path to saved PNG
-            return str(final_png_path)
-        elif output_tex_path and final_tex_path and final_tex_path.is_file():  # pragma: no cover
-            # If only LaTeX string was requested, read it back from the saved file
-            # This is a bit indirect, but aligns with returning a string path
-            return final_tex_path.read_text(encoding="utf-8")
-        # Default return if no specific output is generated or requested as return
-        return None  # pragma: no cover
+    latex = circuit_to_latex_quantikz.CircuitToQuantikz(
+        circuit,
+        gate_styles=gate_styles,
+        quantikz_options=quantikz_options,
+        fold_at=fold_at,
+        wire_labels=wire_labels,
+        show_parameters=show_parameters,
+        gate_name_map=gate_name_map,
+        float_precision_exps=float_precision_exps,
+        float_precision_angles=float_precision_angles,
+        qubit_order=qubit_order,
+        custom_preamble=custom_preamble,
+        custom_postamble=custom_postamble,
+    ).generate_latex_document()
+    return _compile_latex(
+        latex,
+        output_png_path=output_png_path,
+        output_pdf_path=output_pdf_path,
+        output_tex_path=output_tex_path,
+        dpi=dpi,
+        run_pdflatex=run_pdflatex,
+        run_pdftoppm=run_pdftoppm,
+        display_png_jupyter=display_png_jupyter,
+        cleanup=cleanup,
+        debug=debug,
+        timeout=timeout,
+    )
