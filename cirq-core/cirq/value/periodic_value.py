@@ -94,7 +94,7 @@ class PeriodicValue:
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self.value) | protocols.parameter_names(self.period)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> PeriodicValue:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> PeriodicValue:
         return PeriodicValue(
             value=protocols.resolve_parameters(self.value, resolver, recursive),
             period=protocols.resolve_parameters(self.period, resolver, recursive),

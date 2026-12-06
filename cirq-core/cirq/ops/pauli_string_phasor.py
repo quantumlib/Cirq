@@ -395,7 +395,7 @@ class PauliStringPhasorGate(raw_types.Gate):
         )
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> PauliStringPhasorGate:
         exponent_neg = resolver.value_of(self.exponent_neg, recursive)
         exponent_pos = resolver.value_of(self.exponent_pos, recursive)

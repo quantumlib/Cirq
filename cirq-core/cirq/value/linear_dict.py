@@ -339,7 +339,7 @@ class LinearDict(Generic[TVector], MutableMapping[TVector, 'cirq.TParamValComple
     def _parameter_names_(self) -> Set[str]:
         return {name for v in self._terms.values() for name in protocols.parameter_names(v)}
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> LinearDict:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> LinearDict:
         result = self.copy()
         result.update(
             {

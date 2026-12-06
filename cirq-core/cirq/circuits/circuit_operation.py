@@ -884,9 +884,9 @@ class CircuitOperation(ops.Operation):
         return self.replace(param_resolver=new_params)
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> cirq.CircuitOperation:
-        resolved = self.with_params(resolver.param_dict, recursive)
+        resolved = self.with_params(resolver, recursive)
         # repetitions can resolve to a float, but this is ok since constructor converts to
         # nearby int.
         resolved_repetitions = resolver.value_of(

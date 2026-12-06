@@ -72,7 +72,7 @@ class QasmUGate(ops.Gate):
             | protocols.parameter_names(self.lmda)
         )
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> QasmUGate:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> QasmUGate:
         return QasmUGate(
             protocols.resolve_parameters(self.theta, resolver, recursive),
             protocols.resolve_parameters(self.phi, resolver, recursive),

@@ -142,7 +142,7 @@ class LinearCombinationOfGates(value.LinearDict[raw_types.Gate]):
         return {name for item in self.items() for name in protocols.parameter_names(item)}
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> LinearCombinationOfGates:
         return self.__class__(
             {
@@ -261,7 +261,7 @@ class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
         return {name for item in self.items() for name in protocols.parameter_names(item)}
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> LinearCombinationOfOperations:
         return self.__class__(
             {

@@ -517,6 +517,7 @@ from cirq.sim import (
 )
 
 from cirq.study import (
+    AbstractParamResolver as AbstractParamResolver,
     Concat as Concat,
     dict_to_product_sweep as dict_to_product_sweep,
     dict_to_zip_sweep as dict_to_zip_sweep,
@@ -534,6 +535,7 @@ from cirq.study import (
     ParamResolverOrSimilarType as ParamResolverOrSimilarType,
     Points as Points,
     Product as Product,
+    ResolvesParams as ResolvesParams,
     Sweep as Sweep,
     Sweepable as Sweepable,
     symbol as symbol,

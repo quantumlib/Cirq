@@ -101,7 +101,7 @@ class DiagonalGate(raw_types.Gate):
             name for angle in self._diag_angles_radians for name in protocols.parameter_names(angle)
         }
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> DiagonalGate:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> DiagonalGate:
         return DiagonalGate(
             protocols.resolve_parameters(self._diag_angles_radians, resolver, recursive)
         )

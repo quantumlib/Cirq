@@ -58,7 +58,7 @@ class WaitGateWithUnit(cirq.WaitGate):
         return cirq.Duration(nanos=self._duration[tu.ns])
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> WaitGateWithUnit:
         if isinstance(self._duration, sympy.Symbol):
             _duration = su.direct_symbol_replacement(self._duration, resolver)

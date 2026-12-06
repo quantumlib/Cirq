@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from collections.abc import Set
-from typing import TYPE_CHECKING
+from typing import cast, TYPE_CHECKING
 
 import attrs
 import matplotlib.pyplot as plt
@@ -64,7 +64,11 @@ class FrequencyMap:
     def _resolve_parameters_(
         self, resolver: cirq.ParamResolverOrSimilarType, recursive: bool
     ) -> FrequencyMap:
-        resolver_ = cirq.ParamResolver(resolver)
+        resolver_: cirq.ResolvesParams = (
+            cast(cirq.ResolvesParams, resolver)
+            if callable(getattr(resolver, 'value_of', None))
+            else cirq.ParamResolver(resolver)
+        )
         return FrequencyMap(
             duration=su.direct_symbol_replacement(self.duration, resolver_),
             qubit_freqs={

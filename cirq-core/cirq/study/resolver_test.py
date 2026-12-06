@@ -16,8 +16,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import fractions
 import re
+from typing import Any
 
 import numpy as np
 import pytest
@@ -363,3 +365,173 @@ def test_repr() -> None:
     cirq.testing.assert_equivalent_repr(
         cirq.ParamResolver({sympy.Symbol('a'): sympy.Symbol('b') + 1})
     )
+
+
+def test_abstract_param_resolver_cannot_instantiate() -> None:
+    with pytest.raises(TypeError, match='abstract'):
+        # pylint: disable=abstract-class-instantiated
+        _ = cirq.AbstractParamResolver()  # type: ignore[abstract]
+
+    class MissingGet(cirq.AbstractParamResolver):
+        @property
+        def param_dict(self) -> cirq.ParamMappingType:
+            return {}  # pragma: no cover
+
+    class MissingParamDict(cirq.AbstractParamResolver):
+        def _get(self, key: str | sympy.Symbol, default: Any = None) -> Any:
+            return default  # pragma: no cover
+
+    with pytest.raises(TypeError, match='_get'):
+        # pylint: disable=abstract-class-instantiated
+        _ = MissingGet()  # type: ignore[abstract]
+
+    with pytest.raises(TypeError, match='param_dict'):
+        # pylint: disable=abstract-class-instantiated
+        _ = MissingParamDict()  # type: ignore[abstract]
+
+
+def test_custom_abstract_param_resolver_does_not_materialize_param_dict() -> None:
+    @dataclasses.dataclass(frozen=True)
+    class LazyResolver(cirq.AbstractParamResolver):
+        values: tuple[tuple[str, Any], ...]
+
+        @property
+        def param_dict(self) -> cirq.ParamMappingType:
+            raise AssertionError('param_dict should not be accessed')  # pragma: no cover
+
+        def _get(self, key: str | sympy.Symbol, default: Any = None) -> Any:
+            name = key.name if isinstance(key, sympy.Symbol) else key
+            for k, v in self.values:
+                if k == name:
+                    return v
+            return default
+
+    a, b, c = sympy.symbols('a b c')
+    r = LazyResolver((('a', 0.5), ('b', a + 1), ('c', sympy.Symbol('b') * 2)))
+
+    # Scalar, symbol, arithmetic, recursive, and non-recursive SymPy resolution
+    # must work without accessing param_dict or mutating the frozen resolver.
+    assert r.value_of(2.5) == 2.5
+    assert r.value_of('a') == 0.5
+    assert r.value_of(a) == 0.5
+    assert r.value_of('missing') == sympy.Symbol('missing')
+    assert r.value_of(b, recursive=False) == a + 1
+    assert r.value_of(b, recursive=True) == 1.5
+    assert r.value_of(c, recursive=True) == 3.0
+    assert r.value_of(a**2 + b * 2) == 3.25
+    assert r.value_of(sympy.sin(a), recursive=False) == pytest.approx(np.sin(0.5))
+    assert r.value_of(sympy.sin(b), recursive=True) == pytest.approx(np.sin(1.5))
+    assert r.value_of(sympy.sin(sympy.Symbol('x') + a), recursive=False) == sympy.sin(
+        sympy.Symbol('x') + 0.5
+    )
+
+    # Resolving circuits, gates, and CircuitOperation must not touch param_dict.
+    q = cirq.LineQubit(0)
+    sub = cirq.FrozenCircuit(cirq.X(q) ** a)
+    circuit = cirq.Circuit(cirq.Y(q) ** b, cirq.CircuitOperation(sub).with_params({a: c}))
+    resolved = cirq.resolve_parameters(circuit, r)
+    assert resolved == cirq.Circuit(
+        cirq.Y(q) ** 1.5, cirq.CircuitOperation(sub).with_params({a: 3.0})
+    )
+
+    # Non-identifier string values in custom resolver subs warn safely.
+    r_str = LazyResolver((('a', 'b'), ('x', '[1]')))
+    assert r_str.value_of(sympy.sin(a), recursive=False) == sympy.sin(b)
+    with pytest.warns(UserWarning, match=r'Casting param_dict value.*\[1\]'):
+        resolved_str = r_str.value_of(sympy.sin(sympy.Symbol('x')), recursive=False)
+    assert isinstance(resolved_str, sympy.Expr)
+
+    # Cycle detection works on frozen custom resolvers.
+    r_cycle = LazyResolver((('a', b + c), ('b', 1), ('c', a)))
+    with pytest.raises(RecursionError, match='indirectly contains itself'):
+        _ = r_cycle.value_of(a)
+
+    # Self-mapping terminates cleanly.
+    r_self = LazyResolver((('a', a),))
+    assert r_self.value_of(a) == a
+
+
+def test_custom_abstract_param_resolver_interop() -> None:
+    class DictBackedCustomResolver(cirq.AbstractParamResolver):
+        def __init__(self, data: dict[str, Any]) -> None:
+            self._data = data
+
+        @property
+        def param_dict(self) -> cirq.ParamMappingType:
+            return self._data
+
+        def _get(self, key: str | sympy.Symbol, default: Any = None) -> Any:
+            name = key.name if isinstance(key, sympy.Symbol) else key
+            return self._data.get(name, default)
+
+    custom = DictBackedCustomResolver({'a': 0.5, 'b': 1.0})
+    wrapped = cirq.ParamResolver(custom)
+    assert isinstance(wrapped, cirq.ParamResolver)
+    assert wrapped.param_dict == {'a': 0.5, 'b': 1.0}
+
+    # Composing a concrete ParamResolver with a custom AbstractParamResolver.
+    r1 = cirq.ParamResolver({'x': sympy.Symbol('a') + 1})
+    composed = cirq.resolve_parameters(r1, custom)
+    assert composed.value_of('x') == 1.5
+    assert composed.value_of('b') == 1.0
+
+
+def test_param_resolver_get() -> None:
+    a = sympy.Symbol('a')
+    r = cirq.ParamResolver({a: 1.5, 'b': 2.5})
+    assert r._get('a') == 1.5
+    assert r._get(a) == 1.5
+    assert r._get('b') == 2.5
+    assert r._get(sympy.Symbol('b')) == 2.5
+    assert r._get('missing', -1) == -1
+    assert r._get(sympy.Symbol('missing')) is None
+
+
+def test_resolves_params_protocol_without_inheritance() -> None:
+    class StandaloneResolver:
+        """Implements `cirq.ResolvesParams` structurally (no base class or registration)."""
+
+        def __init__(self, data: dict[str, float]) -> None:
+            self._data = data
+            self.param_dict_calls = 0
+
+        @property
+        def param_dict(self) -> cirq.ParamMappingType:
+            self.param_dict_calls += 1
+            return self._data
+
+        def value_of(
+            self, value: cirq.TParamKey | cirq.TParamValComplex, recursive: bool = True
+        ) -> cirq.TParamValComplex:
+            if isinstance(value, sympy.Symbol):
+                return self._data.get(value.name, value)
+            if isinstance(value, str):
+                return self._data.get(value, sympy.Symbol(value))
+            return value  # pragma: no cover
+
+    standalone = StandaloneResolver({'t': 0.25, 'u': 0.5})
+    ext: cirq.ResolvesParams = standalone
+    assert not isinstance(ext, cirq.AbstractParamResolver)
+    assert not isinstance(ext, cirq.ParamResolver)
+    assert ext.value_of('t') == 0.25
+
+    # Resolving gates, circuits, and CircuitOperations must work without accessing param_dict.
+    q = cirq.LineQubit(0)
+    t, u = sympy.symbols('t u')
+    sub = cirq.FrozenCircuit(cirq.X(q) ** t)
+    circuit = cirq.Circuit(cirq.X(q) ** t, cirq.CircuitOperation(sub).with_params({t: u}))
+    resolved = cirq.resolve_parameters(circuit, ext)
+    assert resolved == cirq.Circuit(
+        cirq.X(q) ** 0.25, cirq.CircuitOperation(sub).with_params({t: 0.5})
+    )
+    assert standalone.param_dict_calls == 0
+
+    # Converting to ParamResolver and composing with ParamResolver both work via param_dict.
+    wrapped = cirq.ParamResolver(ext)
+    assert isinstance(wrapped, cirq.ParamResolver)
+    assert wrapped.param_dict == {'t': 0.25, 'u': 0.5}
+    assert standalone.param_dict_calls == 1
+
+    composed = cirq.resolve_parameters(cirq.ParamResolver({'a': t}), ext)
+    assert composed.value_of('a') == 0.25
+    assert composed.value_of('u') == 0.5

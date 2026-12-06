@@ -166,7 +166,7 @@ class FSimGate(gate_features.InterchangeableQubitsGate, raw_types.Gate):
             }
         )
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> cirq.FSimGate:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> cirq.FSimGate:
         return FSimGate(
             protocols.resolve_parameters(self.theta, resolver, recursive),
             protocols.resolve_parameters(self.phi, resolver, recursive),
@@ -458,7 +458,7 @@ class PhasedFSimGate(gate_features.InterchangeableQubitsGate, raw_types.Gate):
         # fmt: on
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> cirq.PhasedFSimGate:
         return PhasedFSimGate(
             protocols.resolve_parameters(self.theta, resolver, recursive),

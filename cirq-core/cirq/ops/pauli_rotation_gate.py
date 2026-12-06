@@ -112,7 +112,7 @@ class PauliRotationGate(raw_types.Gate):
         return protocols.parameter_names(self._rads)
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> PauliRotationGate:
         return PauliRotationGate(
             self._unit_dense_pauli_string,

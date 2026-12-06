@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Set
-from typing import Any, TYPE_CHECKING
+from typing import Any, cast, TYPE_CHECKING
 
 import cirq
 from cirq_google.ops import coupler
@@ -111,7 +111,11 @@ class AnalogDetuneQubit(cirq.ops.Gate):
     def _resolve_parameters_(
         self, resolver: cirq.ParamResolverOrSimilarType, recursive: bool
     ) -> AnalogDetuneQubit:
-        resolver_ = cirq.ParamResolver(resolver)
+        resolver_: cirq.ResolvesParams = (
+            cast(cirq.ResolvesParams, resolver)
+            if callable(getattr(resolver, 'value_of', None))
+            else cirq.ParamResolver(resolver)
+        )
         return AnalogDetuneQubit(
             length=su.direct_symbol_replacement(self.length, resolver_),
             w=su.direct_symbol_replacement(self.w, resolver_),
@@ -296,7 +300,11 @@ class AnalogDetuneCouplerOnly(cirq.ops.Gate):
     def _resolve_parameters_(
         self, resolver: cirq.ParamResolverOrSimilarType, recursive: bool
     ) -> AnalogDetuneCouplerOnly:
-        resolver_ = cirq.ParamResolver(resolver)
+        resolver_: cirq.ResolvesParams = (
+            cast(cirq.ResolvesParams, resolver)
+            if callable(getattr(resolver, 'value_of', None))
+            else cirq.ParamResolver(resolver)
+        )
         return AnalogDetuneCouplerOnly(
             length=su.direct_symbol_replacement(self.length, resolver_),
             w=su.direct_symbol_replacement(self.w, resolver_),
