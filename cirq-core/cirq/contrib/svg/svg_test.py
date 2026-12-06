@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
+from typing import Any
 
 import IPython.display
 import numpy as np
@@ -32,6 +34,19 @@ _GATE_BOX_RE = re.compile(
     rf'[^>]*stroke-width="(?!0"){_NUM}" />'
 )
 _SOLID_DOT_RE = re.compile(rf'<circle cx="{_NUM}" cy="{_NUM}" r="(?P<r>{_NUM})" fill="black" />')
+
+
+def _crosshair_segments(
+    circles: Iterable[tuple[float, float, float]],
+) -> set[tuple[float, float, float, float]]:
+    return {
+        seg
+        for cx, cy, r in circles
+        for seg in (
+            (round(cx - r, 2), cy, round(cx + r, 2), cy),
+            (cx, round(cy - r, 2), cx, round(cy + r, 2)),
+        )
+    }
 
 
 def test_svg() -> None:
@@ -409,10 +424,7 @@ def test_svg_classical_controls_doubled_lines() -> None:
     cnot_circle = root.find(f'{_SVG_NS}circle[@fill="white"]')
     assert cnot_circle is not None
     cx, cy, r = (float(cnot_circle.attrib[k]) for k in ('cx', 'cy', 'r'))
-    crosshairs = {
-        (round(cx - r, 2), cy, round(cx + r, 2), cy),
-        (cx, round(cy - r, 2), cx, round(cy + r, 2)),
-    }
+    crosshairs = _crosshair_segments([(cx, cy, r)])
     all_lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
     lines = [
         a
@@ -579,9 +591,9 @@ def test_svg_white_background_and_padding() -> None:
         assert sy <= my and my + mh <= sy + sh
 
 
-def test_svg_foreground_and_background_colors() -> None:
+def _color_test_circuit() -> cirq.Circuit:
     q0, q1, q2 = cirq.LineQubit.range(3)
-    circuit = cirq.Circuit(
+    return cirq.Circuit(
         cirq.H(q0),
         cirq.CNOT(q0, q1),
         cirq.X(q2).controlled_by(q0, control_values=[0]),
@@ -592,35 +604,69 @@ def test_svg_foreground_and_background_colors() -> None:
         cirq.Z(q1).with_classical_controls('m'),
     )
 
-    colored = SVGCircuit(circuit, foreground='#e0e0e0', background='#1e1e1e')._repr_svg_()
+
+def test_svg_opaque_foreground_and_background_colors() -> None:
+    colored = SVGCircuit(
+        _color_test_circuit(), foreground='#e0e0e0', background='#1e1e1e'
+    )._repr_svg_()
     root = ET.fromstring(colored)
-    assert root[0].tag == f'{_SVG_NS}rect' and root[0].attrib['fill'] == '#1e1e1e'
-    assert all(el.attrib['stroke'] == '#e0e0e0' for el in root.findall(f'{_SVG_NS}line'))
-    assert all(el.attrib['fill'] == '#e0e0e0' for el in root.findall(f'{_SVG_NS}text'))
+    bg, *other_rects = root.findall(f'{_SVG_NS}rect')
+    assert bg is root[0] and bg.attrib['fill'] == '#1e1e1e'
+    masks = [r for r in other_rects if r.attrib['stroke-width'] == '0']
+    boxes = [r for r in other_rects if r.attrib['stroke-width'] != '0']
+    assert masks and all(
+        r.attrib['fill'] == '#1e1e1e' and r.attrib['stroke'] == 'none' for r in masks
+    )
+    assert boxes and all(
+        r.attrib['fill'] == '#1e1e1e' and r.attrib['stroke'] == '#e0e0e0' for r in boxes
+    )
+    lines = root.findall(f'{_SVG_NS}line')
+    assert lines and all(el.attrib['stroke'] == '#e0e0e0' for el in lines)
+    texts = root.findall(f'{_SVG_NS}text')
+    assert texts and all(el.attrib['fill'] == '#e0e0e0' for el in texts)
     paths = root.findall(f'{_SVG_NS}path')
     assert paths and all(
         el.attrib['stroke'] == '#e0e0e0' and el.attrib['fill'] == 'none' for el in paths
     )
-    assert all(
-        el.attrib['stroke'] == '#e0e0e0' and el.attrib['fill'] == '#1e1e1e'
-        for el in root.findall(f'{_SVG_NS}rect')[1:]
+    circles = root.findall(f'{_SVG_NS}circle')
+    stroked_circles = [c for c in circles if 'stroke' in c.attrib]
+    solid_circles = [c for c in circles if 'stroke' not in c.attrib]
+    assert stroked_circles and all(
+        c.attrib['stroke'] == '#e0e0e0' and c.attrib['fill'] == '#1e1e1e' for c in stroked_circles
     )
-    for circle in root.findall(f'{_SVG_NS}circle'):
-        if 'stroke' in circle.attrib:
-            assert circle.attrib['stroke'] == '#e0e0e0' and circle.attrib['fill'] == '#1e1e1e'
-        else:
-            assert circle.attrib['fill'] == '#e0e0e0'
+    assert solid_circles and all(c.attrib['fill'] == '#e0e0e0' for c in solid_circles)
 
+
+def test_svg_transparent_background_colors_and_clipping() -> None:
+    circuit = _color_test_circuit()
+    opaque_root = ET.fromstring(circuit_to_svg(circuit, foreground='white', background='#1e1e1e'))
     transparent = circuit_to_svg(circuit, foreground='white', background='transparent')
     assert transparent == circuit_to_svg(circuit, foreground='white', background=None)
-    t_root = ET.fromstring(transparent)
-    assert t_root.attrib['viewBox'] == root.attrib['viewBox']
-    rects = t_root.findall(f'{_SVG_NS}rect')
+    assert transparent == circuit_to_svg(circuit, foreground='white', background='none')
+    root = ET.fromstring(transparent)
+    assert root.attrib['viewBox'] == opaque_root.attrib['viewBox']
+
+    rects = root.findall(f'{_SVG_NS}rect')
     assert rects and all(
-        r.attrib['fill'] == 'none' and r.attrib['stroke-width'] == '1' for r in rects
+        r.attrib['stroke'] == 'white'
+        and r.attrib['fill'] == 'none'
+        and r.attrib['stroke-width'] == '1'
+        for r in rects
     )
-    stroked_circles = [c for c in t_root.findall(f'{_SVG_NS}circle') if 'stroke' in c.attrib]
-    assert stroked_circles and all(c.attrib['fill'] == 'none' for c in stroked_circles)
+    texts = root.findall(f'{_SVG_NS}text')
+    assert texts and all(el.attrib['fill'] == 'white' for el in texts)
+    paths = root.findall(f'{_SVG_NS}path')
+    assert paths and all(
+        el.attrib['stroke'] == 'white' and el.attrib['fill'] == 'none' for el in paths
+    )
+    all_circles = root.findall(f'{_SVG_NS}circle')
+    stroked_circles = [c for c in all_circles if 'stroke' in c.attrib]
+    solid_circles = [c for c in all_circles if 'stroke' not in c.attrib]
+    assert stroked_circles and all(
+        c.attrib['stroke'] == 'white' and c.attrib['fill'] == 'none' for c in stroked_circles
+    )
+    assert solid_circles and all(c.attrib['fill'] == 'white' for c in solid_circles)
+
     boxes = [
         (
             float(r.attrib['x']),
@@ -634,24 +680,31 @@ def test_svg_foreground_and_background_colors() -> None:
         (float(c.attrib['cx']), float(c.attrib['cy']), float(c.attrib['r']))
         for c in stroked_circles
     ]
-    crosshairs = {
-        seg
-        for cx, cy, r in circles
-        for seg in (
-            (round(cx - r, 2), cy, round(cx + r, 2), cy),
-            (cx, round(cy - r, 2), cx, round(cy + r, 2)),
-        )
-    }
-    label_xs = {
-        float(el.attrib['x']) for el in t_root.findall(f'{_SVG_NS}text') if el.text == '0: '
-    }
-    for line in t_root.findall(f'{_SVG_NS}line'):
+    crosshairs = _crosshair_segments(circles)
+    label_right_edges = [
+        float(el.attrib['x']) + svg_module._get_text_extents(el.text)[0] / 2
+        for el in texts
+        if el.text and el.text.rstrip().endswith(':')
+    ]
+    assert len(label_right_edges) == 4
+
+    all_lines = root.findall(f'{_SVG_NS}line')
+    assert all_lines and all(el.attrib['stroke'] == 'white' for el in all_lines)
+    wire_segments: list[tuple[float, float, float, float]] = []
+    for line in all_lines:
         x1, x2 = sorted((float(line.attrib['x1']), float(line.attrib['x2'])))
         y1, y2 = sorted((float(line.attrib['y1']), float(line.attrib['y2'])))
-        if (x1, y1, x2, y2) in crosshairs:
-            continue
+        if (x1, y1, x2, y2) not in crosshairs:
+            wire_segments.append((x1, y1, x2, y2))
+
+    horiz_wires = [seg for seg in wire_segments if seg[1] == seg[3]]
+    vert_wires = [seg for seg in wire_segments if seg[0] == seg[2]]
+    assert horiz_wires and vert_wires
+    assert len(horiz_wires) + len(vert_wires) == len(wire_segments)
+
+    for x1, y1, x2, y2 in wire_segments:
         if y1 == y2:
-            assert all(x1 > lx for lx in label_xs)
+            assert all(x1 > edge for edge in label_right_edges)
         for bx, by, bw, bh in boxes:
             assert not (y1 == y2 and by < y1 < by + bh and x1 < bx + bw and x2 > bx)
             assert not (x1 == x2 and bx < x1 < bx + bw and y1 < by + bh and y2 > by)
@@ -662,6 +715,73 @@ def test_svg_foreground_and_background_colors() -> None:
             if x1 == x2 and abs(x1 - cx) < r:
                 dy = (r * r - (x1 - cx) ** 2) ** 0.5
                 assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
+
+
+def test_svg_transparent_wires_stop_at_box_edges() -> None:
+    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
+    opaque, clear = (
+        ET.fromstring(circuit_to_svg(circuit, background=bg)) for bg in ('white', None)
+    )
+    [wire] = opaque.findall(f'{_SVG_NS}line')
+    mask = opaque.find(f'{_SVG_NS}rect[@stroke-width="0"]')
+    box = clear.find(f'{_SVG_NS}rect')
+    assert mask is not None and box is not None
+    mask_right = float(mask.attrib['x']) + float(mask.attrib['width'])
+    left, right = float(box.attrib['x']), float(box.attrib['x']) + float(box.attrib['width'])
+    segments = [
+        (float(e.attrib['x1']), float(e.attrib['x2'])) for e in clear.findall(f'{_SVG_NS}line')
+    ]
+    assert segments == [
+        pytest.approx((mask_right, left)),
+        pytest.approx((right, float(wire.attrib['x2']))),
+    ]
+
+
+@pytest.mark.parametrize(
+    'start,end,cuts,expected',
+    [
+        pytest.param(0, 10, [], [(0, 10)], id='no_cuts'),
+        pytest.param(10, 0, [(2, 3)], [(0, 2), (3, 10)], id='reversed'),
+        pytest.param(0, 10, [(6, 8), (2, 4)], [(0, 2), (4, 6), (8, 10)], id='unsorted'),
+        pytest.param(0, 10, [(-5, -1), (11, 12)], [(0, 10)], id='outside'),
+        pytest.param(0, 10, [(-1, 11)], [], id='fully_hidden'),
+        pytest.param(0, 10, [(2, 5), (4, 7)], [(0, 2), (7, 10)], id='overlapping'),
+        pytest.param(0, 10, [(0, 3), (7, 10)], [(3, 7)], id='flush_ends'),
+        pytest.param(5, 5, [], [], id='zero_length'),
+    ],
+)
+def test_subtract_intervals(
+    start: float, end: float, cuts: list[tuple[float, float]], expected: list[tuple[float, float]]
+) -> None:
+    assert svg_module._subtract_intervals(start, end, cuts) == expected
+
+
+def test_clipped_segments() -> None:
+    clip = svg_module._clipped_segments
+    assert clip(0, 20, 3, horizontal=True, rects=[], circles=[(10, 0, 5)]) == [(0, 6), (14, 20)]
+    assert clip(0, 20, 10, horizontal=False, rects=[(5, 4, 15, 8)], circles=[]) == [(0, 4), (8, 20)]
+    assert clip(0, 20, 6, horizontal=True, rects=[(4, 2, 12, 10)], circles=[]) == [(0, 4), (12, 20)]
+    assert clip(0, 20, 3, horizontal=False, rects=[], circles=[(0, 10, 5)]) == [(0, 6), (14, 20)]
+    assert clip(0, 20, 5, horizontal=False, rects=[(5, 4, 15, 8)], circles=[(0, 10, 5)]) == [
+        (0, 20)
+    ]
+
+
+@pytest.mark.parametrize(
+    'kwargs',
+    [
+        {'foreground': ''},
+        {'foreground': '   '},
+        {'foreground': None},
+        {'background': ''},
+        {'background': '   '},
+        {'background': 123},
+    ],
+)
+def test_svg_invalid_colors(kwargs: dict[str, Any]) -> None:
+    for circuit in (cirq.Circuit(cirq.H(cirq.LineQubit(0))), cirq.Circuit(cirq.Moment())):
+        with pytest.raises(ValueError):
+            circuit_to_svg(circuit, **kwargs)
 
 
 def test_svg_measurement() -> None:
