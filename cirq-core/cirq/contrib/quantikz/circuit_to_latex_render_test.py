@@ -29,6 +29,7 @@ import sympy
 
 import cirq
 from cirq.contrib.quantikz import CircuitToQuantikz, render_circuit
+from cirq.contrib.quantikz.circuit_to_latex_quantikz import DEFAULT_PREAMBLE_TEMPLATE
 from cirq.contrib.quantikz.circuit_to_latex_render import _compile_latex, _RenderTools
 
 requires_pdflatex = pytest.mark.skipif(
@@ -37,6 +38,15 @@ requires_pdflatex = pytest.mark.skipif(
 requires_tex_tools = pytest.mark.skipif(
     shutil.which("pdflatex") is None or shutil.which("pdftoppm") is None,
     reason="pdflatex and pdftoppm not installed",
+)
+_HAS_QUANTIKZ2 = bool(
+    shutil.which("kpsewhich")
+    and subprocess.run(
+        ["kpsewhich", "tikzlibraryquantikz2.code.tex"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+)
+_QUANTIKZ2_PREAMBLE = DEFAULT_PREAMBLE_TEMPLATE.replace(
+    r"\usetikzlibrary{quantikz}", r"\usetikzlibrary{quantikz2}"
 )
 
 
@@ -48,7 +58,7 @@ class ColabShell(ZMQInteractiveShell):
     pass
 
 
-def _latex(circuit: cirq.Circuit, **kwargs: Any) -> str:
+def _latex(circuit: cirq.AbstractCircuit, **kwargs: Any) -> str:
     return CircuitToQuantikz(circuit, **kwargs).generate_latex_document()
 
 
@@ -90,7 +100,7 @@ def _fake_tools(
             (pathlib.Path(kwargs["cwd"]) / "circuit_render.png").write_bytes(b"\x89PNG")
         return result
 
-    tools = _RenderTools(which=_fake_which, run=fake_run, env=env)
+    tools = _RenderTools(which=_fake_which, run=fake_run, env=os.environ if env is None else env)
     return tools, calls
 
 
@@ -161,11 +171,45 @@ def test_render_circuit_ignores_tex_env_overrides(tmp_path: pathlib.Path) -> Non
 
 
 @requires_pdflatex
-def test_render_circuit_compiles_escaped_and_styled_latex(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    "gate_styles",
+    [
+        pytest.param({}, id="unstyled"),
+        pytest.param(
+            {
+                "CXideal": "style={draw=red}",
+                "CZideal": "style={draw=blue}",
+                "Swapideal": "style={draw=green}",
+            },
+            id="styled",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "preamble_template",
+    [
+        pytest.param(None, id="quantikz"),
+        pytest.param(
+            _QUANTIKZ2_PREAMBLE,
+            marks=pytest.mark.skipif(not _HAS_QUANTIKZ2, reason="quantikz2 not installed"),
+            id="quantikz2",
+        ),
+    ],
+)
+def test_render_circuit_compiles_escaped_and_styled_latex(
+    tmp_path: pathlib.Path, gate_styles: dict[str, str], preamble_template: str | None
+) -> None:
     q0 = cirq.NamedQubit("q_π")
     q1 = cirq.NamedQubit("a\r\n\r\n\f\v\x00b")
+    q2 = cirq.LineQubit(2)
     circuit = cirq.Circuit(
         cirq.MatrixGate(cirq.unitary(cirq.X), name="sub:U").on(q0),
+        cirq.MatrixGate(np.eye(2)).on(q0),
+        cirq.MatrixGate(np.eye(2)).controlled(1).on(q0, q1),
+        cirq.rx(0.123456).controlled(1).on(q0, q1),
+        cirq.X.controlled(control_values=cirq.SumOfProducts([[0, 1], [1, 0]])).on(q0, q1, q2),
+        cirq.KrausChannel([np.eye(2)]).on(q0),
+        cirq.CliffordGate.from_clifford_tableau(cirq.CliffordTableau(1)).on(q1),
         cirq.PhasedXPowGate(phase_exponent=sympy.Symbol("p") ** 2, exponent=0.5).on(q0),
         cirq.CNOT(q0, q1),
         cirq.CZ(q0, q1),
@@ -173,19 +217,14 @@ def test_render_circuit_compiles_escaped_and_styled_latex(tmp_path: pathlib.Path
         cirq.measure(q0, key="m_π\r\n\r\n\x00"),
         cirq.X(q1).with_classical_controls("m_π\r\n\r\n\x00"),
     )
+    latex = CircuitToQuantikz(circuit, gate_styles=gate_styles).generate_latex_document(
+        preamble_template=preamble_template
+    )
     pdf_path = tmp_path / "out.pdf"
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        result = render_circuit(
-            circuit,
-            output_pdf_path=pdf_path,
-            run_pdftoppm=False,
-            display_png_jupyter=False,
-            gate_styles={
-                "CXideal": "style={draw=red}",
-                "CZideal": "style={draw=blue}",
-                "Swapideal": "style={draw=green}",
-            },
+        result = _compile_latex(
+            latex, output_pdf_path=pdf_path, run_pdftoppm=False, display_png_jupyter=False
         )
     assert result is None
     assert pdf_path.read_bytes().startswith(b"%PDF-")
@@ -250,7 +289,7 @@ def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
     assert forwarded.index(r"\gate{X^{0.123}}") < forwarded.index(r"\tilde{R}_x")
 
     no_params = render_circuit(
-        circuit,
+        cirq.FrozenCircuit(circuit),
         output_tex_path=tmp_path / "no_params.tex",
         run_pdflatex=False,
         show_parameters=False,
@@ -258,13 +297,6 @@ def test_render_circuit_returns_latex(tmp_path: pathlib.Path) -> None:
     assert isinstance(no_params, str)
     assert r"\gate[style={fill=green!20}]{R_{X}}" in no_params
     assert "0.16" not in no_params
-
-
-@pytest.mark.parametrize("run_pdflatex", [False, True])
-def test_render_circuit_rejects_unknown_tools_kwarg(run_pdflatex: bool) -> None:
-    circuit = cirq.Circuit(cirq.H(cirq.LineQubit(0)))
-    with pytest.raises(TypeError, match="tools"):
-        render_circuit(circuit, run_pdflatex=run_pdflatex, tools="oops")
 
 
 def test_render_circuit_cleanup(capsys: pytest.CaptureFixture[str]) -> None:

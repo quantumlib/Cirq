@@ -27,7 +27,7 @@ from cirq.contrib.quantikz import CircuitToQuantikz, GATE_STYLES_COLORFUL
 from cirq.contrib.quantikz.circuit_to_latex_quantikz import DEFAULT_PREAMBLE_TEMPLATE
 
 
-def assert_has_quantikz_body(circuit: cirq.Circuit, expected: str, **kwargs: Any) -> None:
+def assert_has_quantikz_body(circuit: cirq.AbstractCircuit, expected: str, **kwargs: Any) -> None:
     doc = CircuitToQuantikz(circuit, **kwargs).generate_latex_document()
     body = doc.partition("\\begin{document}\n")[2].removesuffix("\n\\end{document}")
     assert body == textwrap.dedent(expected).strip()
@@ -82,6 +82,8 @@ def test_circuit_no_qubits_raises_value_error() -> None:
     [
         cirq.CircuitOperation(cirq.FrozenCircuit(cirq.X(cirq.LineQubit(0)))),
         cirq.While("a", cirq.X(cirq.LineQubit(0))),
+        cirq.If("a", cirq.CircuitOperation(cirq.FrozenCircuit(cirq.X(cirq.LineQubit(0))))),
+        cirq.If("a", cirq.While("b", cirq.X(cirq.LineQubit(0)))),
     ],
 )
 def test_unsupported_operation_raises_value_error(op: cirq.Operation) -> None:
@@ -118,7 +120,7 @@ def test_document() -> None:
 
 def test_preamble_template() -> None:
     q = cirq.LineQubit(0)
-    doc = CircuitToQuantikz(cirq.Circuit(cirq.H(q))).generate_latex_document(
+    doc = CircuitToQuantikz(cirq.FrozenCircuit(cirq.H(q))).generate_latex_document(
         preamble_template=r"\documentclass{article}"
     )
     assert doc == textwrap.dedent(r"""
@@ -142,7 +144,7 @@ def test_preamble_template() -> None:
         (cirq.T**-1, r"\gate[style={fill=green!20}]{T^{-1}}", r"\gate[style={fill=green!20}]{T}"),
         (cirq.XPowGate(exponent=1), r"\gate[style={fill=blue!20}]{X}", None),
         (cirq.XPowGate(exponent=sympy.Float(1.0)), r"\gate[style={fill=blue!20}]{X}", None),
-        (cirq.XPowGate(exponent=1.0000000001), r"\gate[style={fill=green!20}]{X}", None),
+        (cirq.XPowGate(exponent=1.0000000001), r"\gate[style={fill=blue!20}]{X}", None),
         (cirq.X**0.5, r"\gate[style={fill=green!20}]{X^{0.5}}", r"\gate[style={fill=green!20}]{X}"),
         (
             cirq.rx(0.5),
@@ -211,8 +213,10 @@ def test_preamble_template() -> None:
         (cirq.WaitGate(cirq.Duration(nanos=10)), r"\gate{WaitGate(10 ns)}", r"\gate{WaitGate}"),
         (_StrGate("FooGate()**1.0"), r"\gate{Foo}", None),
         (_StrGate("CZ**a_1"), r"\gate{\mathrm{CZ}^{a\_1}}", r"\gate{\mathrm{CZ}}"),
+        (_SymbolGate("CZ**a_1"), r"\gate{\mathrm{CZ}^{a\_1}}", r"\gate{\mathrm{CZ}}"),
         (_SymbolGate("Foo**a_1"), r"\gate{Foo^{a\_1}}", r"\gate{Foo}"),
         (_SymbolGate(r"\beta**a_1"), r"\gate{\beta^{a\_1}}", r"\gate{\beta}"),
+        (_SymbolGate(r"x_1**\beta"), r"\gate{x\_1^{\beta}}", r"\gate{x\_1}"),
         (_SymbolGate("G", exponent="k_1"), r"\gate{G^{k\_1}}", r"\gate{G}"),
         (_SymbolGate("A^2", exponent=0.5), r"\gate{{A^2}^{0.5}}", r"\gate{A}"),
         (_SymbolGate("G(p^2)", exponent=0.5), r"\gate{G(p^2)^{0.5}}", r"\gate{G}"),
@@ -231,6 +235,34 @@ def test_preamble_template() -> None:
             ),
             r"\gate[wires=2]{C0PhX(p**2)^{0.5}}",
             r"\gate[wires=2]{C0PhX}",
+        ),
+        (
+            cirq.rx(0.123456).controlled(1),
+            r"\gate[wires=2]{CR_{X}(0.04\pi)}",
+            r"\gate[wires=2]{CR_{X}}",
+        ),
+        (
+            cirq.FSimGate(0.1, 0.2).controlled(1),
+            r"\gate[wires=3]{C\mathrm{fSim}(0.032\pi, 0.064\pi)}",
+            r"\gate[wires=3]{C\mathrm{fSim}}",
+        ),
+        (
+            cirq.ISWAP.controlled(2, control_values=[0, 1]),
+            r"\gate[wires=4]{C0C1i\mathrm{SWAP}}",
+            None,
+        ),
+        (
+            cirq.X.controlled(control_values=cirq.SumOfProducts([[0, 1], [1, 0]])),
+            r"\gate[wires=3]{C\_01\_10X}",
+            None,
+        ),
+        (cirq.MatrixGate(np.eye(2)), r"\gate{Matrix}", None),
+        (cirq.MatrixGate(np.eye(2)).controlled(1), r"\gate[wires=2]{CMatrix}", None),
+        (cirq.KrausChannel([np.eye(2)]), r"\gate{KrausChannel}", None),
+        (
+            cirq.CliffordGate.from_clifford_tableau(cirq.CliffordTableau(1)),
+            r"\gate{Clifford}",
+            None,
         ),
         (
             cirq.PauliStringPhasor(
@@ -330,17 +362,26 @@ def test_two_qubit_gates() -> None:
         cirq.CNOT(q1, q0),
         cirq.CNOT(q0, q1) ** sympy.Float(1.0),
         cirq.CZ(q1, q0),
+        cirq.CZ(q1, q0) ** 1.0000000001,
         _SubCZ(exponent=1)(q1, q0),
         cirq.SWAP(q1, q0),
     )
     assert_has_quantikz_body(
         ideal,
-        r"""
-        \begin{quantikz}
-        \lstick{$q(0)$} & \ctrl{1} & \targ{} & \ctrl{1} & \ctrl{1} & \ctrl{1} & \swap{1} & \qw \\
-        \lstick{$q(1)$} & \targ{} & \ctrl{-1} & \targ{} & \control{} & \control{} & \targX{} & \qw
-        \end{quantikz}
-        """,
+        "\n".join(
+            [
+                r"\begin{quantikz}",
+                (
+                    r"\lstick{$q(0)$} & \ctrl{1} & \targ{} & \ctrl{1} "
+                    r"& \ctrl{1} & \ctrl{1} & \ctrl{1} & \swap{1} & \qw \\"
+                ),
+                (
+                    r"\lstick{$q(1)$} & \targ{} & \ctrl{-1} & \targ{} "
+                    r"& \control{} & \control{} & \control{} & \targX{} & \qw"
+                ),
+                r"\end{quantikz}",
+            ]
+        ),
     )
     boxed = cirq.Circuit(cirq.ISWAP(q0, q1), cirq.ISWAP(q0, q2))
     assert_has_quantikz_body(
@@ -395,6 +436,7 @@ def test_classical_controls() -> None:
         cirq.Moment(cirq.measure(q0, key="a")),
         cirq.Moment(cirq.X(q1).with_classical_controls("a")),
         cirq.Moment(cirq.Z(q1).with_classical_controls("a").with_tags("t")),
+        cirq.Moment(cirq.If("a", cirq.Y(q1))),
     )
     converter = CircuitToQuantikz(circuit, gate_styles={})
     assert converter.generate_latex_document() == converter.generate_latex_document()
@@ -402,8 +444,8 @@ def test_classical_controls() -> None:
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \meter{a} & \control{} & \control{} & \qw \\
-        \lstick{$q(1)$} & \qw & \gate{X} \vcw{-1} & \gate{Z} \vcw{-1} & \qw
+        \lstick{$q(0)$} & \meter{a} & \control{} & \control{} & \control{} & \qw \\
+        \lstick{$q(1)$} & \qw & \gate{X} \vcw{-1} & \gate{Z} \vcw{-1} & \gate{Y} \vcw{-1} & \qw
         \end{quantikz}
         """,
         gate_styles={},

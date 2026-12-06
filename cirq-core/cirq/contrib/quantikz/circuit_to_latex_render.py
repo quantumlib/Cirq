@@ -15,9 +15,9 @@
 """Provides tools for rendering Cirq circuits as Quantikz LaTeX diagrams.
 
 This module offers a high-level interface, `render_circuit`, for converting
-`cirq.Circuit` objects into quantum circuit diagrams using `CircuitToQuantikz`,
-compiling the LaTeX to PDF with `pdflatex`, and converting the PDF to PNG with
-`pdftoppm`.
+`cirq.AbstractCircuit` objects into quantum circuit diagrams using
+`CircuitToQuantikz`, compiling the LaTeX to PDF with `pdflatex`, and converting
+the PDF to PNG with `pdftoppm`.
 
 Note: PDF and PNG creation invokes external software that must be installed
 separately on the user's system: `pdflatex` (from a TeX distribution) and
@@ -50,10 +50,10 @@ if TYPE_CHECKING:
 class _RenderTools:
     """External tool hooks used by `_compile_latex`, overridable in tests."""
 
-    which: Callable[[str], str | None] | None = None
-    run: Callable[..., subprocess.CompletedProcess[str]] | None = None
-    env: Mapping[str, str] | None = None
-    import_module: Callable[[str], Any] | None = None
+    which: Callable[[str], str | None] = shutil.which
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    env: Mapping[str, str] = dataclasses.field(default_factory=lambda: os.environ)
+    import_module: Callable[[str], Any] = importlib.import_module
 
 
 _DEFAULT_TOOLS = _RenderTools()
@@ -79,8 +79,7 @@ _PDFTOPPM_MISSING = (
 
 
 def _find(tool: str, missing_message: str, tools: _RenderTools) -> str | None:
-    which = shutil.which if tools.which is None else tools.which
-    path = which(tool)
+    path = tools.which(tool)
     if path is None:
         warnings.warn(missing_message)
     return path
@@ -114,9 +113,7 @@ def _run(
     """Runs a command in the directory of its output file and returns whether it succeeded."""
     if log_file is not None:
         log_file.unlink(missing_ok=True)
-    run = subprocess.run if tools.run is None else tools.run
-    base_env = os.environ if tools.env is None else tools.env
-    result = run(
+    result = tools.run(
         command,
         capture_output=True,
         encoding="utf-8",
@@ -124,7 +121,7 @@ def _run(
         cwd=output.parent,
         timeout=timeout,
         # Make the output reproducible, i.e., independent of its creation time.
-        env={"SOURCE_DATE_EPOCH": "0", **base_env},
+        env={"SOURCE_DATE_EPOCH": "0", **tools.env},
     )
     tool = pathlib.Path(command[0]).stem
     if result.returncode:
@@ -144,10 +141,9 @@ def _copy(source: pathlib.Path, destination: pathlib.Path | str) -> pathlib.Path
 
 
 def _ipython_image(png_path: pathlib.Path, tools: _RenderTools) -> Image | None:
-    import_module = importlib.import_module if tools.import_module is None else tools.import_module
     try:
-        ipython = import_module("IPython")
-        display = import_module("IPython.display")
+        ipython = tools.import_module("IPython")
+        display = tools.import_module("IPython.display")
     except ImportError:
         return None
     image = display.Image(data=png_path.read_bytes(), format="png")
@@ -217,7 +213,7 @@ def _compile_latex(
 
 
 def render_circuit(
-    circuit: cirq.Circuit,
+    circuit: cirq.AbstractCircuit,
     output_png_path: pathlib.Path | str | None = None,
     output_pdf_path: pathlib.Path | str | None = None,
     output_tex_path: pathlib.Path | str | None = None,
@@ -237,7 +233,8 @@ def render_circuit(
     float_precision_exps: int = 2,
     qubit_order: cirq.QubitOrderOrList = ops.QubitOrder.DEFAULT,
     float_precision_angles: int = 2,
-    **kwargs: Any,
+    custom_preamble: str = "",
+    custom_postamble: str = "",
 ) -> str | Image | None:
     r"""Renders a Cirq circuit to a LaTeX diagram, compiles it, and optionally displays it.
 
@@ -252,7 +249,7 @@ def render_circuit(
         trusted circuits.
 
     Args:
-        circuit: The `cirq.Circuit` object to render.
+        circuit: The `cirq.AbstractCircuit` object to render.
         output_png_path: Optional file or existing directory path to save the
             generated PNG image (directories receive `circuit_render.png`).
         output_pdf_path: Optional file or existing directory path to save the
@@ -290,8 +287,10 @@ def render_circuit(
             see `CircuitToQuantikz`.
         float_precision_angles: Decimal places for floating-point gate angles
             and parameters; see `CircuitToQuantikz`.
-        **kwargs: Additional keyword arguments passed to `CircuitToQuantikz`
-            (e.g., `custom_preamble`, `custom_postamble`).
+        custom_preamble: Custom LaTeX code inserted into the preamble;
+            see `CircuitToQuantikz`.
+        custom_postamble: Custom LaTeX code inserted before
+            `\end{document}`; see `CircuitToQuantikz`.
 
     Returns:
         The PNG as an `IPython.display.Image` if it was generated,
@@ -336,7 +335,8 @@ def render_circuit(
         float_precision_exps=float_precision_exps,
         float_precision_angles=float_precision_angles,
         qubit_order=qubit_order,
-        **kwargs,
+        custom_preamble=custom_preamble,
+        custom_postamble=custom_postamble,
     ).generate_latex_document()
     return _compile_latex(
         latex,

@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-r"""Converts Cirq circuits to Quantikz LaTeX (using modern Quantikz syntax).
+r"""Converts Cirq circuits to Quantikz LaTeX.
 
-This module provides a class, `CircuitToQuantikz`, to translate `cirq.Circuit`
-objects into LaTeX code using the `quantikz` package. It aims to offer
-flexible customization for gate styles, wire labels, and circuit folding.
+This module provides a class, `CircuitToQuantikz`, to translate
+`cirq.AbstractCircuit` objects into LaTeX code using the `quantikz` package.
+It aims to offer flexible customization for gate styles, wire labels, and
+circuit folding.
 
 Example:
     >>> import cirq
@@ -34,7 +35,7 @@ Example:
     \documentclass[preview, border=2pt]{standalone}
     % Core drawing packages
     \usepackage{tikz}
-    \usetikzlibrary{quantikz} % Loads the quantikz library (latest installed version)
+    \usetikzlibrary{quantikz} % Loads the quantikz library
     % Optional useful TikZ libraries
     \usetikzlibrary{fit, arrows.meta, decorations.pathreplacing, calligraphy}
     % Font encoding and common math packages
@@ -81,7 +82,7 @@ DEFAULT_PREAMBLE_TEMPLATE = r"""
 \documentclass[preview, border=2pt]{standalone}
 % Core drawing packages
 \usepackage{tikz}
-\usetikzlibrary{quantikz} % Loads the quantikz library (latest installed version)
+\usetikzlibrary{quantikz} % Loads the quantikz library
 % Optional useful TikZ libraries
 \usetikzlibrary{fit, arrows.meta, decorations.pathreplacing, calligraphy}
 % Font encoding and common math packages
@@ -112,8 +113,7 @@ GATE_STYLES_COLORFUL = {
     "Ry": _SINGLE_QUBIT_STYLE,
     "Rz": _SINGLE_QUBIT_STYLE,
     "PhasedXZ": _SINGLE_QUBIT_STYLE,
-    "FSimGate": _TWO_QUBIT_STYLE,
-    "FSim": _TWO_QUBIT_STYLE,  # Alias for FSimGate
+    "FSim": _TWO_QUBIT_STYLE,
     "iSwap": _TWO_QUBIT_STYLE,  # For ISwapPowGate(exponent=1)
     "iSwap_pow": _TWO_QUBIT_STYLE,  # For ISwapPowGate(exponent!=1)
     "CZ_pow": _TWO_QUBIT_STYLE,  # For CZPowGate(exponent!=1)
@@ -124,7 +124,6 @@ GATE_STYLES_COLORFUL = {
     "Measure": "style={fill=gray!20}",
     "DepolarizingChannel": _NOISE_STYLE,
     "BitFlipChannel": _NOISE_STYLE,
-    "ThermalChannel": _NOISE_STYLE,
 }
 
 _GATE_NAME_MAP = {
@@ -181,6 +180,8 @@ _TWO_QUBIT_COMMANDS: dict[type[cirq.EigenGate], _TwoQubitCommands] = {
 }
 
 _EXP_DIAGRAM_ARGS = protocols.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT.with_args(precision=None)
+
+_UNBOXED_SYMBOLS = ("@", "×")
 
 _PARAMETERS_START = re.compile(r"\^|\*\*|\(")
 
@@ -250,12 +251,6 @@ def _format_power(label: str, exponent: str) -> str:
     return f"{label}^{{{exponent}}}"
 
 
-def _superscript(text: str) -> str:
-    """Rewrites top-level `base**exponent` as `base^{exponent}`."""
-    base, exponent = _split_power(text)
-    return _format_power(base, _escape_label(exponent)) if exponent else text
-
-
 def _base_name(symbol: str) -> str:
     """Returns the gate name prefix before any parameter or exponent syntax."""
     return _PARAMETERS_START.split(symbol, maxsplit=1)[0].strip()
@@ -275,12 +270,10 @@ def _is_unit_exponent(exponent: Any) -> bool:
 
 
 def _unwrap_gate(op: cirq.Operation) -> cirq.Gate:
-    untagged = op.untagged
-    gate = (
-        untagged.without_classical_controls().gate
-        if isinstance(untagged, ops.ClassicallyControlledOperation)
-        else untagged.gate
-    )
+    try:
+        gate = op.without_classical_controls().gate
+    except NotImplementedError:
+        gate = None
     if gate is None:
         raise ValueError(f"Only GateOperations are supported, got: {op!r}")
     return gate
@@ -288,23 +281,25 @@ def _unwrap_gate(op: cirq.Operation) -> cirq.Gate:
 
 def _two_qubit_commands(gate: cirq.Gate) -> _TwoQubitCommands | None:
     for gate_type, commands in _TWO_QUBIT_COMMANDS.items():
-        if isinstance(gate, gate_type) and gate.exponent in (1, 1.0):
+        if isinstance(gate, gate_type) and _is_unit_exponent(gate.exponent):
             return commands
     return None
 
 
 class CircuitToQuantikz:
-    r"""Converts a Cirq Circuit object to a Quantikz LaTeX string.
+    r"""Converts a Cirq `AbstractCircuit` object to a Quantikz LaTeX string.
 
     Note:
-        Qubit names and measurement keys are LaTeX-escaped, whereas gate names,
-        `sympy.Symbol` names, `gate_name_map` values, `custom_preamble`, and
-        `custom_postamble` are emitted as raw LaTeX so callers can pass math
-        markup (such as `\alpha`). Do not compile output from untrusted
-        circuits with TeX.
+        Qubit names and measurement keys are LaTeX-escaped (ASCII
+        metacharacters, control characters, and `π`; other non-ASCII Unicode
+        characters are passed through as-is and may require XeLaTeX/LuaLaTeX
+        or custom preamble support), whereas gate names, `sympy.Symbol` names,
+        `gate_name_map` values, `custom_preamble`, and `custom_postamble` are
+        emitted as raw LaTeX so callers can pass math markup (such as `\alpha`).
+        Do not compile output from untrusted circuits with TeX.
 
     Args:
-        circuit: The `cirq.Circuit` object to convert.
+        circuit: The `cirq.AbstractCircuit` object to convert.
         gate_styles: Optional mapping of style keys (see
             `GATE_STYLES_COLORFUL`) to Quantikz style options. If `None`,
             `GATE_STYLES_COLORFUL` is used.
@@ -335,7 +330,7 @@ class CircuitToQuantikz:
 
     def __init__(
         self,
-        circuit: cirq.Circuit,
+        circuit: cirq.AbstractCircuit,
         *,
         gate_styles: Mapping[str, str] | None = None,
         quantikz_options: str | None = None,
@@ -407,59 +402,62 @@ class CircuitToQuantikz:
             return label
         return _format_power(label, self._format_exponent(exponent))
 
+    def _name_label(self, text: str) -> str:
+        """Maps the base name of `text` and renders a top-level `**exponent` as a superscript."""
+        base, exponent = _split_power(text)
+        if not self.show_parameters:
+            return self._mapped_name(_base_name(base) or base)
+        label = self._mapped_name(base)
+        return _format_power(label, _escape_label(exponent)) if exponent else label
+
     def _label_from_symbol(self, gate: cirq.Gate, symbol: str, exponent: Any) -> str:
         """Returns the label of a gate based on its symbol in text diagrams."""
-        if symbol in ("@", "×") or isinstance(gate, ops.ControlledGate):
+        if symbol in _UNBOXED_SYMBOLS:
             symbol = next(
                 (key for gate_type, key in _POW_GATE_KEYS.items() if isinstance(gate, gate_type)),
                 _split_power(str(gate))[0],
             )
-        if not self.show_parameters:
-            return self._mapped_name(_base_name(symbol) or symbol)
-        label = self.current_gate_name_map.get(symbol)
-        if label is None:
-            # _superscript re-escapes the exponent so e.g. `\beta**a_1` -> `\beta^{a\_1}`.
-            label = _superscript(_escape_label(symbol))
-        return self._with_exponent(label, exponent)
+        label = self._name_label(symbol)
+        return self._with_exponent(label, exponent) if self.show_parameters else label
 
     def _label_from_str(self, gate: cirq.Gate) -> str:
         """Returns the label of a gate without diagram info, e.g. `cirq.WaitGate`."""
         text = str(gate)
+        if "\n" in text:
+            text = type(gate).__name__
         for suffix in ("**1.0", "**1", "()", "Gate"):
             text = text.removesuffix(suffix)
-        name, exponent = _split_power(text)
-        if not self.show_parameters:
-            return self._mapped_name(_base_name(name) or name)
-        label = self._mapped_name(name)
-        return _format_power(label, _escape_label(exponent)) if exponent else label
+        return self._name_label(text)
 
-    def _style_key_and_label(self, gate: cirq.Gate) -> tuple[str, str]:
-        """Returns the key of a boxed gate in `gate_styles` and the label drawn in its box."""
-        gate_type = type(gate)
-        if (key := _PARAMETERIZED_GATE_KEYS.get(gate_type)) is not None:
-            label = self.current_gate_name_map.get(key, key)
-            if self.show_parameters:
-                symbol = protocols.circuit_diagram_info(
-                    gate, self._angle_diagram_args
-                ).wire_symbols[0]
-                _, paren, params = symbol.partition("(")
-                label += _escape_label(f"{paren}{params}")
-            return key, label
-        if isinstance(gate, ops.EigenGate) and (key := _POW_GATE_KEYS.get(gate_type)) is not None:
-            name = self.current_gate_name_map.get(key, key)
-            if gate.exponent in (1, 1.0):
-                return key, name
-            pow_info = protocols.circuit_diagram_info(gate, _EXP_DIAGRAM_ARGS)
-            symbol = pow_info.wire_symbols[0]
-            base = name if symbol in (key, "@", "×") else self._mapped_name(symbol)
-            if self.show_parameters:
-                base = self._with_exponent(base, pow_info.exponent)
-            return f"{key}_pow", base
+    def _parameterized_label(self, gate: cirq.Gate, key: str) -> str:
+        """Returns the label for a gate in `_PARAMETERIZED_GATE_KEYS`."""
+        label = self._mapped_name(key)
+        if self.show_parameters:
+            symbol = protocols.circuit_diagram_info(gate, self._angle_diagram_args).wire_symbols[0]
+            _, paren, params = symbol.partition("(")
+            label += _escape_label(f"{paren}{params}")
+        return label
+
+    def _pow_label(self, gate: cirq.EigenGate, key: str) -> str:
+        """Returns the label for a non-unit power gate in `_POW_GATE_KEYS`."""
+        pow_info = protocols.circuit_diagram_info(gate, _EXP_DIAGRAM_ARGS)
+        symbol = pow_info.wire_symbols[0]
+        base = (
+            self._mapped_name(key)
+            if symbol in (key, *_UNBOXED_SYMBOLS)
+            else self._mapped_name(symbol)
+        )
+        return self._with_exponent(base, pow_info.exponent) if self.show_parameters else base
+
+    def _generic_label(self, gate: cirq.Gate) -> str:
+        """Returns the label for a gate not handled by the built-in key tables."""
         info = protocols.circuit_diagram_info(gate, self._angle_diagram_args, default=None)
         if info is None or not info.wire_symbols:
-            return gate_type.__name__, self._label_from_str(gate)
+            return self._label_from_str(gate)
         symbol, exponent = info.wire_symbols[0], info.exponent
-        if isinstance(gate, ops.EigenGate):
+        if "\n" in symbol:
+            symbol = type(gate).__name__.removesuffix("Gate")
+        elif isinstance(gate, ops.EigenGate):
             # Re-query with precision=None so exponent rounding stays separate from angle
             # rounding, and keep the unrounded symbol if angle rounding renamed the gate
             # (e.g., Z**0.501 rounding to "S").
@@ -468,7 +466,21 @@ class CircuitToQuantikz:
             exp_symbol = exp_info.wire_symbols[0]
             if _base_name(symbol) != _base_name(exp_symbol):
                 symbol = exp_symbol
-        return gate_type.__name__, self._label_from_symbol(gate, symbol, exponent)
+        return self._label_from_symbol(gate, symbol, exponent)
+
+    def _style_key_and_label(self, gate: cirq.Gate) -> tuple[str, str]:
+        """Returns the key of a boxed gate in `gate_styles` and the label drawn in its box."""
+        gate_type = type(gate)
+        if isinstance(gate, ops.ControlledGate):
+            _, sub_label = self._style_key_and_label(gate.sub_gate)
+            return gate_type.__name__, f"{_escape_label(str(gate.control_values))}{sub_label}"
+        if (key := _PARAMETERIZED_GATE_KEYS.get(gate_type)) is not None:
+            return key, self._parameterized_label(gate, key)
+        if isinstance(gate, ops.EigenGate) and (key := _POW_GATE_KEYS.get(gate_type)) is not None:
+            if _is_unit_exponent(gate.exponent):
+                return key, self._mapped_name(key)
+            return f"{key}_pow", self._pow_label(gate, key)
+        return gate_type.__name__, self._generic_label(gate)
 
     def _classical_control_wires(
         self, op: cirq.Operation, measurements: dict[str, list[list[int]]]
