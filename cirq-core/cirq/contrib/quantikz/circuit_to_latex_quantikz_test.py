@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import textwrap
+import types
 from typing import Any
 
 import numpy as np
@@ -173,6 +174,11 @@ def test_preamble_template() -> None:
             r"\gate{PhX}",
         ),
         (
+            cirq.PhasedXPowGate(phase_exponent=sympy.Symbol("p") ** 2, exponent=0.5),
+            r"\gate{PhX(p**2)^{0.5}}",
+            r"\gate{PhX}",
+        ),
+        (
             cirq.PhasedXZGate(x_exponent=0.25, z_exponent=0.5, axis_phase_exponent=0.75),
             r"\gate[style={fill=green!20}]{\Phi(a=0.75,x=0.25,z=0.5)}",
             r"\gate[style={fill=green!20}]{\Phi}",
@@ -212,7 +218,31 @@ def test_preamble_template() -> None:
         (_SymbolGate("Foo**a_1"), r"\gate{Foo^{a\_1}}", r"\gate{Foo}"),
         (_SymbolGate(r"\beta**a_1"), r"\gate{\beta^{a\_1}}", r"\gate{\beta}"),
         (_SymbolGate("G", exponent="k_1"), r"\gate{G^{k\_1}}", r"\gate{G}"),
+        (_SymbolGate("A^2", exponent=0.5), r"\gate{{A^2}^{0.5}}", r"\gate{A}"),
+        (_SymbolGate("G(p^2)", exponent=0.5), r"\gate{G(p^2)^{0.5}}", r"\gate{G}"),
+        (_SymbolGate("Foo**a_1", exponent=0.5), r"\gate{{Foo^{a\_1}}^{0.5}}", r"\gate{Foo}"),
+        (_SymbolGate("(0)"), r"\gate{(0)}", None),
         (_SymbolGate(), r"\gate{EmptySym}", None),
+        (cirq.H.controlled(1, control_values=[0]), r"\gate[wires=2]{C0H}", None),
+        (
+            (cirq.H**0.5).controlled(1, control_values=[0]),
+            r"\gate[wires=2]{C0H^{0.5}}",
+            r"\gate[wires=2]{C0H}",
+        ),
+        (
+            cirq.PhasedXPowGate(phase_exponent=sympy.Symbol("p") ** 2, exponent=0.5).controlled(
+                1, control_values=[0]
+            ),
+            r"\gate[wires=2]{C0PhX(p**2)^{0.5}}",
+            r"\gate[wires=2]{C0PhX}",
+        ),
+        (
+            cirq.PauliStringPhasor(
+                cirq.X(cirq.LineQubit(0)) * cirq.Y(cirq.LineQubit(1)), exponent_neg=0.5
+            ).gate,
+            r"\gate[wires=2]{(+XY)^{0.5}}",
+            r"\gate[wires=2]{(+XY)}",
+        ),
         (cirq.MatrixGate(cirq.unitary(cirq.X), name="sub:U"), r"\gate{{sub:U}}", None),
         (
             _SubCZ(exponent=0.5),
@@ -278,6 +308,12 @@ def test_float_precision_angles() -> None:
         gate_cell(_SubZ(exponent=0.501), float_precision_angles=2, float_precision_exps=3)
         == r"\gate{Z^{0.501}}"
     )
+    converter = CircuitToQuantikz(
+        cirq.Circuit(cirq.rx(0.5).on(cirq.LineQubit(0))), float_precision_angles=2
+    )
+    assert r"R_{X}(0.16\pi)" in converter.generate_latex_document()
+    converter.float_precision_angles = 3
+    assert r"R_{X}(0.159\pi)" in converter.generate_latex_document()
 
 
 def test_two_qubit_gates() -> None:
@@ -357,7 +393,7 @@ def test_classical_controls() -> None:
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \meter{a} & \ctrl{} & \ctrl{} & \qw \\
+        \lstick{$q(0)$} & \meter{a} & \control{} & \control{} & \qw \\
         \lstick{$q(1)$} & \qw & \gate{X} \vcw{-1} & \gate{Z} \vcw{-1} & \qw
         \end{quantikz}
         """,
@@ -371,7 +407,7 @@ def test_classical_controls() -> None:
         pathed_circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \meter{{sub:k}} & \ctrl{} & \qw \\
+        \lstick{$q(0)$} & \meter{{sub:k}} & \control{} & \qw \\
         \lstick{$q(1)$} & \qw & \gate{Y} \vcw{-1} & \qw
         \end{quantikz}
         """,
@@ -388,7 +424,22 @@ def test_classical_controls() -> None:
         \begin{quantikz}
         \lstick{$q(0)$} & \qw & \targ{} & \qw \\
         \lstick{$q(2)$} & \qw & \ctrl{-1} \vcw{1} & \qw \\
-        \lstick{$q(3)$} & \meter{m3} & \ctrl{} & \qw
+        \lstick{$q(3)$} & \meter{m3} & \control{} & \qw
+        \end{quantikz}
+        """,
+        gate_styles={},
+    )
+    pauli_meas_circuit = cirq.Circuit(
+        cirq.Moment(cirq.measure_single_paulistring(cirq.X(q0) * cirq.Z(q1), key="p")),
+        cirq.Moment(cirq.X(q2).with_classical_controls("p")),
+    )
+    assert_has_quantikz_body(
+        pauli_meas_circuit,
+        r"""
+        \begin{quantikz}
+        \lstick{$q(0)$} & \gate[wires=2]{M(X)('p')} & \control{} & \qw \\
+        \lstick{$q(1)$} & \qw & \control{} & \qw \\
+        \lstick{$q(2)$} & \qw & \gate{X} \vcw{-2} \vcw{-1} & \qw
         \end{quantikz}
         """,
         gate_styles={},
@@ -409,9 +460,9 @@ def test_classical_controls_repeated_key() -> None:
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$0$} & \meter{a} & \ctrl{} & \qw & \qw & \ctrl{} & \qw \\
+        \lstick{$0$} & \meter{a} & \control{} & \qw & \qw & \control{} & \qw \\
         \lstick{$1$} & \qw & \gate{X} \vcw{-1} & \qw & \gate{Z} \vcw{1} & \gate{Y} \vcw{-1} & \qw \\
-        \lstick{$2$} & \qw & \qw & \meter{a} & \ctrl{} & \qw & \qw
+        \lstick{$2$} & \qw & \qw & \meter{a} & \control{} & \qw & \qw
         \end{quantikz}
         """,
         wire_labels="index",
@@ -430,8 +481,8 @@ def test_classical_controls_multiple_conditions() -> None:
         circuit,
         r"""
         \begin{quantikz}
-        \lstick{$q(0)$} & \meter{a} & \ctrl{} & \qw \\
-        \lstick{$q(1)$} & \meter{b} & \ctrl{} & \qw \\
+        \lstick{$q(0)$} & \meter{a} & \control{} & \qw \\
+        \lstick{$q(1)$} & \meter{b} & \control{} & \qw \\
         \lstick{$q(2)$} & \qw & \gate{X} \vcw{-2} \vcw{-1} & \qw
         \end{quantikz}
         """,
@@ -553,7 +604,7 @@ def test_classical_control_overlap_splits_moment() -> None:
         \begin{quantikz}
         \lstick{$q(0)$} & \qw & \gate{X} \vcw{2} & \qw & \qw \\
         \lstick{$q(1)$} & \qw & \qw & \gate[wires=2]{i\mathrm{SWAP}} & \qw \\
-        \lstick{$q(2)$} & \meter{a} & \ctrl{} & \qw & \qw
+        \lstick{$q(2)$} & \meter{a} & \control{} & \qw & \qw
         \end{quantikz}
         """,
         gate_styles={},
@@ -747,6 +798,19 @@ def test_options_styles_and_name_map() -> None:
     assert (
         gate_cell(_StrGate("Bar"), gate_styles={}, gate_name_map=name_map, show_parameters=False)
         == r"\gate{B_{1}}"
+    )
+    # Read-only Mapping inputs are accepted and caller gate_styles dicts are copied defensively.
+    mutable_styles = {"H": "style={fill=red!20}"}
+    converter = CircuitToQuantikz(
+        cirq.Circuit(cirq.H(q0)),
+        gate_styles=mutable_styles,
+        gate_name_map=types.MappingProxyType({"H": "Hadamard"}),
+    )
+    mutable_styles["H"] = "style={fill=blue!20}"
+    assert r"\gate[style={fill=red!20}]{Hadamard}" in converter.generate_latex_document()
+    assert (
+        gate_cell(cirq.H, gate_styles=types.MappingProxyType({"H": "style={fill=red!20}"}))
+        == r"\gate[style={fill=red!20}]{H}"
     )
 
 

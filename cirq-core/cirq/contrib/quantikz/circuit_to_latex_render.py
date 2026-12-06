@@ -48,15 +48,16 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class _RenderTools:
-    """External tool hooks used by `_render_circuit`, overridable in tests."""
+    """External tool hooks used by `_compile_latex`, overridable in tests."""
 
-    which: Callable[[str], str | None] = shutil.which
-    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    which: Callable[[str], str | None] | None = None
+    run: Callable[..., subprocess.CompletedProcess[str]] | None = None
     env: Mapping[str, str] | None = None
-    import_module: Callable[[str], Any] = importlib.import_module
+    import_module: Callable[[str], Any] | None = None
 
 
 _DEFAULT_TOOLS = _RenderTools()
+_MAX_DETAIL_CHARS = 2000
 
 _PDFLATEX_MISSING = (
     "'pdflatex' not found. Cannot compile LaTeX. "
@@ -77,9 +78,8 @@ _PDFTOPPM_MISSING = (
 )
 
 
-def _find(
-    tool: str, missing_message: str, which: Callable[[str], str | None] = shutil.which
-) -> str | None:
+def _find(tool: str, missing_message: str, tools: _RenderTools) -> str | None:
+    which = shutil.which if tools.which is None else tools.which
     path = which(tool)
     if path is None:
         warnings.warn(missing_message)
@@ -95,12 +95,11 @@ def _format_output_details(
         else ""
     )
     primary = log_text.strip() or (result.stdout or "")
-    parts = []
-    for text in (primary, result.stderr):
-        stripped = text.strip() if text else ""
-        if stripped:
-            parts.append(stripped[-2000:])
-    details = "\n".join(parts)
+    details = "\n".join(
+        stripped[-_MAX_DETAIL_CHARS:]
+        for text in (primary, result.stderr)
+        if (stripped := (text or "").strip())
+    )
     return f":\n{details}" if details else "."
 
 
@@ -108,15 +107,16 @@ def _run(
     command: list[str],
     output: pathlib.Path,
     timeout: int,
-    log_file: pathlib.Path | None = None,
+    tools: _RenderTools,
     *,
-    tools: _RenderTools = _DEFAULT_TOOLS,
+    log_file: pathlib.Path | None = None,
 ) -> bool:
     """Runs a command in the directory of its output file and returns whether it succeeded."""
     if log_file is not None:
         log_file.unlink(missing_ok=True)
+    run = subprocess.run if tools.run is None else tools.run
     base_env = os.environ if tools.env is None else tools.env
-    result = tools.run(
+    result = run(
         command,
         capture_output=True,
         encoding="utf-8",
@@ -128,14 +128,13 @@ def _run(
     )
     tool = pathlib.Path(command[0]).stem
     if result.returncode:
-        suffix = _format_output_details(result, log_file)
-        warnings.warn(f"{tool} failed with exit code {result.returncode}{suffix}")
-        return False
-    if not output.is_file():
-        suffix = _format_output_details(result, log_file)
-        warnings.warn(f"{tool} completed, but {output.name} was not created{suffix}")
-        return False
-    return True
+        problem = f"failed with exit code {result.returncode}"
+    elif not output.is_file():
+        problem = f"completed, but {output.name} was not created"
+    else:
+        return True
+    warnings.warn(f"{tool} {problem}{_format_output_details(result, log_file)}")
+    return False
 
 
 def _copy(source: pathlib.Path, destination: pathlib.Path | str) -> pathlib.Path:
@@ -144,9 +143,8 @@ def _copy(source: pathlib.Path, destination: pathlib.Path | str) -> pathlib.Path
     return pathlib.Path(shutil.copy2(source, destination))
 
 
-def _ipython_image(
-    png_path: pathlib.Path, import_module: Callable[[str], Any] = importlib.import_module
-) -> Image | None:
+def _ipython_image(png_path: pathlib.Path, tools: _RenderTools) -> Image | None:
+    import_module = importlib.import_module if tools.import_module is None else tools.import_module
     try:
         ipython = import_module("IPython")
         display = import_module("IPython.display")
@@ -159,8 +157,8 @@ def _ipython_image(
     return image
 
 
-def _render_circuit(
-    circuit: cirq.Circuit,
+def _compile_latex(
+    latex: str,
     *,
     output_png_path: pathlib.Path | str | None = None,
     output_pdf_path: pathlib.Path | str | None = None,
@@ -173,12 +171,9 @@ def _render_circuit(
     debug: bool = False,
     timeout: int = 120,
     tools: _RenderTools = _DEFAULT_TOOLS,
-    **quantikz_kwargs: Any,
 ) -> str | Image | None:
-    latex = circuit_to_latex_quantikz.CircuitToQuantikz(
-        circuit, **quantikz_kwargs
-    ).generate_latex_document()
-    pdflatex = _find("pdflatex", _PDFLATEX_MISSING, tools.which) if run_pdflatex else None
+    pdflatex = _find("pdflatex", _PDFLATEX_MISSING, tools) if run_pdflatex else None
+    fallback = latex if output_tex_path else None
 
     with tempfile.TemporaryDirectory(delete=cleanup) as tmp_dir:
         if debug:
@@ -189,44 +184,36 @@ def _render_circuit(
         tex.write_text(latex, encoding="utf-8")
         if output_tex_path:
             _copy(tex, output_tex_path)
+        if not pdflatex:
+            return fallback
 
-        if pdflatex:
-            command = [
-                pdflatex,
-                "-no-shell-escape",  # Block \write18 shell execution (TeX can still read files).
-                "-interaction=nonstopmode",
-                "-halt-on-error",
-                "-output-directory",
-                ".",
-                # Leading "./" pins TeX to cwd instead of searching TEXINPUTS.
-                f"./{tex.name}",
-            ]
-            # Run pdflatex twice for correct cross-references and layout.
-            for _ in range(2):
-                if not _run(command, pdf, timeout, log_file=tex.with_suffix(".log"), tools=tools):
-                    return None
-
-        if output_pdf_path and pdflatex:
+        command = [
+            pdflatex,
+            "-no-shell-escape",  # Block \write18 shell execution (TeX can still read files).
+            "-interaction=nonstopmode",
+            "-halt-on-error",
+            "-output-directory",
+            ".",
+            # Leading "./" pins TeX to cwd instead of searching TEXINPUTS.
+            f"./{tex.name}",
+        ]
+        # Run pdflatex twice for correct cross-references and layout.
+        for _ in range(2):
+            if not _run(command, pdf, timeout, tools, log_file=tex.with_suffix(".log")):
+                return None
+        if output_pdf_path:
             _copy(pdf, output_pdf_path)
 
-        if (
-            pdflatex
-            and run_pdftoppm
-            and (pdftoppm := _find("pdftoppm", _PDFTOPPM_MISSING, tools.which))
-        ):
-            pdftoppm_cmd = [pdftoppm, "-png", "-r", str(dpi), "-singlefile", pdf.name, tex.stem]
-            if _run(pdftoppm_cmd, png, timeout, tools=tools):
-                saved_png = _copy(png, output_png_path) if output_png_path else None
-                # Load the Image before TemporaryDirectory deletes temp files.
-                if (
-                    display_png_jupyter
-                    and (image := _ipython_image(png, tools.import_module)) is not None
-                ):
-                    return image
-                if saved_png is not None:
-                    return str(saved_png)
-
-    return latex if output_tex_path else None
+        if not run_pdftoppm or not (pdftoppm := _find("pdftoppm", _PDFTOPPM_MISSING, tools)):
+            return fallback
+        pdftoppm_cmd = [pdftoppm, "-png", "-r", str(dpi), "-singlefile", pdf.name, tex.stem]
+        if not _run(pdftoppm_cmd, png, timeout, tools):
+            return fallback
+        saved_png = _copy(png, output_png_path) if output_png_path else None
+        # Load the Image before TemporaryDirectory deletes temp files.
+        if display_png_jupyter and (image := _ipython_image(png, tools)) is not None:
+            return image
+        return str(saved_png) if saved_png is not None else fallback
 
 
 def render_circuit(
@@ -241,14 +228,15 @@ def render_circuit(
     cleanup: bool = True,
     debug: bool = False,
     timeout: int = 120,
-    gate_styles: dict[str, str] | None = None,
+    gate_styles: Mapping[str, str] | None = None,
     quantikz_options: str | None = None,
     fold_at: int | None = None,
     wire_labels: str = "qid",
     show_parameters: bool = True,
-    gate_name_map: dict[str, str] | None = None,
+    gate_name_map: Mapping[str, str] | None = None,
     float_precision_exps: int = 2,
     qubit_order: cirq.QubitOrderOrList = ops.QubitOrder.DEFAULT,
+    float_precision_angles: int = 2,
     **kwargs: Any,
 ) -> str | Image | None:
     r"""Renders a Cirq circuit to a LaTeX diagram, compiles it, and optionally displays it.
@@ -300,6 +288,8 @@ def render_circuit(
             see `CircuitToQuantikz`.
         qubit_order: Wire ordering for the circuit qubits;
             see `CircuitToQuantikz`.
+        float_precision_angles: Decimal places for floating-point gate angles
+            and parameters; see `CircuitToQuantikz`.
         **kwargs: Additional keyword arguments passed to `CircuitToQuantikz`
             (e.g., `custom_preamble`, `custom_postamble`).
 
@@ -335,8 +325,21 @@ def render_circuit(
         ...     show_parameters=False,
         ... )
     """
-    return _render_circuit(
+    latex = circuit_to_latex_quantikz.CircuitToQuantikz(
         circuit,
+        gate_styles=gate_styles,
+        quantikz_options=quantikz_options,
+        fold_at=fold_at,
+        wire_labels=wire_labels,
+        show_parameters=show_parameters,
+        gate_name_map=gate_name_map,
+        float_precision_exps=float_precision_exps,
+        float_precision_angles=float_precision_angles,
+        qubit_order=qubit_order,
+        **kwargs,
+    ).generate_latex_document()
+    return _compile_latex(
+        latex,
         output_png_path=output_png_path,
         output_pdf_path=output_pdf_path,
         output_tex_path=output_tex_path,
@@ -347,13 +350,4 @@ def render_circuit(
         cleanup=cleanup,
         debug=debug,
         timeout=timeout,
-        gate_styles=gate_styles,
-        quantikz_options=quantikz_options,
-        fold_at=fold_at,
-        wire_labels=wire_labels,
-        show_parameters=show_parameters,
-        gate_name_map=gate_name_map,
-        float_precision_exps=float_precision_exps,
-        qubit_order=qubit_order,
-        **kwargs,
     )
