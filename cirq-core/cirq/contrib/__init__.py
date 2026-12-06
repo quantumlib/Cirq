@@ -24,6 +24,7 @@ from cirq.contrib import graph_device  # noqa: F401
 from cirq.contrib import quirk  # noqa: F401
 from cirq.contrib.qcircuit import circuit_to_latex_using_qcircuit as circuit_to_latex_using_qcircuit
 from cirq.contrib import json  # noqa: F401
+from cirq.contrib import quantikz as quantikz
 from cirq.contrib.circuitdag import CircuitDag as CircuitDag, Unique as Unique
 
 _compat.deprecate_attributes(
