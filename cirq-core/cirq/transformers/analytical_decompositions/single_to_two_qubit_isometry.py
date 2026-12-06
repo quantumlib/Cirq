@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Analytical decompositions for 2-qubit unitaries when one input qubit is in the |0> state."""
+"""Analytical decompositions for 2-qubit unitaries when one input qubit is in the |0⟩ state."""
 
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ def two_qubit_matrix_to_cz_isometry(
     atol: float = 1e-8,
     clean_operations: bool = True,
 ) -> list[cirq.Operation]:
-    """Decomposes a 2q operation into at-most 2 CZs + 1q rotations; assuming `q0` is initially |0>.
+    """Decomposes a 2q operation into at-most 2 CZs + 1q rotations; assuming `q0` is initially |0⟩.
 
-    The method implements isometry from one to two qubits; assuming qubit `q0` is always in the |0>
+    The method implements isometry from one to two qubits; assuming qubit `q0` is always in the |0⟩
     state. See Appendix B.1 of https://arxiv.org/abs/1501.06911 for more details.
 
     Args:
-        q0: The first qubit being operated on. This is assumed to always be in the |0> state.
+        q0: The first qubit being operated on. This is assumed to always be in the |0⟩ state.
         q1: The other qubit being operated on.
         mat: Defines the unitary operation to apply to the pair of qubits.
         allow_partial_czs: Enables the use of Partial-CZ gates.
@@ -51,7 +51,7 @@ def two_qubit_matrix_to_cz_isometry(
 
     Returns:
         A list of operations implementing the action of the given unitary matrix, assuming
-        the input qubit `q0` is in the |0> state.
+        the input qubit `q0` is in the |0⟩ state.
     """
     d, cz_ops = two_qubit_to_cz.two_qubit_matrix_to_diagonal_and_cz_operations(
         q0, q1, mat, allow_partial_czs, atol, clean_operations

@@ -141,7 +141,7 @@ class CliffordTableau(StabilizerState):
     the state using three binary arrays: xs, zs, and rs.
 
     Each row of the arrays represents a Pauli string, P, that is
-    an eigenoperator of the state vector with eigenvalue one: P|psi> = |psi>.
+    an eigenoperator of the state vector with eigenvalue one: P|psi⟩ = |psi⟩.
     """
 
     def __init__(
@@ -510,7 +510,7 @@ class CliffordTableau(StabilizerState):
 
     def stabilizers(self) -> list[cirq.DensePauliString]:
         """Returns the stabilizer generators of the state. These
-        are n operators {S_1,S_2,...,S_n} such that S_i |psi> = |psi>"""
+        are n operators {S_1,S_2,...,S_n} such that S_i |psi⟩ = |psi⟩"""
         return [self._row_to_dense_pauli(i) for i in range(self.n, 2 * self.n)]
 
     def destabilizers(self) -> list[cirq.DensePauliString]:
