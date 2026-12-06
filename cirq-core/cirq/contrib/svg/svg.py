@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import collections
 import functools
+import html
+import math
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -197,22 +199,28 @@ def _rect(
     boxheight: float,
     fill: str = 'white',
     strokewidth: float = 1,
+    stroke: str = 'black',
 ):
     """Draw an SVG <rect> rectangle."""
     return (
         f'<rect x="{x}" y="{y}" width="{boxwidth}" height="{boxheight}" '
-        f'stroke="black" fill="{fill}" stroke-width="{strokewidth}" />'
+        f'stroke="{stroke}" fill="{fill}" stroke-width="{strokewidth}" />'
     )
 
 
 def _text(
-    x: float, y: float, text: str, fontsize: int = _MULTI_CHAR_FONTSIZE, baseline: str = 'middle'
+    x: float,
+    y: float,
+    text: str,
+    fontsize: int = _MULTI_CHAR_FONTSIZE,
+    baseline: str = 'middle',
+    fill: str = 'black',
 ):
     """Draw SVG <text> text."""
     return (
         f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
-        f'font-family="{FONT}">{fixup_text(text)}</text>'
+        f'font-family="{FONT}" fill="{fill}">{fixup_text(text)}</text>'
     )
 
 
@@ -222,17 +230,65 @@ def _circled_plus_metrics(scale: float) -> tuple[float, float]:
     return round(0.225 * scale, 2), round(0.05 * scale, 2)
 
 
-def _circled_plus(x: float, y: float, boxwidth: float, boxheight: float) -> str:
+def _circled_plus(
+    x: float,
+    y: float,
+    boxwidth: float,
+    boxheight: float,
+    stroke: str = 'black',
+    fill: str = 'white',
+) -> str:
     """Draw a circled-plus (⊕) SVG symbol centered at (x, y)."""
     r, sw = _circled_plus_metrics(min(boxwidth, boxheight))
     cx, cy = round(x, 2), round(y, 2)
     return (
-        f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="black" fill="white" stroke-width="{sw}" />'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="{stroke}" fill="{fill}" '
+        f'stroke-width="{sw}" />'
         f'<line x1="{round(cx - r, 2)}" y1="{cy}" x2="{round(cx + r, 2)}" y2="{cy}" '
-        f'stroke="black" stroke-width="{sw}" />'
+        f'stroke="{stroke}" stroke-width="{sw}" />'
         f'<line x1="{cx}" y1="{round(cy - r, 2)}" x2="{cx}" y2="{round(cy + r, 2)}" '
-        f'stroke="black" stroke-width="{sw}" />'
+        f'stroke="{stroke}" stroke-width="{sw}" />'
     )
+
+
+def _subtract_intervals(
+    start: float, end: float, cuts: Iterable[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Return visible sub-intervals of `[start, end]` after removing `cuts`."""
+    lo, hi = min(start, end), max(start, end)
+    segments: list[tuple[float, float]] = []
+    cursor = lo
+    for c_lo, c_hi in sorted(cuts):
+        if (seg_end := min(c_lo, hi)) - cursor > 1e-9:
+            segments.append((cursor, seg_end))
+        cursor = max(cursor, c_hi)
+    if hi - cursor > 1e-9:
+        segments.append((cursor, hi))
+    return segments
+
+
+def _clipped_segments(
+    p1: float,
+    p2: float,
+    axis: float,
+    *,
+    horizontal: bool,
+    rects: list[tuple[float, float, float, float]],
+    circles: list[tuple[float, float, float]],
+) -> list[tuple[float, float]]:
+    """Clip an axis-aligned wire segment against transparent boxes and circles."""
+    cuts: list[tuple[float, float]] = []
+    for x_lo, y_lo, x_hi, y_hi in rects:
+        if horizontal and y_lo < axis < y_hi:
+            cuts.append((x_lo, x_hi))
+        elif not horizontal and x_lo < axis < x_hi:
+            cuts.append((y_lo, y_hi))
+    for cx, cy, r in circles:
+        center, perp = (cx, abs(axis - cy)) if horizontal else (cy, abs(axis - cx))
+        if perp < r:
+            half = math.sqrt(r * r - perp * perp)
+            cuts.append((center - half, center + half))
+    return _subtract_intervals(p1, p2, cuts)
 
 
 def _fit_horizontal(
@@ -357,6 +413,8 @@ def tdd_to_svg(
     row_padding: float = 10,
     *,
     qudit_rows: Collection[float] = (),
+    foreground: str = 'black',
+    background: str | None = 'white',
 ) -> str:
     """Render a text diagram drawer as SVG.
 
@@ -374,10 +432,23 @@ def tdd_to_svg(
         qudit_rows: Row y-coordinates of non-qubit wires (dimension != 2) on
             which `(0)` controls should remain boxed text rather than open
             control circles.
+        foreground: CSS/SVG color for wires, borders, symbols, and text.
+        background: Opaque CSS/SVG color for the diagram background rectangle
+            and gate/symbol fills. Pass `None` or `'transparent'` for a
+            transparent background including transparent gate boxes and open
+            symbols.
 
     Returns:
         An SVG string representing the diagram.
     """
+    fg = html.escape(foreground.strip(), quote=True)
+    bg = (
+        'none'
+        if background is None or background.strip().lower() in ('transparent', 'none')
+        else html.escape(background.strip(), quote=True)
+    )
+    is_transparent = bg == 'none'
+
     controlled_x_targets = _controlled_x_targets(tdd)
     symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
     control_radius = symbol_scale / 8
@@ -399,7 +470,10 @@ def tdd_to_svg(
         qudit_rows=qudit_rows,
     )
 
-    parts: list[str] = []
+    line_parts: list[str] = []
+    entry_parts: list[str] = []
+    rect_occluders: list[tuple[float, float, float, float]] = []
+    circle_occluders: list[tuple[float, float, float]] = []
     min_x = min_y = float('inf')
     max_x = max_y = float('-inf')
 
@@ -412,34 +486,7 @@ def tdd_to_svg(
 
     # Developers: uncomment below to draw green lines to debug
     #             col_starts and row_starts
-    # parts.append(_debug_spacing(col_starts, row_starts))
-
-    for yi, xi1, xi2, _, doubled in tdd.horizontal_lines:
-        xi1 = cast(int, xi1)
-        xi2 = cast(int, xi2)
-        x1 = col_starts[xi1] + col_widths[xi1] / 2
-        x2 = col_starts[xi2] + col_widths[xi2] / 2
-
-        yi = yi_map[yi]
-        y = row_starts[yi] + row_heights[yi] / 2
-
-        parts.append(_line(x1, y, x2, y, doubled=doubled))
-        half_h = DOUBLED_LINE_OFFSET + 0.5 if doubled else 0.5
-        include(min(x1, x2), y - half_h, max(x1, x2), y + half_h)
-
-    for xi, yi1, yi2, _, doubled in tdd.vertical_lines:
-        yi1 = yi_map[yi1]
-        yi2 = yi_map[yi2]
-        y1 = row_starts[yi1] + row_heights[yi1] / 2
-        y2 = row_starts[yi2] + row_heights[yi2] / 2
-
-        xi = cast(int, xi)
-        x = col_starts[xi] + col_widths[xi] / 2
-
-        # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
-        parts.append(_line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled))
-        half_w = DOUBLED_LINE_OFFSET + 0.5 if doubled else 1.5
-        include(x - half_w, min(y1, y2), x + half_w, max(y1, y2))
+    # line_parts.append(_debug_spacing(col_starts, row_starts))
 
     for (xi, yi), v in tdd.entries.items():
         y_idx = yi_map[yi]
@@ -459,30 +506,43 @@ def tdd_to_svg(
             # protrude at subpixel edges on unboxed rows.
             mask_x = x - max(tw / 2, 1.5)
             mask_h = max(th, 2 * DOUBLED_LINE_OFFSET + 2)
-            parts.append(
-                _rect(mask_x, y - mask_h / 2, boxx + boxwidth - mask_x, mask_h, strokewidth=0)
-            )
-            parts.append(_text(x, y, v.text))
+            if is_transparent:
+                rect_occluders.append((mask_x, y - mask_h / 2, boxx + boxwidth, y + mask_h / 2))
+            else:
+                entry_parts.append(
+                    _rect(
+                        mask_x,
+                        y - mask_h / 2,
+                        boxx + boxwidth - mask_x,
+                        mask_h,
+                        fill=bg,
+                        strokewidth=0,
+                        stroke=fg,
+                    )
+                )
+            entry_parts.append(_text(x, y, v.text, fill=fg))
             if tw or th:
                 include(x - tw / 2, y - th / 2, x + tw / 2, y + th / 2)
             continue
 
         clean_text = _strip_virtual_tags(v.text)
         if clean_text == '@':
-            parts.append(f'<circle cx="{x}" cy="{y}" r="{control_radius}" />')
+            entry_parts.append(f'<circle cx="{x}" cy="{y}" r="{control_radius}" fill="{fg}" />')
             include(x - control_radius, y - control_radius, x + control_radius, y + control_radius)
             continue
         if clean_text == '(0)' and yi not in qudit_rows:
             stroke_width = 1.5
             r = control_radius - stroke_width / 2
-            parts.append(
+            entry_parts.append(
                 f'<circle cx="{x}" cy="{y}" r="{r}" '
-                f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
+                f'stroke="{fg}" fill="{bg}" stroke-width="{stroke_width}" />'
             )
+            if is_transparent:
+                circle_occluders.append((x, y, r))
             include(x - control_radius, y - control_radius, x + control_radius, y + control_radius)
             continue
         if clean_text == '×':
-            parts.append(_text(x, y + 1.5, '×', fontsize=20))
+            entry_parts.append(_text(x, y + 1.5, '×', fontsize=20, fill=fg))
             tw, th = _get_text_extents('×', fontsize=20)
             # The +1.5 baseline offset visually centers '×' on y.
             include(x - tw / 2, y - th / 2, x + tw / 2, y + th / 2)
@@ -495,31 +555,81 @@ def tdd_to_svg(
                 if ref_boxheight is None and ref_boxwidth is None
                 else boxwidth
             )
-            parts.append(_circled_plus(x, y, cp_w, symbol_scale))
+            entry_parts.append(_circled_plus(x, y, cp_w, symbol_scale, stroke=fg, fill=bg))
             r, sw = _circled_plus_metrics(min(cp_w, symbol_scale))
             cp_r = r + sw / 2
             cx, cy = round(x, 2), round(y, 2)
+            if is_transparent:
+                circle_occluders.append((cx, cy, r))
             include(cx - cp_r, cy - cp_r, cx + cp_r, cy + cp_r)
             continue
 
-        parts.append(_rect(boxx, boxy, boxwidth, boxheight))
+        entry_parts.append(_rect(boxx, boxy, boxwidth, boxheight, fill=bg, stroke=fg))
+        if is_transparent:
+            rect_occluders.append((boxx, boxy, boxx + boxwidth, boxy + boxheight))
         fontsize = _fontsize(v.text)
         # Single-character uppercase labels sit visibly high under 'middle' once
         # boxes are compact, so center them with 'central'; multi-character
         # labels with parentheses/descenders stay balanced under 'middle'.
         baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
-        parts.append(_text(x, y, v.text, fontsize=fontsize, baseline=baseline))
+        entry_parts.append(_text(x, y, v.text, fontsize=fontsize, baseline=baseline, fill=fg))
         include(boxx - 0.5, boxy - 0.5, boxx + boxwidth + 0.5, boxy + boxheight + 0.5)
+
+    for h_yi, xi1, xi2, _, doubled in tdd.horizontal_lines:
+        xi1 = cast(int, xi1)
+        xi2 = cast(int, xi2)
+        x1 = col_starts[xi1] + col_widths[xi1] / 2
+        x2 = col_starts[xi2] + col_widths[xi2] / 2
+
+        y_idx = yi_map[h_yi]
+        y = row_starts[y_idx] + row_heights[y_idx] / 2
+
+        if is_transparent:
+            for dy in (-DOUBLED_LINE_OFFSET, DOUBLED_LINE_OFFSET) if doubled else (0.0,):
+                for s1, s2 in _clipped_segments(
+                    x1, x2, y + dy, horizontal=True, rects=rect_occluders, circles=circle_occluders
+                ):
+                    line_parts.append(_line(s1, y + dy, s2, y + dy, stroke=fg))
+        else:
+            line_parts.append(_line(x1, y, x2, y, stroke=fg, doubled=doubled))
+        half_h = DOUBLED_LINE_OFFSET + 0.5 if doubled else 0.5
+        include(min(x1, x2), y - half_h, max(x1, x2), y + half_h)
+
+    for v_xi, yi1, yi2, _, doubled in tdd.vertical_lines:
+        yi1 = yi_map[yi1]
+        yi2 = yi_map[yi2]
+        y1 = row_starts[yi1] + row_heights[yi1] / 2
+        y2 = row_starts[yi2] + row_heights[yi2] / 2
+
+        x_idx = cast(int, v_xi)
+        x = col_starts[x_idx] + col_widths[x_idx] / 2
+
+        # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
+        sw = 1 if doubled else 3
+        if is_transparent:
+            for dx in (-DOUBLED_LINE_OFFSET, DOUBLED_LINE_OFFSET) if doubled else (0.0,):
+                for s1, s2 in _clipped_segments(
+                    y1, y2, x + dx, horizontal=False, rects=rect_occluders, circles=circle_occluders
+                ):
+                    line_parts.append(_line(x + dx, s1, x + dx, s2, stroke=fg, strokewidth=sw))
+        else:
+            line_parts.append(_line(x, y1, x, y2, stroke=fg, strokewidth=sw, doubled=doubled))
+        half_w = DOUBLED_LINE_OFFSET + 0.5 if doubled else 1.5
+        include(x - half_w, min(y1, y2), x + half_w, max(y1, y2))
 
     vx = min_x - _BOX_PADDING
     vy = min_y - _BOX_PADDING
     vw = max_x - min_x + 2 * _BOX_PADDING
     vh = max_y - min_y + 2 * _BOX_PADDING
+    bg_rect = (
+        ''
+        if is_transparent
+        else f'<rect x="{vx}" y="{vy}" width="{vw}" height="{vh}" fill="{bg}" />'
+    )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" '
         f'width="{vw}" height="{vh}" viewBox="{vx} {vy} {vw} {vh}">'
-        f'<rect x="{vx}" y="{vy}" width="{vw}" height="{vh}" fill="white" />'
-        f'{"".join(parts)}</svg>'
+        f'{bg_rect}{"".join(line_parts)}{"".join(entry_parts)}</svg>'
     )
 
 
@@ -538,25 +648,44 @@ class SVGCircuit:
 
     Attributes:
         circuit: The circuit to display.
+        foreground: CSS/SVG color for wires, borders, symbols, and text.
+        background: Opaque CSS/SVG color for the diagram background and
+            gate/symbol fills, or `None` / `'transparent'` for a transparent
+            diagram.
     """
 
-    def __init__(self, circuit: cirq.Circuit):
+    def __init__(
+        self, circuit: cirq.Circuit, *, foreground: str = 'black', background: str | None = 'white'
+    ):
         """Inits SVGCircuit.
 
         Args:
             circuit: The circuit to display.
+            foreground: CSS/SVG color for wires, borders, symbols, and text.
+            background: Opaque CSS/SVG color for the diagram background and
+                gate/symbol fills, or `None` / `'transparent'` for a transparent
+                diagram.
         """
         self.circuit = circuit
+        self.foreground = foreground
+        self.background = background
 
     def _repr_svg_(self) -> str:
-        return circuit_to_svg(self.circuit)
+        return circuit_to_svg(self.circuit, foreground=self.foreground, background=self.background)
 
 
-def circuit_to_svg(circuit: cirq.Circuit) -> str:
+def circuit_to_svg(
+    circuit: cirq.Circuit, *, foreground: str = 'black', background: str | None = 'white'
+) -> str:
     """Render a circuit as SVG.
 
     Args:
         circuit: The circuit to render.
+        foreground: CSS/SVG color for wires, borders, symbols, and text.
+        background: Opaque CSS/SVG color for the diagram background rectangle
+            and gate/symbol fills. Pass `None` or `'transparent'` for a
+            transparent background including transparent gate boxes and open
+            symbols.
 
     Returns:
         An SVG string representing the circuit.
@@ -570,4 +699,4 @@ def circuit_to_svg(circuit: cirq.Circuit) -> str:
         return '<svg></svg>'
     qubit_ys = sorted({h.y for h in tdd.horizontal_lines if h.x1 == 0 and not h.doubled})
     qudit_rows = {y for y, q in zip(qubit_ys, sorted(circuit.all_qubits())) if q.dimension != 2}
-    return tdd_to_svg(tdd, qudit_rows=qudit_rows)
+    return tdd_to_svg(tdd, qudit_rows=qudit_rows, foreground=foreground, background=background)

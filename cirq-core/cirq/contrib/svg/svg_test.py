@@ -31,7 +31,7 @@ _GATE_BOX_RE = re.compile(
     rf'<rect [^>]*width="(?P<w>{_NUM})" height="(?P<h>{_NUM})" '
     rf'[^>]*stroke-width="(?!0"){_NUM}" />'
 )
-_SOLID_DOT_RE = re.compile(rf'<circle cx="{_NUM}" cy="{_NUM}" r="(?P<r>{_NUM})" />')
+_SOLID_DOT_RE = re.compile(rf'<circle cx="{_NUM}" cy="{_NUM}" r="(?P<r>{_NUM})" fill="black" />')
 
 
 def test_svg() -> None:
@@ -517,7 +517,7 @@ def test_svg_negative_control() -> None:
     assert re.search(
         r'<circle[^>]*r="4\.25"[^>]*stroke="black" fill="white" stroke-width="1\.5" />', svg
     )
-    assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" />', svg)
+    assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" fill="black" />', svg)
     assert '>(0)</text>' not in svg
 
     # Negative controls are unboxed and keep a fixed radius alongside default-sized gate boxes.
@@ -563,8 +563,90 @@ def test_svg_white_background_and_padding() -> None:
     # Unboxed rows tighten the viewBox; keep qubit wire-hiding masks inside it.
     swap_root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.SWAP(q0, q1))))
     sx, sy, sw, sh = (float(v) for v in swap_root.attrib['viewBox'].split())
-    for mask in swap_root.findall(f'{_SVG_NS}rect[@stroke-width="0"]'):
+    masks = swap_root.findall(f'{_SVG_NS}rect[@stroke-width="0"]')
+    assert masks
+    for mask in masks:
         mx, my = float(mask.attrib['x']), float(mask.attrib['y'])
         mw, mh = float(mask.attrib['width']), float(mask.attrib['height'])
         assert sx <= mx and mx + mw <= sx + sw
         assert sy <= my and my + mh <= sy + sh
+
+
+def test_svg_foreground_and_background_colors() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    circuit = cirq.Circuit(
+        cirq.H(q0),
+        cirq.CNOT(q0, q1),
+        cirq.X(q2).controlled_by(q0, control_values=[0]),
+        cirq.SWAP(q1, q2),
+        cirq.measure(q0, key='m'),
+        cirq.If('m', cirq.CNOT(q0, q1)),
+        cirq.Z(q1).with_classical_controls('m'),
+    )
+
+    colored = SVGCircuit(circuit, foreground='#e0e0e0', background='#1e1e1e')._repr_svg_()
+    root = ET.fromstring(colored)
+    assert root[0].tag == f'{_SVG_NS}rect' and root[0].attrib['fill'] == '#1e1e1e'
+    assert all(el.attrib['stroke'] == '#e0e0e0' for el in root.findall(f'{_SVG_NS}line'))
+    assert all(el.attrib['fill'] == '#e0e0e0' for el in root.findall(f'{_SVG_NS}text'))
+    assert all(
+        el.attrib['stroke'] == '#e0e0e0' and el.attrib['fill'] == '#1e1e1e'
+        for el in root.findall(f'{_SVG_NS}rect')[1:]
+    )
+    for circle in root.findall(f'{_SVG_NS}circle'):
+        if 'stroke' in circle.attrib:
+            assert circle.attrib['stroke'] == '#e0e0e0' and circle.attrib['fill'] == '#1e1e1e'
+        else:
+            assert circle.attrib['fill'] == '#e0e0e0'
+
+    transparent = circuit_to_svg(circuit, foreground='white', background='transparent')
+    assert transparent == circuit_to_svg(circuit, foreground='white', background=None)
+    t_root = ET.fromstring(transparent)
+    assert t_root.attrib['viewBox'] == root.attrib['viewBox']
+    rects = t_root.findall(f'{_SVG_NS}rect')
+    assert rects and all(
+        r.attrib['fill'] == 'none' and r.attrib['stroke-width'] == '1' for r in rects
+    )
+    stroked_circles = [c for c in t_root.findall(f'{_SVG_NS}circle') if 'stroke' in c.attrib]
+    assert stroked_circles and all(c.attrib['fill'] == 'none' for c in stroked_circles)
+    boxes = [
+        (
+            float(r.attrib['x']),
+            float(r.attrib['y']),
+            float(r.attrib['width']),
+            float(r.attrib['height']),
+        )
+        for r in rects
+    ]
+    circles = [
+        (float(c.attrib['cx']), float(c.attrib['cy']), float(c.attrib['r']))
+        for c in stroked_circles
+    ]
+    crosshairs = {
+        seg
+        for cx, cy, r in circles
+        for seg in (
+            (round(cx - r, 2), cy, round(cx + r, 2), cy),
+            (cx, round(cy - r, 2), cx, round(cy + r, 2)),
+        )
+    }
+    label_xs = {
+        float(el.attrib['x']) for el in t_root.findall(f'{_SVG_NS}text') if el.text == '0: '
+    }
+    for line in t_root.findall(f'{_SVG_NS}line'):
+        x1, x2 = sorted((float(line.attrib['x1']), float(line.attrib['x2'])))
+        y1, y2 = sorted((float(line.attrib['y1']), float(line.attrib['y2'])))
+        if (x1, y1, x2, y2) in crosshairs:
+            continue
+        if y1 == y2:
+            assert all(x1 > lx for lx in label_xs)
+        for bx, by, bw, bh in boxes:
+            assert not (y1 == y2 and by < y1 < by + bh and x1 < bx + bw and x2 > bx)
+            assert not (x1 == x2 and bx < x1 < bx + bw and y1 < by + bh and y2 > by)
+        for cx, cy, r in circles:
+            if y1 == y2 and abs(y1 - cy) < r:
+                dx = (r * r - (y1 - cy) ** 2) ** 0.5
+                assert x2 <= cx - dx + 1e-6 or x1 >= cx + dx - 1e-6
+            if x1 == x2 and abs(x1 - cx) < r:
+                dy = (r * r - (x1 - cx) ** 2) ** 0.5
+                assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
