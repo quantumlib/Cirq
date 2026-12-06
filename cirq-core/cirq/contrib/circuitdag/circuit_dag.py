@@ -35,11 +35,23 @@ class Unique(Generic[T]):
     Unique is used by CircuitDag to wrap operations because nodes in a graph
     are considered the same node if they compare equal to each other.  For
     example, `X(q0)` in one moment of a circuit, and `X(q0)` in another moment
-    of the circuit are wrapped by `cirq.Unique(X(q0))` so they are distinct
-    nodes in the graph.
+    of the circuit are each wrapped by their own `Unique(X(q0))` so they are
+    distinct nodes in the graph.
+
+    An instance is equal only to itself, and it is hashable.  Instances can also
+    be sorted, but the resulting order is arbitrary: it is based on the identity
+    of the instances and not on the wrapped values.
+
+    Attributes:
+        val: The wrapped value.
     """
 
     def __init__(self, val: T) -> None:
+        """Initializes a Unique.
+
+        Args:
+            val: The value to wrap.
+        """
         self.val = val
 
     def __repr__(self) -> str:
@@ -66,7 +78,33 @@ class CircuitDag(networkx.DiGraph):
     application order between two operations.  The first must be applied before
     the second.
 
-    The graph is maximalist (transitive completion).
+    The graph is maximalist (transitive completion).  That is, if operation A
+    must be applied before B, and B before C, then the graph contains the edge
+    (A, C) in addition to the edges (A, B) and (B, C).
+
+    The `can_reorder` predicate decides which pairs of operations need an edge.
+    By default, two operations can be reordered only if they have no qubits in
+    common.  The graph does not store the moment structure of a circuit.
+
+    Because CircuitDag is a subclass of `networkx.DiGraph`, the NetworkX graph
+    methods and algorithms can be used with it.  Two CircuitDags are equal if
+    their graphs are isomorphic and the corresponding nodes contain equal
+    operations.
+
+    For example, the order of the first two operations below does not matter
+    because they act on different qubits:
+
+    >>> import cirq
+    >>> from cirq.contrib import circuitdag
+    >>> q0, q1 = cirq.LineQubit.range(2)
+    >>> dag1 = circuitdag.CircuitDag.from_ops(cirq.H(q0), cirq.X(q1), cirq.CNOT(q0, q1))
+    >>> dag2 = circuitdag.CircuitDag.from_ops(cirq.X(q1), cirq.H(q0), cirq.CNOT(q0, q1))
+    >>> dag1 == dag2
+    True
+    >>> print(dag1.to_circuit())
+    0: ───H───@───
+              │
+    1: ───X───X───
     """
 
     disjoint_qubits = staticmethod(_disjoint_qubits)
@@ -80,22 +118,32 @@ class CircuitDag(networkx.DiGraph):
         """Initializes a CircuitDag.
 
         Args:
+            incoming_graph_data: Data to initialize the graph.  This can be any
+                value supported by networkx.DiGraph() e.g. an edge list or
+                another graph.  If it is another CircuitDag, its `can_reorder`
+                predicate is not copied; pass it explicitly if it is needed.
             can_reorder: A predicate that determines if two operations may be
                 reordered.  Graph edges are created for pairs of operations
-                where this returns False.
+                where this returns False.  It is called with the earlier
+                operation as the first argument and the later operation as the
+                second argument.
 
                 The default predicate allows reordering only when the operations
                 don't share common qubits.
-            incoming_graph_data: Data in initialize the graph.  This can be any
-                value supported by networkx.DiGraph() e.g. an edge list or
-                another graph.
-            device: Hardware that the circuit should be able to run on.
         """
         super().__init__(incoming_graph_data)
         self.can_reorder = can_reorder
 
     @staticmethod
     def make_node(op: cirq.Operation) -> Unique:
+        """Wraps an operation in a `Unique` for use as a node of the graph.
+
+        Args:
+            op: The operation to wrap.
+
+        Returns:
+            A new node containing `op`.  The node is not added to any graph.
+        """
         return Unique(op)
 
     @staticmethod
@@ -103,6 +151,16 @@ class CircuitDag(networkx.DiGraph):
         circuit: cirq.Circuit,
         can_reorder: Callable[[cirq.Operation, cirq.Operation], bool] = _disjoint_qubits,
     ) -> CircuitDag:
+        """Creates a CircuitDag from the operations of a circuit.
+
+        Args:
+            circuit: The circuit to represent as a graph.
+            can_reorder: A predicate that determines if two operations may be
+                reordered.  See the constructor for details.
+
+        Returns:
+            A CircuitDag with one node for each operation in `circuit`.
+        """
         return CircuitDag.from_ops(circuit.all_operations(), can_reorder=can_reorder)
 
     @staticmethod
@@ -110,12 +168,31 @@ class CircuitDag(networkx.DiGraph):
         *operations: cirq.OP_TREE,
         can_reorder: Callable[[cirq.Operation, cirq.Operation], bool] = _disjoint_qubits,
     ) -> CircuitDag:
+        """Creates a CircuitDag from a sequence of operations.
+
+        Args:
+            *operations: The operations to add to the graph, in the order in
+                which they are applied.  Nested op trees are flattened.
+            can_reorder: A predicate that determines if two operations may be
+                reordered.  See the constructor for details.
+
+        Returns:
+            A CircuitDag with one node for each operation in `operations`.
+        """
         dag = CircuitDag(can_reorder=can_reorder)
         for op in ops.flatten_op_tree(operations):
             dag.append(cast(ops.Operation, op))
         return dag
 
     def append(self, op: cirq.Operation) -> None:
+        """Adds an operation to the graph after all the existing operations.
+
+        An edge to the new node is added from each existing node whose operation
+        cannot be reordered with `op`, and from all predecessors of those nodes.
+
+        Args:
+            op: The operation to add.
+        """
         new_node = self.make_node(op)
         for node in list(self.nodes()):
             if not self.can_reorder(node.val, op):
@@ -145,6 +222,14 @@ class CircuitDag(networkx.DiGraph):
     __hash__ = None  # type: ignore[assignment]
 
     def ordered_nodes(self) -> Iterator[Unique[cirq.Operation]]:
+        """Iterates over the nodes of the graph in a topological order.
+
+        Each node is produced after all the nodes that must precede it.  When
+        more than one such order exists, the choice between them is unspecified.
+
+        Yields:
+            The nodes of the graph.
+        """
         if not self.nodes():
             return
         g = self.copy()
@@ -176,12 +261,28 @@ class CircuitDag(networkx.DiGraph):
             node = get_next_node(succ)
 
     def all_operations(self) -> Iterator[cirq.Operation]:
+        """Returns an iterator over the operations in the graph.
+
+        The operations are produced in the order given by `ordered_nodes`,
+        which is an order in which they can be applied.
+        """
         return (node.val for node in self.ordered_nodes())
 
     def all_qubits(self) -> frozenset[cirq.Qid]:
+        """Returns the qubits acted upon by the operations in the graph."""
         return frozenset(q for node in self.nodes for q in node.val.qubits)
 
     def to_circuit(self) -> cirq.Circuit:
+        """Converts the graph to a circuit.
+
+        The operations are inserted in the order given by `all_operations`
+        using `cirq.InsertStrategy.EARLIEST`.  If the graph was created from a
+        circuit, the result can have different moments than that circuit
+        because the graph does not store the moment structure.
+
+        Returns:
+            A circuit containing the operations in the graph.
+        """
         return cirq.Circuit(self.all_operations(), strategy=cirq.InsertStrategy.EARLIEST)
 
     def findall_nodes_until_blocked(
@@ -189,8 +290,14 @@ class CircuitDag(networkx.DiGraph):
     ) -> Iterator[Unique[cirq.Operation]]:
         """Finds all nodes before blocking ones.
 
+        A node is produced if its operation is not blocking and no blocking
+        operation must be applied before it.
+
         Args:
             is_blocker: The predicate that indicates whether or not an operation is blocking.
+
+        Yields:
+            The nodes found, in the order given by `ordered_nodes`.
         """
         remaining_dag = self.copy()
 
