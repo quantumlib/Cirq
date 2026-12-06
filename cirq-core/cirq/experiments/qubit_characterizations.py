@@ -337,14 +337,14 @@ def single_qubit_randomized_benchmarking(
     contains a fixed number of single-qubit Clifford gates plus one
     additional Clifford that inverts the whole sequence and a measurement in
     the z-basis. Each circuit is repeated a number of times and the average
-    |0> state population is determined from the measurement outcomes of all
+    |0⟩ state population is determined from the measurement outcomes of all
     of the circuits.
 
     The above process is done for different circuit lengths specified by the
     integers in num_clifford_range. For example, an integer 10 means the
     random circuits will contain 10 Clifford gates each plus one inverting
     Clifford. The user may use the result to extract an average gate fidelity,
-    by analyzing the change in the average |0> state population at different
+    by analyzing the change in the average |0⟩ state population at different
     circuit lengths. For actual experiments, one should choose
     num_clifford_range such that a clear exponential decay is observed in the
     results.
@@ -516,14 +516,14 @@ def two_qubit_randomized_benchmarking(
     contains a fixed number of two-qubit Clifford gates plus one additional
     Clifford that inverts the whole sequence and a measurement in the
     z-basis. Each circuit is repeated a number of times and the average
-    |00> state population is determined from the measurement outcomes of all
+    |00⟩ state population is determined from the measurement outcomes of all
     of the circuits.
 
     The above process is done for different circuit lengths specified by the
     integers in num_clifford_range. For example, an integer 10 means the
     random circuits will contain 10 Clifford gates each plus one inverting
     Clifford. The user may use the result to extract an average gate fidelity,
-    by analyzing the change in the average |00> state population at different
+    by analyzing the change in the average |00⟩ state population at different
     circuit lengths. For actual experiments, one should choose
     num_clifford_range such that a clear exponential decay is observed in the
     results.

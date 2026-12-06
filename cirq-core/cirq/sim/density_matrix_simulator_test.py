@@ -819,7 +819,7 @@ def test_simulate_moment_steps_sample(dtype: type[np.complexfloating], split: bo
 @pytest.mark.parametrize('split', [True, False])
 def test_simulate_moment_steps_sample_qudits(dtype: type[np.complexfloating], split: bool) -> None:
     class TestGate(cirq.Gate):
-        """Swaps the 2nd qid |0> and |2> states when the 1st is |1>."""
+        """Swaps the 2nd qid |0⟩ and |2⟩ states when the 1st is |1⟩."""
 
         def _qid_shape_(self):
             return (2, 3)
