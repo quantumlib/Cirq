@@ -134,6 +134,7 @@ _GATE_NAME_MAP = {
     "PhasedXZ": r"\Phi",
     "CZ": r"\mathrm{CZ}",
     "CX": r"\mathrm{CX}",
+    "Swap": r"\mathrm{SWAP}",
     "iSwap": r"i\mathrm{SWAP}",
 }
 
@@ -392,7 +393,7 @@ class CircuitToQuantikz:
             rounded = round(float(exponent), self.float_precision_exps)
             if rounded.is_integer():
                 return str(int(rounded))
-            return str(rounded)
+            return f"{rounded:.{self.float_precision_exps}f}".rstrip("0").rstrip(".")
         if isinstance(exponent, sympy.Basic):
             return sympy.latex(exponent)
         return _escape_label(str(exponent))

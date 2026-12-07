@@ -168,7 +168,7 @@ def test_generate_latex_document() -> None:
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{CX}^{0.5}}",
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{CX}}",
         ),
-        (cirq.SWAP**0.5, r"\gate[wires=2]{Swap^{0.5}}", r"\gate[wires=2]{Swap}"),
+        (cirq.SWAP**0.5, r"\gate[wires=2]{\mathrm{SWAP}^{0.5}}", r"\gate[wires=2]{\mathrm{SWAP}}"),
         (cirq.TOFFOLI**0.12345, r"\gate[wires=3]{TOFFOLI^{0.12}}", r"\gate[wires=3]{TOFFOLI}"),
         (
             cirq.depolarize(0.01),
@@ -225,6 +225,7 @@ def test_gate_label(gate: cirq.Gate, with_params: str, without_params: str | Non
     ("exponent", "precision", "expected"),
     [
         (0.12345, 3, r"X^{0.123}"),
+        (1e-5, 6, r"X^{0.00001}"),
         (0.999, 2, r"X^{1}"),
         (np.float32(0.123456), 2, r"X^{0.12}"),
         (sympy.Integer(10**20 + 1), 2, f"X^{{{10**20 + 1}}}"),
