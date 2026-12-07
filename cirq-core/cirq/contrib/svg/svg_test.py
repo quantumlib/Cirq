@@ -14,6 +14,7 @@ import cirq
 from cirq.contrib.svg import circuit_to_svg, svg as svg_module, SVGCircuit
 from cirq.contrib.svg.svg import _line, DOUBLED_LINE_OFFSET, tdd_to_svg
 
+_SVG_NS = '{http://www.w3.org/2000/svg}'
 _NUM = r'-?[\d.]+'
 _CIRCLED_PLUS_RE = re.compile(
     rf'<circle cx="(?P<cx>{_NUM})" cy="(?P<cy>{_NUM})" r="(?P<r>{_NUM})" '
@@ -26,6 +27,11 @@ _CIRCLED_PLUS_RE = re.compile(
 _BOXED_LABEL_RE = re.compile(
     r'<rect [^>]*stroke-width="(?!0")[^"]*"[^>]* /><text[^>]*>([^<]*)</text>'
 )
+_GATE_BOX_RE = re.compile(
+    rf'<rect [^>]*width="(?P<w>{_NUM})" height="(?P<h>{_NUM})" '
+    rf'[^>]*stroke-width="(?!0"){_NUM}" />'
+)
+_SOLID_DOT_RE = re.compile(rf'<circle cx="{_NUM}" cy="{_NUM}" r="(?P<r>{_NUM})" />')
 
 
 def test_svg() -> None:
@@ -123,6 +129,83 @@ def test_named_qubit_name_is_quoted():
     svg_circuit = SVGCircuit(cirq.Circuit(cirq.I(q)))
     svg = svg_circuit._repr_svg_()
     assert "&lt;a, &amp;b, &gt;c, some name" in svg
+
+
+def test_box_padding_sizing_and_baselines() -> None:
+    a, b = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(cirq.H(a), cirq.rx(0.5).on(a), cirq.CNOT(a, b), cirq.SWAP(a, b))
+    svg = SVGCircuit(circuit)._repr_svg_()
+    boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
+    assert len(boxes) == 2
+    assert all(h == 26.0 for _, h in boxes)
+    ws = sorted(w for w, _ in boxes)
+    assert ws[0] == 26.0
+    assert _SOLID_DOT_RE.findall(svg) == ['5.0']
+    [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
+    assert (cp_match.group('r'), cp_match.group('sw')) == ('9.0', '2.0')
+    assert re.search(r'<text[^>]*dominant-baseline="central"[^>]*>H</text>', svg)
+    assert re.search(r'<text[^>]*font-size="20px"[^>]*>×</text>', svg)
+    rx_match = re.search(r'<text[^>]*dominant-baseline="middle"[^>]*>(Rx\([^<]*)</text>', svg)
+    assert rx_match is not None
+    rx_text_w, _ = svg_module._get_text_extents(rx_match.group(1), fontsize=14)
+    assert ws[1] == pytest.approx(rx_text_w + 1 + 2 * svg_module._BOX_PADDING)
+    assert ws[1] > ws[0]
+
+
+def test_whitespace_label_box_padding() -> None:
+    tdd = cirq.TextDiagramDrawer()
+    tdd.write(0, 0, '0:')
+    tdd.write(1, 0, ' ')
+    tdd.horizontal_line(0, 0, 1)
+    assert _GATE_BOX_RE.findall(tdd_to_svg(tdd)) == [('26.0', '26.0')]
+
+
+@pytest.mark.parametrize(
+    'ref_boxwidth,ref_boxheight,expected_box,expected_ctrl_r,expected_cp_r,expected_cp_sw',
+    [
+        pytest.param(None, 40, (40.0, 40.0), '5.0', '9.0', '2.0', id='height_only_40'),
+        pytest.param(None, 48, (48.0, 48.0), '6.0', '10.8', '2.4', id='height_only_48'),
+        pytest.param(30, None, (30.0, 26.0), '5.0', '6.75', '1.5', id='width_only_30'),
+        pytest.param(80, 30, (80.0, 30.0), '3.75', '6.75', '1.5', id='wide_asymmetric'),
+        pytest.param(30, 80, (30.0, 80.0), '10.0', '6.75', '1.5', id='tall_asymmetric'),
+    ],
+)
+def test_tdd_to_svg_explicit_ref_box_overrides(
+    ref_boxwidth: float | None,
+    ref_boxheight: float | None,
+    expected_box: tuple[float, float],
+    expected_ctrl_r: str,
+    expected_cp_r: str,
+    expected_cp_sw: str,
+) -> None:
+    a, b = cirq.LineQubit.range(2)
+    tdd = cirq.Circuit(cirq.H(a), cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
+    svg = tdd_to_svg(tdd, ref_boxwidth=ref_boxwidth, ref_boxheight=ref_boxheight)
+    [(w, h)] = _GATE_BOX_RE.findall(svg)
+    assert (float(w), float(h)) == expected_box
+    assert _SOLID_DOT_RE.findall(svg) == [expected_ctrl_r]
+    [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
+    assert (cp_match.group('r'), cp_match.group('sw')) == (expected_cp_r, expected_cp_sw)
+
+
+@pytest.mark.parametrize(
+    'symbol,fontsize',
+    [pytest.param('|', 18, id='single_char'), pytest.param('Åg', 14, id='multi_char')],
+)
+def test_tall_symbol_grows_box_height(symbol: str, fontsize: int) -> None:
+    tdd = cirq.TextDiagramDrawer()
+    tdd.write(0, 0, '0:')
+    tdd.write(1, 0, 'H')
+    tdd.write(2, 0, symbol)
+    tdd.horizontal_line(0, 0, 2)
+    svg = tdd_to_svg(tdd)
+    boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
+    text_w, text_h = svg_module._get_text_extents(symbol, fontsize=fontsize)
+    expected_h = text_h + 1 + 2 * svg_module._BOX_PADDING
+    expected_w = max(expected_h, text_w + 1 + 2 * svg_module._BOX_PADDING)
+    assert expected_h > 26.0
+    assert [h for _, h in boxes] == pytest.approx([expected_h, expected_h])
+    assert [w for w, _ in boxes] == pytest.approx([expected_h, expected_w])
 
 
 def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
@@ -300,16 +383,6 @@ def test_circled_plus_geometry_alignment_and_z_order() -> None:
     [wide_match] = _CIRCLED_PLUS_RE.finditer(circuit_to_svg(wide))
     assert (wide_match.group('r'), wide_match.group('sw')) == ('9.0', '2.0')
 
-    tdd = cirq.Circuit(cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
-    [m_wide] = _CIRCLED_PLUS_RE.finditer(
-        svg_module.tdd_to_svg(tdd, ref_boxwidth=80, ref_boxheight=30)
-    )
-    [m_tall] = _CIRCLED_PLUS_RE.finditer(
-        svg_module.tdd_to_svg(tdd, ref_boxwidth=30, ref_boxheight=80)
-    )
-    assert (m_wide.group('r'), m_wide.group('sw')) == ('6.75', '1.5')
-    assert (m_tall.group('r'), m_tall.group('sw')) == ('6.75', '1.5')
-
 
 def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> None:
     tdd = cirq.TextDiagramDrawer()
@@ -324,9 +397,6 @@ def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> Non
     svg = svg_module.tdd_to_svg(tdd)
     assert not re.search(r'<circle[^>]*fill="white"', svg)
     assert _BOXED_LABEL_RE.findall(svg) == ['X']
-
-
-_SVG_NS = '{http://www.w3.org/2000/svg}'
 
 
 def test_svg_classical_controls_doubled_lines() -> None:
@@ -366,7 +436,10 @@ def test_svg_classical_controls_doubled_lines() -> None:
     assert float(horiz[3]['y1']) - float(horiz[2]['y1']) > float(horiz[2]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
-    x_cnot, x_meas, x_ctrl = cx, texts['M'][0], texts['^'][0]
+    rects = [el.attrib for el in root.findall(f'{_SVG_NS}rect') if el.attrib['stroke-width'] != '0']
+    [meas_rect] = [r for r in rects if float(r['y']) + float(r['height']) / 2 == y0]
+    x_meas = float(meas_rect['x']) + float(meas_rect['width']) / 2
+    x_cnot, x_ctrl = cx, texts['^'][0]
     assert [float(a['x1']) for a in vert] == [
         x_cnot,
         x_meas - offset,
@@ -450,6 +523,11 @@ def test_svg_negative_control() -> None:
     assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" />', svg)
     assert '>(0)</text>' not in svg
 
+    # Negative controls are unboxed and keep a fixed radius alongside default-sized gate boxes.
+    neg_z_svg = circuit_to_svg(cirq.Circuit(cirq.Z(b).controlled_by(a, control_values=[0])))
+    assert _GATE_BOX_RE.findall(neg_z_svg) == [('26.0', '26.0')]
+    assert re.findall(rf'<circle [^>]*r="({_NUM})"[^>]*/>', neg_z_svg) == ['4.25']
+
 
 def test_svg_qudit_zero_control() -> None:
     q0 = cirq.LineQid(0, dimension=3)
@@ -459,3 +537,60 @@ def test_svg_qudit_zero_control() -> None:
     assert len(re.findall(r'<circle\b', svg)) == 1
     assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
     assert '>(0)</text>' in svg
+
+
+def test_svg_measurement() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(
+        cirq.measure(q0),
+        cirq.measure(q1, key='z'),
+        cirq.measure(q0, invert_mask=(True,)),
+        cirq.measure(q0, confusion_map={(0,): np.eye(2)}),
+        cirq.measure(q0, key=''),
+        cirq.measure(q0, key='   '),
+        cirq.measure(q0, key='a\nb'),
+        cirq.measure_single_paulistring(cirq.X(q0)),
+        cirq.measure(q0).with_tags('tag'),
+        cirq.While("k'", cirq.measure(q0, key='a')),
+    )
+    svg = circuit_to_svg(circuit)
+    root = ET.fromstring(svg)
+    paths = [el.attrib for el in root.findall(f'{_SVG_NS}path')]
+    texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
+
+    assert len(paths) == 2
+    assert all(
+        p['fill'] == 'none' and p['stroke'] == 'black' and p['stroke-width'] == '1' for p in paths
+    )
+    assert 'M' not in texts and "M('z')" not in texts
+    assert set(_BOXED_LABEL_RE.findall(svg)) == {
+        '!M',
+        '?M',
+        "M('')",
+        "M('   ')",
+        '?',
+        'M(X)',
+        'M[tag]',
+        "M('a')(While=k')",
+        '^',
+    }
+    assert texts['z']['font-size'] == '8px'
+    assert float(texts['z']['y']) > float(texts['1:']['y'])
+
+
+def test_svg_measurement_box_sizing() -> None:
+    q0 = cirq.LineQubit(0)
+    tall_key_svg = circuit_to_svg(cirq.Circuit(cirq.measure(q0, key='Åg')))
+    assert _GATE_BOX_RE.findall(tall_key_svg) == [('26.0', '26.0')]
+
+    long_key = 'long_measurement_key'
+    long_key_svg = circuit_to_svg(cirq.Circuit(cirq.measure(q0, key=long_key)))
+    [(w, h)] = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(long_key_svg)]
+    key_w, _ = svg_module._get_text_extents(long_key, fontsize=8)
+    assert h == 26.0
+    assert w == pytest.approx(key_w + 1 + 2 * svg_module._BOX_PADDING)
+
+    tdd = cirq.Circuit(cirq.measure(q0, key='z')).to_text_diagram_drawer(transpose=False)
+    root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=40, ref_boxheight=40))
+    texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
+    assert texts['z']['font-size'] == '12px'
