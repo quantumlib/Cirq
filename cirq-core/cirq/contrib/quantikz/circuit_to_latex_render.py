@@ -275,7 +275,8 @@ def render_circuit(
             see `CircuitToQuantikz`.
         quantikz_options: Global `quantikz` environment options
             (e.g., `"row sep=0.5em"`); see `CircuitToQuantikz`.
-        fold_at: Number of moments per folded row; see `CircuitToQuantikz`.
+        fold_at: Number of moments per folded row (`None` or `0` disables
+            folding); see `CircuitToQuantikz`.
         wire_labels: Wire label mode (`"q"`, `"index"`, or `"qid"`);
             see `CircuitToQuantikz`.
         show_parameters: Whether to display gate parameters;

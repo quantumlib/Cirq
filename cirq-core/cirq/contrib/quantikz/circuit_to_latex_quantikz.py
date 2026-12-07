@@ -306,7 +306,7 @@ class CircuitToQuantikz:
         quantikz_options: Optional global options for the `quantikz`
             environment (e.g., `"row sep=0.5em"`).
         fold_at: Optional number of moments after which to fold the circuit
-            onto a new row. If `None`, the circuit is not folded.
+            onto a new row. If `None` or `0`, the circuit is not folded.
         custom_preamble: Custom LaTeX code inserted into the preamble.
         custom_postamble: Custom LaTeX code inserted before `\end{document}`.
         wire_labels: How qubit wire labels are rendered:

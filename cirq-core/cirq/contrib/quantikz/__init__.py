@@ -97,7 +97,7 @@ and styling:
 
 *   Folding long circuits: set `fold_at` to a positive integer to split the
     circuit into rows of at most `fold_at` moments each, repeating wire labels
-    on the right of every row.
+    on the right of every row (`None` or `0` disables folding).
 
 *   Parameters and precision: toggle `show_parameters` to show or hide angles
     and exponents, and adjust `float_precision_exps` and
