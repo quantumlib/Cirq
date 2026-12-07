@@ -35,8 +35,9 @@ class Unique(Generic[T]):
     Unique is used by CircuitDag to wrap operations because nodes in a graph
     are considered the same node if they compare equal to each other.  For
     example, `X(q0)` in one moment of a circuit, and `X(q0)` in another moment
-    of the circuit are each wrapped by their own `Unique(X(q0))` so they are
-    distinct nodes in the graph.
+    of the circuit are each wrapped by their own
+    `cirq.contrib.circuitdag.Unique(X(q0))` so they are distinct nodes in the
+    graph.
 
     An instance is equal only to itself, and it is hashable.  Instances can also
     be sorted, but the resulting order is arbitrary: it is based on the identity
@@ -83,25 +84,33 @@ class CircuitDag(networkx.DiGraph):
     graph contains the edge (A, C) in addition to (A, B) and (B, C).  Neither
     this property nor the absence of cycles is enforced when a graph is built
     or changed by other means, such as `incoming_graph_data` or `add_edge`.
-    Methods that order the nodes (`ordered_nodes`, `all_operations`,
-    `to_circuit`, and `findall_nodes_until_blocked`) do not terminate if the
-    graph contains a cycle.
+    Calling `to_circuit`, or iterating over `ordered_nodes`, `all_operations`,
+    or `findall_nodes_until_blocked`, loops forever (possibly after yielding
+    some nodes) if the graph contains a cycle.
 
     The `can_reorder` predicate decides which pairs of operations are directly
     ordered; the remaining edges follow by transitivity.  By default, two
     operations can be reordered only if they have no qubits in common.  The
     default predicate does not account for dependencies through measurement
-    keys, such as classically controlled operations; supply a custom
-    `can_reorder` for circuits that use them.  The graph does not store the
-    moment structure of a circuit.
+    keys, such as classically controlled operations.  With the default
+    predicate, `to_circuit` can place a classically controlled operation before
+    the measurement it depends on; supply a custom `can_reorder` for circuits
+    with measurement-key dependencies.  The graph does not store the moment
+    structure of a circuit.
 
     Because CircuitDag is a subclass of `networkx.DiGraph`, the NetworkX graph
     methods and algorithms can be used with it.  Note that CircuitDags made by
     inherited methods such as `copy()`, `reverse()`, and `subgraph()` use the
     default `can_reorder` predicate, not the predicate of the original graph.
-    Two CircuitDags are equal if and only if their graphs are isomorphic and
-    the corresponding nodes contain equal operations; their `can_reorder`
-    predicates are not compared.
+    Two CircuitDags are equal if and only if there is an isomorphism between
+    their graphs that maps each node to a node containing an equal operation;
+    their `can_reorder` predicates are not compared.
+
+    Because the graph is transitively closed, it can have O(n^2) edges for n
+    operations (for example, n operations on a single qubit produce
+    n(n - 1) / 2 edges).  Building a graph with `from_ops` or `from_circuit`
+    makes O(n^2) calls to `can_reorder`, and equality comparison (`==`) runs a
+    graph-isomorphism check, which can be slow on large graphs.
 
     For example, the order of the first two operations below does not matter
     because they act on different qubits:
@@ -301,12 +310,12 @@ class CircuitDag(networkx.DiGraph):
 
         The operations are inserted in the order given by `all_operations`
         using `cirq.InsertStrategy.EARLIEST`, which places each operation in
-        the earliest moment allowed by its qubits and measurement keys.  An
-        ordering that a custom `can_reorder` imposes between operations that
-        share neither is therefore not reflected in the moments of the result.
-        If the graph was created from a circuit, the result can have different
-        moments than that circuit because the graph does not store the moment
-        structure.
+        the earliest moment allowed by its qubits, measurement keys, and
+        classical control keys.  An ordering that a custom `can_reorder`
+        imposes between operations that share none of these is therefore not
+        reflected in the moments of the result.  If the graph was created from
+        a circuit, the result can have different moments than that circuit
+        because the graph does not store the moment structure.
 
         Returns:
             A circuit containing the operations in the graph.
@@ -320,7 +329,7 @@ class CircuitDag(networkx.DiGraph):
 
         A node is produced if its operation is not blocking and no blocking
         operation must be applied before it.  This relies on the graph being
-        transitively closed.
+        transitively closed; removing nodes preserves this property.
 
         Args:
             is_blocker: The predicate that indicates whether or not an operation is blocking.
