@@ -43,7 +43,7 @@ class Unique(Generic[T]):
         self.val = val
 
     def __repr__(self) -> str:
-        return f'cirq.contrib.Unique({id(self)}, {self.val!r})'
+        return f'cirq.contrib.circuitdag.Unique({id(self)}, {self.val!r})'
 
     def __lt__(self, other) -> bool:
         if not isinstance(other, type(self)):

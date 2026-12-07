@@ -25,10 +25,11 @@ if TYPE_CHECKING:
     import networkx
 
     import cirq
+    from cirq.contrib import circuitdag
 
 
 def is_topologically_sorted(
-    dag: cirq.contrib.CircuitDag,
+    dag: circuitdag.CircuitDag,
     operations: cirq.OP_TREE,
     equals: Callable[[ops.Operation, ops.Operation], bool] = operator.eq,
 ) -> bool:
