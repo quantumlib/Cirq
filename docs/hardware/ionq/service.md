@@ -100,7 +100,7 @@ When running a job, there are several parameters that can be provided:
 * `name`: An name for the created job (optional.)
 * `target`: Where to run the job, for example 'simulator' or 'qpu.forte-1'.
 * `param_resolver`: A `cirq.ParamResolver` to resolve parameters in `circuit`.
-* `seed`: For `simulation` jobs, specify the seed for simulating results. If None, this will be `np.random`, if an int, will be `np.random.RandomState(int)`, otherwise must be a modulate similar to `np.random`.
+* `seed`: For `simulation` jobs, specify the seed for simulating results. If None, Cirq's default generator is used; if an int, `np.random.default_rng(int)` is used; otherwise must be a `np.random.Generator` or `np.random.RandomState`.
 * `error_mitigation`: A dictionary of error mitigation settings. Valid keys include:
   - 'debiasing': Set to true to turn on [debiasing](https://ionq.com/resources/debiasing-and-sharpening), which can improve circuit performance by removing qubit-specific noise. _Debiasing is on by default for Aria-class systems._
 * `sharpen`: Get sharpened results from debiasing. Off by default. Will generally return more accurate results if your expected output distribution has peaks.

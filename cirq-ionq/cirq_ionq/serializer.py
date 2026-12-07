@@ -336,7 +336,7 @@ class Serializer:
         PAULIS = {0: "I", 1: "X", 2: "Y", 3: "Z"}
         # Cirq uses big-endian ordering while IonQ API uses little-endian ordering.
         big_endian_pauli_string = ''.join(
-            [PAULIS[pindex] for pindex in gate.dense_pauli_string.pauli_mask]
+            PAULIS[pindex] for pindex in gate.dense_pauli_string.pauli_mask
         )
         little_endian_pauli_string = big_endian_pauli_string[::-1]
         pauli_string_coefficient = gate.dense_pauli_string.coefficient
