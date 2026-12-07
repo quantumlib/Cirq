@@ -54,8 +54,9 @@ For Cirq code that is outside of the core and does not appear at the `cirq` modu
 for example work in `contrib`, one should use the highest level possible for test code
 ```python
 import cirq
-from cirq import contrib
-contrib.quirk.circuit_to_quirk_url(cirq.Circuit())
+from cirq.contrib import quirk
+quirk.circuit_to_quirk_url(cirq.Circuit(cirq.X(cirq.q(0))))
+# avoid deeper `quirk.export_to_quirk.circuit_to_quirk_url()`
 ```
 
 Of course, if this import style fundamentally cannot be used, do not let this
