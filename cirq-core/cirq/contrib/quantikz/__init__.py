@@ -139,12 +139,14 @@ latex = converter.generate_latex_document()
     other conditions or unresolved keys emit a warning and are omitted.
 
 *   Untrusted input: qubit names and measurement keys are LaTeX-escaped (ASCII
-    metacharacters, control characters, and `π`), whereas gate names,
-    `sympy.Symbol` names, `gate_name_map` values, `custom_preamble`, and
-    `custom_postamble` are emitted as raw LaTeX so callers can pass math
-    markup. `pdflatex` runs with `-no-shell-escape`, which blocks shell
-    execution (`\write18`) but does not prevent TeX file reads; only compile
-    diagrams from trusted circuits.
+    metacharacters, control characters, and `π`; other non-ASCII Unicode
+    characters are passed through as-is and may require XeLaTeX/LuaLaTeX or
+    custom preamble support), whereas gate names, `sympy.Symbol` names,
+    `gate_name_map` values, `custom_preamble`, and `custom_postamble` are
+    emitted as raw LaTeX so callers can pass math markup (such as `\alpha`).
+    `pdflatex` runs with `-no-shell-escape`, which blocks shell execution
+    (`\write18`) but does not prevent TeX file reads (e.g., `\input`); only
+    compile diagrams from trusted circuits.
 """
 
 from cirq.contrib.quantikz.circuit_to_latex_quantikz import (

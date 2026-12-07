@@ -291,13 +291,9 @@ class CircuitToQuantikz:
     r"""Converts a Cirq `AbstractCircuit` object to a Quantikz LaTeX string.
 
     Note:
-        Qubit names and measurement keys are LaTeX-escaped (ASCII
-        metacharacters, control characters, and `π`; other non-ASCII Unicode
-        characters are passed through as-is and may require XeLaTeX/LuaLaTeX
-        or custom preamble support), whereas gate names, `sympy.Symbol` names,
-        `gate_name_map` values, `custom_preamble`, and `custom_postamble` are
-        emitted as raw LaTeX so callers can pass math markup (such as `\alpha`).
-        Do not compile output from untrusted circuits with TeX.
+        Do not compile output from untrusted circuits with TeX. See the
+        `cirq.contrib.quantikz` module documentation for escaping and security
+        details.
 
     Args:
         circuit: The `cirq.AbstractCircuit` object to convert.
@@ -406,9 +402,12 @@ class CircuitToQuantikz:
     def _name_label(self, text: str) -> str:
         """Maps the base name of `text` and renders a top-level `**exponent` as a superscript."""
         base, exponent = _split_power(text)
+        base = base.strip()
+        name = _base_name(base) or base
         if not self.show_parameters:
-            return self._mapped_name(_base_name(base) or base)
-        label = self._mapped_name(base)
+            return self._mapped_name(name)
+        params = base[len(name) :]
+        label = f"{self._mapped_name(name)}{_escape_label(params)}"
         return _format_power(label, _escape_label(exponent)) if exponent else label
 
     def _label_from_symbol(self, gate: cirq.Gate, symbol: str, exponent: Any) -> str:
@@ -433,11 +432,13 @@ class CircuitToQuantikz:
     def _parameterized_label(self, gate: cirq.Gate, key: str) -> str:
         """Returns the label for a gate in `_PARAMETERIZED_GATE_KEYS`."""
         label = self._mapped_name(key)
-        if self.show_parameters:
-            symbol = protocols.circuit_diagram_info(gate, self._angle_diagram_args).wire_symbols[0]
-            _, paren, params = symbol.partition("(")
-            label += _escape_label(f"{paren}{params}")
-        return label
+        if not self.show_parameters:
+            return label
+        if isinstance(gate, (ops.Rx, ops.Ry, ops.Rz)) and protocols.is_parameterized(gate):
+            return f"{label}({sympy.latex(gate.exponent * sympy.pi)})"
+        symbol = protocols.circuit_diagram_info(gate, self._angle_diagram_args).wire_symbols[0]
+        _, paren, params = symbol.partition("(")
+        return label + _escape_label(f"{paren}{params}")
 
     def _pow_label(self, gate: cirq.EigenGate, key: str) -> str:
         """Returns the label for a non-unit power gate in `_POW_GATE_KEYS`."""

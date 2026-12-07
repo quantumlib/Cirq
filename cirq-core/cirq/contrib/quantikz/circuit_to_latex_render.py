@@ -242,11 +242,9 @@ def render_circuit(
     fails, or does not produce its output file.
 
     Note:
-        `pdflatex` runs with `-no-shell-escape`, which blocks shell execution
-        (`\write18`) but does not prevent TeX file reads (e.g., `\input`).
-        Gate names, `sympy.Symbol` names, `gate_name_map`, `custom_preamble`,
-        and `custom_postamble` are emitted as raw LaTeX, so only render
-        trusted circuits.
+        Only render trusted circuits; `pdflatex` runs with `-no-shell-escape`
+        but can still read local files. See the `cirq.contrib.quantikz` module
+        documentation for escaping and security details.
 
     Args:
         circuit: The `cirq.AbstractCircuit` object to render.

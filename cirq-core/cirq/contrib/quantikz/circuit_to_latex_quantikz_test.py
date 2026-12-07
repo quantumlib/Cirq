@@ -154,6 +154,11 @@ def test_generate_latex_document() -> None:
         (cirq.XPowGate(exponent=1.0000000001), r"\gate[style={fill=blue!20}]{X}", None),
         (cirq.X**0.5, r"\gate[style={fill=green!20}]{X^{0.5}}", r"\gate[style={fill=green!20}]{X}"),
         (
+            cirq.rx(2 * sympy.Symbol("theta")),
+            r"\gate[style={fill=green!20}]{R_{X}(2 \theta)}",
+            r"\gate[style={fill=green!20}]{R_{X}}",
+        ),
+        (
             cirq.FSimGate(np.pi / 2, sympy.Symbol("phi_1")),
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}(0.5\pi, phi\_1)}",
             r"\gate[wires=2, style={fill=orange!20}]{\mathrm{fSim}}",
@@ -603,6 +608,11 @@ def test_options_and_styles() -> None:
     default_converter = CircuitToQuantikz(cirq.Circuit(cirq.H(q0)))
     default_converter.gate_styles["H"] = "style={fill=black!20}"
     assert GATE_STYLES_COLORFUL["H"] == "style={fill=yellow!20}"
+    phx = cirq.PhasedXPowGate(phase_exponent=0.25, exponent=0.5)
+    assert gate_cell(phx, gate_name_map={"PhX": r"\phi_X"}) == r"\gate{\phi_X(0.25)^{0.5}}"
+    assert (
+        gate_cell(phx, gate_name_map={"PhX": r"\phi_X"}, show_parameters=False) == r"\gate{\phi_X}"
+    )
 
 
 def test_global_phase_warns() -> None:
