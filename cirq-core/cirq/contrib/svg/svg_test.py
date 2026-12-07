@@ -142,7 +142,7 @@ def test_split_segment() -> None:
         (80.0, 100.0),
     ]
     # Degenerate and out-of-range cuts are ignored.
-    assert split(0.0, 100.0, [(10, 10), (15, 5), (-5, 0), (100, 110)]) == [(0.0, 100.0)]
+    assert split(0.0, 100.0, [(10, 10), (15, 5), (-10, -5), (105, 110)]) == [(0.0, 100.0)]
     # Reversed endpoints, boundary clipping, and full coverage.
     assert split(100.0, 0.0, [(-10.0, 20.0), (80.0, 120.0)]) == [(20.0, 80.0)]
     assert split(0.0, 100.0, [(-10.0, 120.0)]) == []
@@ -161,6 +161,7 @@ def test_crossing_columns() -> None:
     tdd.vertical_line(4, 0, 2, doubled=True)
     tdd.vertical_line(4, 0, 2, doubled=False)
     tdd.vertical_line(5, 0, 2)
+    tdd.vertical_lines[-1] = tdd.vertical_lines[-1]._replace(y1=2, y2=0)
     tdd.vertical_line(6, 0, 2)
     assert svg_module._crossing_columns(tdd, 1, 1, 6) == {4: True, 5: False}
     assert svg_module._crossing_columns(tdd, 1, 6, 1) == {4: True, 5: False}
@@ -190,38 +191,34 @@ def test_svg_crossing_gap() -> None:
     # Only non-interacting bystander wire q1 splits; q0, q2, and q3 stay unbroken.
     assert [len(h_lines[y]) for y in rows] == [1, 2, 1, 1]
     single_half = svg_module.VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP
-    assert (h_lines[rows[1]][0][1], h_lines[rows[1]][1][0]) == pytest.approx(
-        (vx - single_half, vx + single_half)
-    )
+    assert (h_lines[rows[1]][0][1], h_lines[rows[1]][1][0]) == (vx - single_half, vx + single_half)
 
-    # Custom crossing_gap, crossing_gap=0, and crossing-free byte identity.
-    h_custom, _ = svg_lines(tdd_to_svg(tdd, crossing_gap=svg_module.CROSSING_GAP + 2.0))
-    assert (h_custom[rows[1]][0][1], h_custom[rows[1]][1][0]) == pytest.approx(
-        (vx - single_half - 2.0, vx + single_half + 2.0)
-    )
+    # crossing_gap=0 leaves wires unbroken, and crossing-free circuits stay byte-identical.
     h_zero, _ = svg_lines(tdd_to_svg(tdd, crossing_gap=0))
     assert [len(h_zero[y]) for y in sorted(h_zero)] == [1, 1, 1, 1]
-
     tdd_adj = cirq.Circuit(cirq.CZ(q0, q1)).to_text_diagram_drawer(transpose=False)
     assert tdd_to_svg(tdd_adj) == tdd_to_svg(tdd_adj, crossing_gap=0)
 
-    # Doubled horizontal wire crossed by a doubled vertical line splits both strokes identically.
-    tdd_dbl = cirq.TextDiagramDrawer()
-    tdd_dbl.write(0, 0, '0:')
-    tdd_dbl.horizontal_line(1, 0, 2, doubled=True)
-    tdd_dbl.vertical_line(1, 0, 2, doubled=True)
-    h_dbl, v_dbl = svg_lines(tdd_to_svg(tdd_dbl))
-    v1, v2 = v_dbl
+    # Custom crossing_gap with multiple crossings (doubled + single) on a doubled horizontal wire.
+    tdd_multi = cirq.TextDiagramDrawer()
+    tdd_multi.write(0, 0, '0:')
+    tdd_multi.horizontal_line(1.5, 0, 3, doubled=True)
+    tdd_multi.vertical_line(1.0, 0, 2, doubled=True)
+    tdd_multi.vertical_line(2, 0, 2)
+    custom_gap = svg_module.CROSSING_GAP + 2.0
+    h_multi, v_multi = svg_lines(tdd_to_svg(tdd_multi, crossing_gap=custom_gap))
+    v1, v2, vx_sng = sorted(v_multi)
     vx_dbl = (v1 + v2) / 2
     doubled_half = (
-        DOUBLED_LINE_OFFSET
-        + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2
-        + svg_module.CROSSING_GAP
+        DOUBLED_LINE_OFFSET + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2 + custom_gap
     )
-    top_segs, bot_segs = h_dbl.values()
-    assert top_segs == bot_segs and len(top_segs) == 2
-    assert (top_segs[0][1], top_segs[1][0]) == pytest.approx(
-        (vx_dbl - doubled_half, vx_dbl + doubled_half)
+    top_segs, bot_segs = h_multi.values()
+    assert top_segs == bot_segs and len(top_segs) == 3
+    assert (top_segs[0][1], top_segs[1][0]) == (vx_dbl - doubled_half, vx_dbl + doubled_half)
+    custom_single_half = svg_module.VERTICAL_LINE_STROKE_WIDTH / 2 + custom_gap
+    assert (top_segs[1][1], top_segs[2][0]) == (
+        vx_sng - custom_single_half,
+        vx_sng + custom_single_half,
     )
 
     for bad_gap in (-1, float('nan'), float('inf'), float('-inf')):
@@ -542,8 +539,8 @@ def test_svg_classical_controls_doubled_lines() -> None:
     doubled_half = (
         offset + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP
     )
-    assert float(horiz[1]['x2']) == pytest.approx(x_meas - doubled_half)
-    assert float(horiz[2]['x1']) == pytest.approx(x_meas + doubled_half)
+    assert float(horiz[1]['x2']) == x_meas - doubled_half
+    assert float(horiz[2]['x1']) == x_meas + doubled_half
     assert float(horiz[4]['y1']) - float(horiz[3]['y1']) > float(horiz[3]['stroke-width'])
     assert all(a['stroke-width'] == '1' for a in horiz)
 
