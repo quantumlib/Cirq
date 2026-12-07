@@ -64,7 +64,7 @@ def experiment(qnum, repetitions=100):
     """
 
     def example_gate(phi):
-        """An example unitary 1-qubit gate U with an eigen vector |0> and an
+        """An example unitary 1-qubit gate U with an eigen vector |0⟩ and an
         eigen value exp(2*Pi*i*phi)
         """
 
