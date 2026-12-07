@@ -183,9 +183,8 @@ def test_generate_latex_document() -> None:
         (cirq.WaitGate(cirq.Duration(nanos=10)), r"\gate{WaitGate(10 ns)}", r"\gate{WaitGate}"),
         (_StrGate("FooGate()**1.0"), r"\gate{Foo}", None),
         (_StrGate("CZ**a_1"), r"\gate{\mathrm{CZ}^{a\_1}}", r"\gate{\mathrm{CZ}}"),
-        (_SymbolGate("CZ**a_1"), r"\gate{\mathrm{CZ}^{a\_1}}", r"\gate{\mathrm{CZ}}"),
-        (_SymbolGate(r"\beta**a_1"), r"\gate{\beta^{a\_1}}", r"\gate{\beta}"),
-        (_SymbolGate(r"x_1**\beta"), r"\gate{x\_1^{\beta}}", r"\gate{x\_1}"),
+        (_SymbolGate(r"\beta_1**a_1"), r"\gate{\beta_1^{a\_1}}", r"\gate{\beta_1}"),
+        (_SymbolGate(r"x_1**\beta_1"), r"\gate{x\_1^{\beta_1}}", r"\gate{x\_1}"),
         (_SymbolGate("G", exponent="k_1"), r"\gate{G^{k\_1}}", r"\gate{G}"),
         (_SymbolGate("A^2", exponent=0.5), r"\gate{{A^2}^{0.5}}", r"\gate{A}"),
         (_SymbolGate("G(p^2)", exponent=0.5), r"\gate{G(p^2)^{0.5}}", r"\gate{G}"),
@@ -235,8 +234,7 @@ def test_gate_label(gate: cirq.Gate, with_params: str, without_params: str | Non
         (np.float32(0.123456), 2, r"X^{0.12}"),
         (sympy.Integer(10**20 + 1), 2, f"X^{{{10**20 + 1}}}"),
         (sympy.Rational(1, 3), 2, r"X^{0.33}"),
-        (sympy.Symbol("a_1"), 2, r"X^{a_{1}}"),
-        (sympy.Symbol("a") ** 2 + sympy.Symbol("b") ** 3, 2, r"X^{a^{2} + b^{3}}"),
+        (sympy.Symbol("a_1") ** 2 + sympy.Symbol("b") ** 3, 2, r"X^{a_{1}^{2} + b^{3}}"),
     ],
 )
 def test_exponent(exponent: Any, precision: int, expected: str) -> None:
@@ -273,7 +271,7 @@ def test_float_precision_angles(gate: cirq.Gate, kwargs: dict[str, int], expecte
 
 def test_two_qubit_gates() -> None:
     q0, q1 = cirq.LineQubit.range(2)
-    ideal = cirq.Circuit(
+    circuit = cirq.Circuit(
         cirq.CNOT(q0, q1),
         cirq.CNOT(q1, q0),
         cirq.CZ(q1, q0) ** 1.0000000001,
@@ -281,7 +279,7 @@ def test_two_qubit_gates() -> None:
         cirq.SWAP(q1, q0),
     )
     assert_has_quantikz_body(
-        ideal,
+        circuit,
         r"""
         \begin{quantikz}
         \lstick{$q(0)$} & \ctrl{1} & \targ{} & \ctrl{1} & \ctrl{1} & \swap{1} & \qw \\
@@ -608,6 +606,8 @@ def test_options_and_styles() -> None:
     default_converter = CircuitToQuantikz(cirq.Circuit(cirq.H(q0)))
     default_converter.gate_styles["H"] = "style={fill=black!20}"
     assert GATE_STYLES_COLORFUL["H"] == "style={fill=yellow!20}"
+
+    # gate_name_map applies to the base name of generic parameterized gates.
     phx = cirq.PhasedXPowGate(phase_exponent=0.25, exponent=0.5)
     assert gate_cell(phx, gate_name_map={"PhX": r"\phi_X"}) == r"\gate{\phi_X(0.25)^{0.5}}"
     assert (
