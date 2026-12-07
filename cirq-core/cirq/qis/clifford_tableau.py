@@ -271,7 +271,7 @@ class CliffordTableau(StabilizerState):
         return state
 
     def _validate(self) -> bool:
-        """Check if the Clifford Tabluea satisfies the symplectic property."""
+        """Check if the Clifford Tableau satisfies the symplectic property."""
         table = np.concatenate([self.xs, self.zs], axis=1)
         perm = list(range(self.n, 2 * self.n)) + list(range(self.n))
         skew_eye = np.eye(2 * self.n, dtype=int)[perm]
@@ -443,7 +443,7 @@ class CliffordTableau(StabilizerState):
         ret_table.zs[self.n :] = self.xs[: self.n].T
 
         # Update the sign -- rs.
-        # The idea is noting the sign of tabluea `a` contributes to the composed tableau
+        # The idea is noting the sign of tableau `a` contributes to the composed tableau
         # `a.then(b)` directly. (While the sign in `b` need take very complicated transformation.)
         # Refer above `then` function implementation for more details.
         ret_table.rs = ret_table.then(self).rs

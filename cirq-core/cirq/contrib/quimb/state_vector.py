@@ -42,7 +42,7 @@ def circuit_to_tensors(
             layout.
 
     Raises:
-        ValueError: If the ihitial state is anything other than that
+        ValueError: If the initial state is anything other than that
             corresponding to the |0> state.
     """
     if qubits is None:

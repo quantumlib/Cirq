@@ -651,7 +651,7 @@ def test_multi_qubit_clifford_pow() -> None:
         _ = cirq.CliffordGate.Z**0.25
 
 
-def test_stabilizer_effec() -> None:
+def test_stabilizer_effect() -> None:
     assert cirq.has_stabilizer_effect(cirq.CliffordGate.X)
     assert cirq.has_stabilizer_effect(cirq.CliffordGate.H)
     assert cirq.has_stabilizer_effect(cirq.CliffordGate.S)
@@ -729,7 +729,7 @@ def test_clifford_gate_from_tableau() -> None:
     with pytest.raises(ValueError):
         t = cirq.CliffordTableau(num_qubits=1)
         t.xs = np.array([1, 1]).reshape(2, 1)
-        t.zs = np.array([1, 1]).reshape(2, 1)  # This violates the sympletic property.
+        t.zs = np.array([1, 1]).reshape(2, 1)  # This violates the symplectic property.
         cirq.CliffordGate.from_clifford_tableau(t)
 
     with pytest.raises(ValueError, match="Input argument has to be a CliffordTableau instance."):
@@ -868,7 +868,7 @@ def test_clifford_gate_act_on_large_case() -> None:
 
 def test_clifford_gate_act_on_ch_form() -> None:
     # Although we don't support CH_form from the _act_on_, it will fall back
-    # to the decomposititon method and apply it through decomposed ops.
+    # to the decomposition method and apply it through decomposed ops.
     # Here we run it for the coverage only.
     args = cirq.StabilizerChFormSimulationState(
         initial_state=cirq.StabilizerStateChForm(num_qubits=2, initial_state=1),

@@ -61,7 +61,7 @@ enum CalibrationLayerCode {
   // Successful run of the calibration.
   SUCCESS = 1;
 
-  // Miscellaenous errors not covered by the below conditions.
+  // Miscellaneous errors not covered by the below conditions.
   ERROR_OTHER = 2;
 
   // The parameters given to the calibration were not valid.
@@ -73,7 +73,7 @@ enum CalibrationLayerCode {
   ERROR_TIMEOUT = 4;
 
   // The calibration failed for internal reasons.  For instance,
-  // suitable device parameters could not be acheived or dependencies
+  // suitable device parameters could not be achieved or dependencies
   // needed by the calibration did not exist.
   ERROR_CALIBRATION_FAILED = 5;
 }

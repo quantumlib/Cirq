@@ -2490,7 +2490,7 @@ class Circuit(AbstractCircuit):
         qubits = {q for op in flat_ops for q in op.qubits}
         if any(frontier[q] > start for q in qubits):
             raise ValueError(
-                'The frontier for qubits on which the operations'
+                'The frontier for qubits on which the operations '
                 'to insert act cannot be after start.'
             )
 
