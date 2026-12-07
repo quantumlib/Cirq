@@ -292,8 +292,9 @@ def _subtract_intervals(
     return segments
 
 
-def _wire_offsets(doubled: bool) -> tuple[float, ...]:
-    return (-DOUBLED_LINE_OFFSET, DOUBLED_LINE_OFFSET) if doubled else (0.0,)
+def _wire_coords(at: float, doubled: bool) -> tuple[float, ...]:
+    """Return the centerline coordinate(s) of a single or doubled wire at `at`."""
+    return (at - DOUBLED_LINE_OFFSET, at + DOUBLED_LINE_OFFSET) if doubled else (at,)
 
 
 def _index_cuts(
@@ -342,9 +343,8 @@ def _render_wire(
 ) -> str:
     """Render an axis-aligned single or doubled wire, optionally clipped against cuts."""
     parts: list[str] = []
-    for d in _wire_offsets(doubled):
-        line_at = at + d
-        cuts = cuts_by_coord.get(line_at, ()) if cuts_by_coord else ()
+    for line_at in _wire_coords(at, doubled):
+        cuts = cuts_by_coord[line_at] if cuts_by_coord is not None else ()
         for s1, s2 in _subtract_intervals(start, end, cuts):
             x1, y1, x2, y2 = (
                 (s1, line_at, s2, line_at) if horizontal else (line_at, s1, line_at, s2)
@@ -677,9 +677,9 @@ def tdd_to_svg(
     if is_transparent:
         h_cuts = _index_cuts(
             (
-                row_centers[yi_map[hline.y]] + d
+                coord
                 for hline in tdd.horizontal_lines
-                for d in _wire_offsets(hline.doubled)
+                for coord in _wire_coords(row_centers[yi_map[hline.y]], hline.doubled)
             ),
             horizontal=True,
             rects=rect_occluders,
@@ -687,9 +687,9 @@ def tdd_to_svg(
         )
         v_cuts = _index_cuts(
             (
-                col_centers[cast(int, vline.x)] + d
+                coord
                 for vline in tdd.vertical_lines
-                for d in _wire_offsets(vline.doubled)
+                for coord in _wire_coords(col_centers[cast(int, vline.x)], vline.doubled)
             ),
             horizontal=False,
             rects=rect_occluders,
