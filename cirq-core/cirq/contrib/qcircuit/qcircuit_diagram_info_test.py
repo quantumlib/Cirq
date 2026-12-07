@@ -32,7 +32,8 @@ def test_get_qcircuit_diagram_info() -> None:
         precision=3,
         label_map=qubit_map,
     )
-    actual_info = ccq.get_qcircuit_diagram_info(op, args)
+    with cirq.testing.assert_deprecated('cirq.contrib.qcircuit is deprecated', deadline='v1.9'):
+        actual_info = ccq.get_qcircuit_diagram_info(op, args)
     name = r'{\text{SWAP}^{0.5}}'
     expected_info = cirq.CircuitDiagramInfo(
         (r'\multigate{1}' + name, r'\ghost' + name), exponent=1, connected=False
@@ -49,7 +50,8 @@ def test_get_qcircuit_diagram_info() -> None:
         precision=3,
         label_map=qubit_map,
     )
-    actual_info = ccq.get_qcircuit_diagram_info(op, args)
+    with cirq.testing.assert_deprecated('cirq.contrib.qcircuit is deprecated', deadline='v1.9'):
+        actual_info = ccq.get_qcircuit_diagram_info(op, args)
     expected_info = cirq.CircuitDiagramInfo(
         (r'\ghost{\text{SWAP}}', r'\multigate{1}{\text{SWAP}}'), connected=False
     )
@@ -63,9 +65,45 @@ def test_get_qcircuit_diagram_info() -> None:
         precision=3,
         label_map=qubit_map,
     )
-    actual_info = ccq.get_qcircuit_diagram_info(op, args)
+    with cirq.testing.assert_deprecated('cirq.contrib.qcircuit is deprecated', deadline='v1.9'):
+        actual_info = ccq.get_qcircuit_diagram_info(op, args)
     expected_info = cirq.CircuitDiagramInfo((r'\gate{\text{Swap}}',) * 2)
     assert actual_info == expected_info
 
-    actual_info = ccq.get_qcircuit_diagram_info(op, cirq.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT)
+    with cirq.testing.assert_deprecated('cirq.contrib.qcircuit is deprecated', deadline='v1.9'):
+        actual_info = ccq.get_qcircuit_diagram_info(
+            op, cirq.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT
+        )
     assert actual_info == expected_info
+
+
+def test_deprecated_qcircuit_diagram_info_helpers() -> None:
+    from cirq.contrib.qcircuit import qcircuit_diagram_info
+
+    q0, q1 = cirq.LineQubit.range(2)
+    args = cirq.CircuitDiagramInfoArgs(
+        known_qubits=(q0, q1),
+        known_qubit_count=2,
+        use_unicode_characters=True,
+        precision=3,
+        label_map={q0: 0, q1: 1},
+    )
+    with cirq.testing.assert_deprecated(
+        'cirq.contrib.qcircuit is deprecated', deadline='v1.9', count=6
+    ):
+        assert qcircuit_diagram_info.escape_text_for_latex('a_b') == r'\text{a\_b}'
+        assert qcircuit_diagram_info.get_multigate_parameters(args) == (0, 2)
+        assert qcircuit_diagram_info.hardcoded_qcircuit_diagram_info(
+            cirq.X(q0)
+        ) == cirq.CircuitDiagramInfo((r'\targ',))
+        assert qcircuit_diagram_info.convert_text_diagram_info_to_qcircuit_diagram_info(
+            cirq.CircuitDiagramInfo(('H',))
+        ) == cirq.CircuitDiagramInfo((r'\gate{\text{H}}',))
+        assert qcircuit_diagram_info.multigate_qcircuit_diagram_info(
+            cirq.SWAP(q0, q1), args
+        ) == cirq.CircuitDiagramInfo(
+            (r'\multigate{1}{\text{SWAP}}', r'\ghost{\text{SWAP}}'), connected=False
+        )
+        assert qcircuit_diagram_info.fallback_qcircuit_diagram_info(
+            cirq.H(q0), args
+        ) == cirq.CircuitDiagramInfo((r'\gate{\text{H}}',))
