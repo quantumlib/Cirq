@@ -33,8 +33,7 @@ def _matrix_for_phasing_state(num_qubits, phase_state, phase):
 
 @dataclasses.dataclass(frozen=True)
 class PhaseUsingCleanAncilla(ops.Gate):
-    r"""Phases the state $|phase\_state\rangle$ by $\exp(1j * \pi * \theta)$ using one clean
-    ancilla."""
+    r"""Phases the state $|phase\_state\rangle$ by $e^{i \pi \theta}$ using one clean ancilla."""
 
     theta: float
     phase_state: int = 1
