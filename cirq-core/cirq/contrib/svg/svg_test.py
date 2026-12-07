@@ -219,7 +219,7 @@ def test_tall_symbol_grows_box_height(symbol: str, fontsize: int) -> None:
     expected_h = text_h + 1 + 2 * svg_module._BOX_PADDING
     expected_w = max(expected_h, text_w + 1 + 2 * svg_module._BOX_PADDING)
     assert expected_h > 26.0
-    assert [h for _, h in boxes] == pytest.approx([expected_h, expected_h])
+    assert [h for _, h in boxes] == [expected_h, expected_h]
     assert [w for w, _ in boxes] == pytest.approx([expected_h, expected_w])
 
 
@@ -597,11 +597,11 @@ def test_svg_white_background_and_padding() -> None:
     box = root.find(f'{_SVG_NS}rect[@stroke-width="1"]')
     assert wire is not None and box is not None
     pad = svg_module._BOX_PADDING
-    assert float(label.attrib['x']) - label_w / 2 - vx == pytest.approx(pad)
-    assert (vx + vw) - float(wire.attrib['x2']) == pytest.approx(pad)
-    assert float(box.attrib['y']) - 0.5 - vy == pytest.approx(pad)
+    assert float(label.attrib['x']) - label_w / 2 - vx == pad
+    assert (vx + vw) - float(wire.attrib['x2']) == pad
+    assert float(box.attrib['y']) - 0.5 - vy == pad
     box_bottom = float(box.attrib['y']) + float(box.attrib['height']) + 0.5
-    assert (vy + vh) - box_bottom == pytest.approx(pad)
+    assert (vy + vh) - box_bottom == pad
 
     # Unboxed rows tighten the viewBox; keep qubit wire-hiding masks inside it.
     swap_root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.SWAP(q0, q1))))
@@ -755,10 +755,7 @@ def test_svg_transparent_wires_stop_at_box_edges() -> None:
     segments = [
         (float(e.attrib['x1']), float(e.attrib['x2'])) for e in clear.findall(f'{_SVG_NS}line')
     ]
-    assert segments == [
-        pytest.approx((mask_right, left)),
-        pytest.approx((right, float(wire.attrib['x2']))),
-    ]
+    assert segments == [(mask_right, left), (right, float(wire.attrib['x2']))]
 
 
 @pytest.mark.parametrize(
