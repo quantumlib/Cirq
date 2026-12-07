@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import collections
 import functools
 import html
@@ -291,28 +292,41 @@ def _subtract_intervals(
     return segments
 
 
-def _clipped_segments(
-    p1: float,
-    p2: float,
-    at: float,
+def _wire_offsets(doubled: bool) -> tuple[float, ...]:
+    return (-DOUBLED_LINE_OFFSET, DOUBLED_LINE_OFFSET) if doubled else (0.0,)
+
+
+def _index_cuts(
+    coords: Iterable[float],
     *,
     horizontal: bool,
     rects: Sequence[tuple[float, float, float, float]],
     circles: Sequence[tuple[float, float, float]],
-) -> list[tuple[float, float]]:
-    """Clip an axis-aligned wire segment against transparent boxes and circles."""
-    cuts: list[tuple[float, float]] = []
+) -> dict[float, list[tuple[float, float]]]:
+    """Map each wire coordinate in `coords` to the occluder intervals crossing it."""
+    sorted_coords = sorted(set(coords))
+    cuts_by_coord: dict[float, list[tuple[float, float]]] = {c: [] for c in sorted_coords}
+    if not sorted_coords:
+        return cuts_by_coord
     for x_lo, y_lo, x_hi, y_hi in rects:
-        if horizontal and y_lo < at < y_hi:
-            cuts.append((x_lo, x_hi))
-        elif not horizontal and x_lo < at < x_hi:
-            cuts.append((y_lo, y_hi))
+        span_lo, span_hi, cut = (
+            (y_lo, y_hi, (x_lo, x_hi)) if horizontal else (x_lo, x_hi, (y_lo, y_hi))
+        )
+        lo_i = bisect.bisect_right(sorted_coords, span_lo)
+        hi_i = bisect.bisect_left(sorted_coords, span_hi)
+        for idx in range(lo_i, hi_i):
+            cuts_by_coord[sorted_coords[idx]].append(cut)
     for cx, cy, r in circles:
-        center, perp = (cx, abs(at - cy)) if horizontal else (cy, abs(at - cx))
-        if perp < r:
-            half = math.sqrt(r * r - perp * perp)
-            cuts.append((center - half, center + half))
-    return _subtract_intervals(p1, p2, cuts)
+        center, axis_c = (cx, cy) if horizontal else (cy, cx)
+        lo_i = bisect.bisect_left(sorted_coords, axis_c - r)
+        hi_i = bisect.bisect_right(sorted_coords, axis_c + r)
+        for idx in range(lo_i, hi_i):
+            coord = sorted_coords[idx]
+            perp = abs(coord - axis_c)
+            if perp < r:
+                half = math.sqrt(r * r - perp * perp)
+                cuts_by_coord[coord].append((center - half, center + half))
+    return cuts_by_coord
 
 
 def _render_wire(
@@ -324,17 +338,14 @@ def _render_wire(
     stroke: str,
     strokewidth: float = 1,
     doubled: bool = False,
-    rects: Sequence[tuple[float, float, float, float]] = (),
-    circles: Sequence[tuple[float, float, float]] = (),
+    cuts_by_coord: Mapping[float, Sequence[tuple[float, float]]] | None = None,
 ) -> str:
-    """Render an axis-aligned single or doubled wire, optionally clipped against occluders."""
-    offsets = (-DOUBLED_LINE_OFFSET, DOUBLED_LINE_OFFSET) if doubled else (0.0,)
+    """Render an axis-aligned single or doubled wire, optionally clipped against cuts."""
     parts: list[str] = []
-    for d in offsets:
+    for d in _wire_offsets(doubled):
         line_at = at + d
-        for s1, s2 in _clipped_segments(
-            start, end, line_at, horizontal=horizontal, rects=rects, circles=circles
-        ):
+        cuts = cuts_by_coord.get(line_at, ()) if cuts_by_coord else ()
+        for s1, s2 in _subtract_intervals(start, end, cuts):
             x1, y1, x2, y2 = (
                 (s1, line_at, s2, line_at) if horizontal else (line_at, s1, line_at, s2)
             )
@@ -661,20 +672,36 @@ def tdd_to_svg(
             baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
             entry_parts.append(_text(x, y, text, fontsize=fontsize, baseline=baseline, fill=fg))
 
-    rects, circles = (rect_occluders, circle_occluders) if is_transparent else ((), ())
+    h_cuts: Mapping[float, Sequence[tuple[float, float]]] | None = None
+    v_cuts: Mapping[float, Sequence[tuple[float, float]]] | None = None
+    if is_transparent:
+        h_cuts = _index_cuts(
+            (
+                row_centers[yi_map[hline.y]] + d
+                for hline in tdd.horizontal_lines
+                for d in _wire_offsets(hline.doubled)
+            ),
+            horizontal=True,
+            rects=rect_occluders,
+            circles=circle_occluders,
+        )
+        v_cuts = _index_cuts(
+            (
+                col_centers[cast(int, vline.x)] + d
+                for vline in tdd.vertical_lines
+                for d in _wire_offsets(vline.doubled)
+            ),
+            horizontal=False,
+            rects=rect_occluders,
+            circles=circle_occluders,
+        )
+
     for hline in tdd.horizontal_lines:
         x1, x2 = col_centers[cast(int, hline.x1)], col_centers[cast(int, hline.x2)]
         y = row_centers[yi_map[hline.y]]
         line_parts.append(
             _render_wire(
-                x1,
-                x2,
-                y,
-                horizontal=True,
-                stroke=fg,
-                doubled=hline.doubled,
-                rects=rects,
-                circles=circles,
+                x1, x2, y, horizontal=True, stroke=fg, doubled=hline.doubled, cuts_by_coord=h_cuts
             )
         )
         half = (DOUBLED_LINE_OFFSET if hline.doubled else 0.0) + 0.5
@@ -694,8 +721,7 @@ def tdd_to_svg(
                 stroke=fg,
                 strokewidth=sw,
                 doubled=vline.doubled,
-                rects=rects,
-                circles=circles,
+                cuts_by_coord=v_cuts,
             )
         )
         half = (DOUBLED_LINE_OFFSET if vline.doubled else 0.0) + sw / 2

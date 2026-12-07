@@ -780,15 +780,41 @@ def test_subtract_intervals(
     assert svg_module._subtract_intervals(start, end, cuts) == expected
 
 
-def test_clipped_segments() -> None:
-    clip = svg_module._clipped_segments
-    assert clip(0, 20, 3, horizontal=True, rects=[], circles=[(10, 0, 5)]) == [(0, 6), (14, 20)]
-    assert clip(0, 20, 10, horizontal=False, rects=[(5, 4, 15, 8)], circles=[]) == [(0, 4), (8, 20)]
-    assert clip(0, 20, 6, horizontal=True, rects=[(4, 2, 12, 10)], circles=[]) == [(0, 4), (12, 20)]
-    assert clip(0, 20, 3, horizontal=False, rects=[], circles=[(0, 10, 5)]) == [(0, 6), (14, 20)]
-    assert clip(0, 20, 5, horizontal=False, rects=[(5, 4, 15, 8)], circles=[(0, 10, 5)]) == [
-        (0, 20)
-    ]
+def test_index_cuts() -> None:
+    index = svg_module._index_cuts
+    assert index([], horizontal=True, rects=[(0, 0, 10, 10)], circles=[(5, 5, 3)]) == {}
+    assert index([3], horizontal=True, rects=[], circles=[(10, 0, 5)]) == {3: [(6.0, 14.0)]}
+    assert index([10], horizontal=False, rects=[(5, 4, 15, 8)], circles=[]) == {10: [(4, 8)]}
+    assert index([2, 6, 8, 10], horizontal=True, rects=[(4, 2, 12, 10)], circles=[]) == {
+        2: [],
+        6: [(4, 12)],
+        8: [(4, 12)],
+        10: [],
+    }
+    assert index([3, 5], horizontal=False, rects=[(5, 4, 15, 8)], circles=[(0, 10, 5)]) == {
+        3: [(6.0, 14.0)],
+        5: [],
+    }
+
+
+def test_svg_transparent_clips_cross_column_occluders() -> None:
+    # Overlapping moments set horizontal_padding=0; narrow boxes let an open
+    # control circle or neighboring box clip an adjacent column's vertical wire.
+    q0, q1, q2, q3 = cirq.LineQubit.range(4)
+    circuit = cirq.Circuit(
+        cirq.Moment(cirq.X(q3).controlled_by(q1, control_values=[0]), cirq.CNOT(q0, q2))
+    )
+    tdd = circuit.to_text_diagram_drawer(transpose=False)
+    root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=4, background=None))
+    neg_ctrl = root.find(f'{_SVG_NS}circle[@stroke-width="1.5"]')
+    assert neg_ctrl is not None
+    cx, cy, r = (float(neg_ctrl.attrib[k]) for k in ('cx', 'cy', 'r'))
+    for line in root.findall(f'{_SVG_NS}line'):
+        x1, x2 = float(line.attrib['x1']), float(line.attrib['x2'])
+        y1, y2 = sorted((float(line.attrib['y1']), float(line.attrib['y2'])))
+        if x1 == x2 and abs(x1 - cx) < r:
+            dy = (r * r - (x1 - cx) ** 2) ** 0.5
+            assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
 
 
 def test_svg_text_font_family() -> None:
