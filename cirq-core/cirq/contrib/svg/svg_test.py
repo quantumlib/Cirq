@@ -6,6 +6,7 @@ import re
 import xml.etree.ElementTree as ET
 
 import IPython.display
+import matplotlib.font_manager
 import numpy as np
 import pytest
 import sympy
@@ -594,3 +595,15 @@ def test_svg_measurement_box_sizing() -> None:
     root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=40, ref_boxheight=40))
     texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
     assert texts['z']['font-size'] == '12px'
+
+
+def test_svg_font_family() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.X(q0), cirq.SWAP(q0, q1))))
+    texts = root.findall(f'{_SVG_NS}text')
+    assert texts
+    assert all(el.attrib['font-family'] == 'sans-serif' for el in texts)
+    multi = matplotlib.font_manager.FontProperties(family=['Arial', 'sans-serif'])
+    assert svg_module._fontname(multi) == 'Arial, sans-serif'
+    empty = matplotlib.font_manager.FontProperties(family=[])
+    assert svg_module._fontname(empty) == empty.get_name()

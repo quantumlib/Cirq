@@ -134,7 +134,7 @@ class QuantumExecutable:
     Attributes:
         circuit: A `cirq.Circuit` describing the quantum operations to execute.
         measurement: A description of the measurement properties or process.
-        params: An immutable `cirq.ParamResolver` (or similar type). It's representation is
+        params: An immutable `cirq.ParamResolver` (or similar type). Its representation is
             normalized to a tuple of key value pairs.
         spec: Optional `cg.ExecutableSpec` containing metadata about this executable that is not
             used by the quantum runtime, but will be forwarded to all downstream result objects.
@@ -210,7 +210,7 @@ class QuantumExecutable:
 
         # Hash may be expensive to compute, especially for large circuits.
         # This should be safe since this class should be immutable. This line will
-        # also check for hashibility of members at construction time.
+        # also check for hashability of members at construction time.
         object.__setattr__(self, '_hash', None)
         _ = hash(self)
 

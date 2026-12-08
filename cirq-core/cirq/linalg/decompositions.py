@@ -136,7 +136,7 @@ def map_eigenvalues(
 ) -> np.ndarray:
     """Applies a function to the eigenvalues of a matrix.
 
-    Given M = sum_k a_k |v_k><v_k|, returns f(M) = sum_k f(a_k) |v_k><v_k|.
+    Given M = sum_k a_k |v_k⟩⟨v_k|, returns f(M) = sum_k f(a_k) |v_k⟩⟨v_k|.
 
     Args:
         matrix: The matrix to modify with the function.

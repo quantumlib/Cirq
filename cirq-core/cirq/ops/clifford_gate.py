@@ -306,7 +306,7 @@ class CommonCliffordGates(metaclass=CommonCliffordGateMetaClass):
             operations: A list of cirq operations to construct the Clifford gate.
                 The combination order is the first element in the list applies the transformation
                 on the stabilizer state first.
-            qubit_order: Determines how qubits are ordered when decomposite the operations.
+            qubit_order: Determines how qubits are ordered when decomposing the operations.
 
         Returns:
             A CliffordGate instance, which has the transformation on the stabilizer

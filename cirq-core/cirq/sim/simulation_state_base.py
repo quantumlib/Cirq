@@ -100,7 +100,7 @@ class SimulationStateBase(Generic[TSimulationState], metaclass=abc.ABCMeta):
         protocols.act_on(op, self)
 
     def add_qubits(self, qubits: Sequence[cirq.Qid]) -> Self:
-        """Add `qubits` in the `|0>` state to the state space.
+        """Add `qubits` in the `|0⟩` state to the state space.
 
         Args:
             qubits: Sequence of qubits to be added.
