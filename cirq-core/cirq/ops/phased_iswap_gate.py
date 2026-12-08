@@ -31,10 +31,12 @@ from cirq.ops import eigen_gate, swap_gates
 class PhasedISwapPowGate(eigen_gate.EigenGate):
     r"""Fractional ISWAP conjugated by Z rotations.
 
-    PhasedISwapPowGate with phase_exponent p and exponent t is equivalent to
+    PhasedISwapPowGate with `phase_exponent` $p$ and `exponent` $t$ is equivalent to
     the composition
 
-        (Z^-p ⊗ Z^p) ISWAP^t (Z^p ⊗ Z^-p)
+    $$
+    (Z^{-p} \otimes Z^p) \, \mathrm{ISWAP}^t \, (Z^p \otimes Z^{-p})
+    $$
 
     and is given by the matrix:
 
@@ -218,32 +220,40 @@ class PhasedISwapPowGate(eigen_gate.EigenGate):
 
 
 def givens(angle_rads: value.TParamVal) -> PhasedISwapPowGate:
-    """Returns gate with matrix exp(-i angle_rads (Y⊗X - X⊗Y) / 2).
+    r"""Returns gate with matrix $\exp(-i\,\text{angle\_rads}\,(Y\otimes X - X\otimes Y)/2)$.
 
     In numerical linear algebra Givens rotation is any linear transformation
     with matrix equal to the identity except for a 2x2 orthogonal submatrix
-    [[cos(a), -sin(a)], [sin(a), cos(a)]] which performs a 2D rotation on a
-    subspace spanned by two basis vectors. In quantum computational chemistry
-    the term is used to refer to the two-qubit gate defined as
+    $\begin{bmatrix} \cos(a) & -\sin(a) \\ \sin(a) & \cos(a) \end{bmatrix}$
+    which performs a 2D rotation on a subspace spanned by two basis vectors.
+    In quantum computational chemistry the term is used to refer to the
+    two-qubit gate defined as
 
-        givens(a) ≡ exp(-i a (Y⊗X - X⊗Y) / 2)
+    $$
+    \mathrm{givens}(a) \equiv \exp\left(-i a (Y \otimes X - X \otimes Y) / 2\right)
+    $$
 
     with the matrix
 
-        [[1, 0, 0, 0],
-         [0, c, -s, 0],
-         [0, s, c, 0],
-         [0, 0, 0, 1]]
+    $$
+    \begin{bmatrix}
+        1 & 0 & 0 & 0 \\
+        0 & c & -s & 0 \\
+        0 & s & c & 0 \\
+        0 & 0 & 0 & 1
+    \end{bmatrix}
+    $$
 
-    where
+    where:
 
-        c = cos(a),
-        s = sin(a).
+    $$
+    c = \cos(a), \quad s = \sin(a)
+    $$
 
     The matrix is a Givens rotation in the numerical linear algebra sense
-    acting on the subspace spanned by the |01⟩ and |10⟩ states.
+    acting on the subspace spanned by the $|01\rangle$ and $|10\rangle$ states.
 
-    The gate is also equivalent to the ISWAP conjugated by T^-1 ⊗ T.
+    The gate is also equivalent to the ISWAP conjugated by $T^{-1} \otimes T$.
 
 
     Args:

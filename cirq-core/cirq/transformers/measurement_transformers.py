@@ -461,11 +461,14 @@ class _ConfusionChannel(ops.Gate):
 
 @value.value_equality
 class _ModAdd(ops.ArithmeticGate):
-    """Adds two qudits of the same dimension.
+    r"""Adds two qudits of the same dimension.
 
     Operates on two qudits by modular addition:
 
-    |a,b⟩ -> |a,a+b mod d⟩"""
+    $$
+    |a, b\rangle \to |a, a + b \bmod d\rangle
+    $$
+    """
 
     def __init__(self, dimension: int):
         self._dimension = dimension
