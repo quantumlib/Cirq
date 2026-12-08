@@ -12,7 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Converts cirq circuits into LaTeX using qcircuit."""
+"""Converts cirq circuits into LaTeX using qcircuit.
+
+THIS MODULE IS DEPRECATED. IT WILL BE REMOVED IN `cirq v1.9`.
+
+Use `cirq.contrib.quantikz` instead. For more details or to provide feedback see
+https://github.com/quantumlib/Cirq/issues/8355.
+"""
 
 from cirq.contrib.qcircuit.qcircuit_diagram import (
     circuit_to_latex_using_qcircuit as circuit_to_latex_using_qcircuit,

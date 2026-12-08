@@ -93,7 +93,7 @@ class AbstractLocalProgram(AbstractProgram):
             job_id: Unique ID of the job within the parent program.
 
         Returns:
-            A AbstractLocalJob for this program.
+            An AbstractLocalJob for this program.
 
         Raises:
             KeyError: if job is not found.

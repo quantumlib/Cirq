@@ -875,12 +875,12 @@ def test_datetime() -> None:
 
 
 @attrs.frozen
-class _TestAttrsClas:
+class _TestAttrsClass:
     name: str
     x: int
 
 
 def test_attrs_json_dict() -> None:
-    obj = _TestAttrsClas('test', x=123)
+    obj = _TestAttrsClass('test', x=123)
     js = json_serialization.attrs_json_dict(obj)
     assert js == {'name': 'test', 'x': 123}

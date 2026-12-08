@@ -406,8 +406,8 @@ class T2DecayResult:
         Y.  This essentially projects the state into the XY plane.
 
         Note that Z expectation is not considered, since T1 related amplitude
-        damping will generally push this value towards |0>
-        (expectation <Z> = -1) which will significantly distort the T2 numbers.
+        damping will generally push this value towards |0⟩
+        (expectation ⟨Z⟩ = -1) which will significantly distort the T2 numbers.
 
         Args:
             ax: the plt.Axes to plot on. If not given, a new figure is created,
