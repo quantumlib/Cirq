@@ -64,7 +64,34 @@ latex = CircuitToQuantikz(circuit).generate_latex_document()
 print(latex)
 ```
 
-Compile to PDF and PNG (and display inline in a notebook) with `render_circuit`:
+The above will output standalone LaTeX code that looks like this:
+
+```latex
+\documentclass[preview, border=2pt]{standalone}
+% Core drawing packages
+\usepackage{tikz}
+\usetikzlibrary{quantikz} % Loads the quantikz library
+% Optional useful TikZ libraries
+\usetikzlibrary{fit, arrows.meta, decorations.pathreplacing, calligraphy}
+% Font encoding and common math packages
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+% --- Custom Preamble Injection Point ---
+% --- End Custom Preamble ---
+\begin{document}
+\begin{quantikz}
+\lstick{$q(0)$} & \gate[style={fill=yellow!20}]{H} & \ctrl{1} &
+\meter[style={fill=gray!20}]{m} & \qw \\
+\lstick{$q(1)$} & \qw & \targ{} & \meter[style={fill=gray!20}]{} \vqw{-1} & \qw
+\end{quantikz}
+\end{document}
+```
+
+You can also take the `circuit` object, save the Quantikz-based LaTeX code to a file, and directly
+convert it to PDF and PNG formats (as well as display the PNG image inline in a notebook) with
+`render_circuit`. Here is an example:
 
 ```python
 from cirq.contrib.quantikz import render_circuit
@@ -78,8 +105,9 @@ render_circuit(
 )
 ```
 
-To save only the `.tex` source without invoking `pdflatex`, pass `run_pdflatex=False`. To compile to
-PDF without converting to PNG, pass `run_pdftoppm=False`.
+To save only the `.tex` source without invoking `pdflatex`, pass `run_pdflatex=False` to
+`render_circuit`. To compile to PDF without converting to PNG, pass `run_pdftoppm=False`
+to the function.
 
 ## Customization
 
@@ -128,7 +156,7 @@ latex = converter.generate_latex_document()
     `cirq.KeyCondition` references to prior measurements; other conditions or unresolved keys emit a
     warning and are omitted.
 
-*   Untrusted input: qubit names and measurement keys are LaTeX-escaped: ASCII metacharacters,
+*   Untrusted input: qubit names and measurement keys are LaTeX-escaped (ASCII metacharacters,
     control characters, and `π`; other non-ASCII Unicode characters are passed through as-is and
     may require XeLaTeX/LuaLaTeX or custom preamble support), whereas gate names, `sympy.Symbol`
     names, `gate_name_map` values, `custom_preamble`, and `custom_postamble` are emitted as raw
