@@ -24,7 +24,7 @@ from cirq.transformers.diagonal_optimization import (
 )
 
 
-def test_removes_z_before_measure():
+def test_removes_z_before_measure() -> None:
     """Tests that Z gates are removed before measurement."""
     q = cirq.NamedQubit('q')
 
@@ -39,7 +39,7 @@ def test_removes_z_before_measure():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_removes_diagonal_chain():
+def test_removes_diagonal_chain() -> None:
     """Tests that a chain of diagonal gates is removed."""
     q = cirq.NamedQubit('q')
 
@@ -54,7 +54,7 @@ def test_removes_diagonal_chain():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_keeps_z_blocked_by_x():
+def test_keeps_z_blocked_by_x() -> None:
     """Tests that Z gates blocked by X gates are preserved."""
     q = cirq.NamedQubit('q')
 
@@ -70,7 +70,7 @@ def test_keeps_z_blocked_by_x():
     cirq.testing.assert_circuits_with_terminal_measurements_are_equivalent(circuit, optimized)
 
 
-def test_keeps_cz_if_only_one_qubit_measured():
+def test_keeps_cz_if_only_one_qubit_measured() -> None:
     """Tests that CZ is kept if only one qubit is measured."""
     q0, q1 = cirq.LineQubit.range(2)
 
@@ -83,7 +83,7 @@ def test_keeps_cz_if_only_one_qubit_measured():
     cirq.testing.assert_same_circuits(optimized, circuit)
 
 
-def test_removes_cz_if_both_measured():
+def test_removes_cz_if_both_measured() -> None:
     """Tests that CZ is removed if both qubits are measured."""
     q0, q1 = cirq.LineQubit.range(2)
 
@@ -98,7 +98,7 @@ def test_removes_cz_if_both_measured():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_feature_request_z_cz_commutation():
+def test_feature_request_z_cz_commutation() -> None:
     """Test the original feature request #4935: Z-CZ commutation before measurement.
 
     The circuit Z(q0) - CZ(q0, q1) - Z(q1) - M(q1) should keep the CZ gate.
@@ -165,7 +165,7 @@ def test_preserves_non_diagonal_gates(non_diag_gate: cirq.Gate) -> None:
     cirq.testing.assert_circuits_with_terminal_measurements_are_equivalent(circuit, optimized)
 
 
-def test_diagonal_gates_commute_before_measurement():
+def test_diagonal_gates_commute_before_measurement() -> None:
     """Test that multiple recognized diagonal gates are all removed when all qubits are measured.
 
     This tests the property that recognized diagonal gates (Z, CZ) commute with each other,
@@ -191,7 +191,7 @@ def test_diagonal_gates_commute_before_measurement():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_unrecognized_diagonal_breaks_chain():
+def test_unrecognized_diagonal_breaks_chain() -> None:
     """Test that a CZ followed by an unrecognized diagonal 4x4 unitary is handled correctly.
 
     Even if a gate is diagonal, if it's not a ZPowGate or CZPowGate, it won't be recognized
@@ -222,7 +222,7 @@ def test_unrecognized_diagonal_breaks_chain():
     cirq.testing.assert_same_circuits(optimized, circuit)
 
 
-def test_is_z_or_cz_pow_gate_helper_edge_cases():
+def test_is_z_or_cz_pow_gate_helper_edge_cases() -> None:
     """Test edge cases in `_is_z_or_cz_pow_gate` helper function for full coverage."""
 
     q = cirq.NamedQubit('q')
@@ -267,7 +267,7 @@ def test_is_z_or_cz_pow_gate_helper_edge_cases():
     assert not _is_z_or_cz_pow_gate(cirq.CCZ(q0, q1, q))
 
 
-def test_tags_to_ignore_preserves_tagged_operations():
+def test_tags_to_ignore_preserves_tagged_operations() -> None:
     """Test that operations with tags_to_ignore are preserved and not optimized."""
     q0 = cirq.LineQubit(0)
 
@@ -283,7 +283,7 @@ def test_tags_to_ignore_preserves_tagged_operations():
     cirq.testing.assert_same_circuits(optimized, circuit)
 
 
-def test_tags_to_ignore_does_not_break_optimization_chain():
+def test_tags_to_ignore_does_not_break_optimization_chain() -> None:
     """Test that tagged diagonal operations don't break the optimization chain.
 
     For Z(q) -> Z[ignore](q) -> M(q), the first Z should still be removed because:
@@ -303,7 +303,7 @@ def test_tags_to_ignore_does_not_break_optimization_chain():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_tags_to_ignore_only_affects_tagged_operations():
+def test_tags_to_ignore_only_affects_tagged_operations() -> None:
     """Test that untagged operations are still optimized when tags_to_ignore is set."""
     q0, q1 = cirq.LineQubit.range(2)
 
@@ -328,7 +328,7 @@ def test_tags_to_ignore_only_affects_tagged_operations():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_deep_transforms_sub_circuits():
+def test_deep_transforms_sub_circuits() -> None:
     """Test that deep=True applies transformation to sub-circuits in CircuitOperation.
 
     Uses CZ gate to truly test deep support - a Z gate alone would be removed by eject_z.
@@ -355,7 +355,7 @@ def test_deep_transforms_sub_circuits():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_deep_false_preserves_sub_circuits():
+def test_deep_false_preserves_sub_circuits() -> None:
     """Test that deep=False (default) does not modify sub-circuits."""
     q0 = cirq.LineQubit(0)
 
@@ -371,7 +371,7 @@ def test_deep_false_preserves_sub_circuits():
     cirq.testing.assert_same_circuits(optimized, circuit)
 
 
-def test_deep_with_tags_to_ignore_in_sub_circuit():
+def test_deep_with_tags_to_ignore_in_sub_circuit() -> None:
     """Test that tags_to_ignore is respected within sub-circuits when deep=True."""
     q0 = cirq.LineQubit(0)
 
