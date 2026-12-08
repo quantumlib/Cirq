@@ -14,14 +14,12 @@
 
 """Provides tools for rendering Cirq circuits as Quantikz LaTeX diagrams.
 
-This module offers a high-level interface, `render_circuit`, for converting
-`cirq.AbstractCircuit` objects into quantum circuit diagrams using
-`CircuitToQuantikz`, compiling the LaTeX to PDF with `pdflatex`, and converting
-the PDF to PNG with `pdftoppm`.
+This module offers a high-level interface, `render_circuit`, for converting `cirq.AbstractCircuit`
+objects into quantum circuit diagrams using `CircuitToQuantikz`, compiling the LaTeX to PDF with
+`pdflatex`, and converting the PDF to PNG with `pdftoppm`.
 
-Note: PDF and PNG creation invokes external software that must be installed
-separately on the user's system: `pdflatex` (from a TeX distribution) and
-`pdftoppm` (from `poppler-utils`).
+Note: PDF and PNG creation invokes external software that must be installed separately on the user's
+system: `pdflatex` (from a TeX distribution) and `pdftoppm` (from `poppler-utils`).
 """
 
 from __future__ import annotations
@@ -60,20 +58,16 @@ _DEFAULT_TOOLS = _RenderTools()
 _MAX_DETAIL_CHARS = 2000
 
 _PDFLATEX_MISSING = (
-    "'pdflatex' not found. Cannot compile LaTeX. "
-    "Please install a LaTeX distribution (e.g., TeX Live, MiKTeX) "
-    "and ensure pdflatex is in your PATH. "
-    "On Ubuntu/Debian: `sudo apt-get install texlive-latex-extra texlive-science` "
-    "(or `texlive-full`). "
-    "On macOS: `brew install --cask mactex` (or `brew install texlive`). "
-    "On Windows: install MiKTeX or TeX Live."
+    "'pdflatex' not found. Cannot compile LaTeX. Please install a LaTeX distribution (e.g., "
+    "TeX Live, MiKTeX) and ensure pdflatex is in your PATH. On Ubuntu/Debian: "
+    "`sudo apt-get install texlive-latex-extra texlive-science` (or `texlive-full`). On macOS: "
+    "`brew install --cask mactex` (or `brew install texlive`). On Windows: install MiKTeX or "
+    "TeX Live."
 )
 
 _PDFTOPPM_MISSING = (
-    "'pdftoppm' not found. Cannot convert PDF to PNG. "
-    "This tool is part of the Poppler utilities. "
-    "On Ubuntu/Debian: `sudo apt-get install poppler-utils`. "
-    "On macOS: `brew install poppler`. "
+    "'pdftoppm' not found. Cannot convert PDF to PNG. This tool is part of the Poppler utilities. "
+    "On Ubuntu/Debian: `sudo apt-get install poppler-utils`. On macOS: `brew install poppler`. "
     "On Windows: install Poppler for Windows and add its `bin` directory to PATH."
 )
 
@@ -238,71 +232,60 @@ def render_circuit(
 ) -> str | Image | None:
     r"""Renders a Cirq circuit to a LaTeX diagram, compiles it, and optionally displays it.
 
-    A warning is issued if `pdflatex` or `pdftoppm` is requested but not found,
-    fails, or does not produce its output file.
+    A warning is issued if `pdflatex` or `pdftoppm` is requested but not found, fails, or does not
+    produce its output file.
 
     Note:
-        Only render trusted circuits; `pdflatex` runs with `-no-shell-escape`
-        but can still read local files. See the `cirq.contrib.quantikz` module
-        documentation for escaping and security details.
+        Only render trusted circuits; `pdflatex` runs with `-no-shell-escape` but can still read
+        local files. See the `cirq.contrib.quantikz` module documentation for escaping and security
+        details.
 
     Args:
         circuit: The `cirq.AbstractCircuit` object to render.
-        output_png_path: Optional file or existing directory path to save the
-            generated PNG image (directories receive `circuit_render.png`).
-        output_pdf_path: Optional file or existing directory path to save the
-            generated PDF document (directories receive `circuit_render.pdf`).
-        output_tex_path: Optional file or existing directory path to save the
-            generated LaTeX source file (directories receive
-            `circuit_render.tex`). Written before `pdflatex` runs so the `.tex`
-            source is available if compilation fails.
+        output_png_path: Optional file or existing directory path to save the generated PNG image
+            (directories receive `circuit_render.png`).
+        output_pdf_path: Optional file or existing directory path to save the generated PDF
+            document (directories receive `circuit_render.pdf`).
+        output_tex_path: Optional file or existing directory path to save the generated LaTeX
+            source file (directories receive `circuit_render.tex`). Written before `pdflatex` runs
+            so the `.tex` source is available if compilation fails.
         dpi: Resolution (dots per inch) for the output PNG image.
         run_pdflatex: If `True`, compile the LaTeX file to PDF with `pdflatex`.
-        run_pdftoppm: If `True`, convert the PDF to PNG with `pdftoppm`.
-            Ignored if `run_pdflatex` is `False`.
-        display_png_jupyter: Whether to return the PNG as an
-            `IPython.display.Image` (displaying it inline in Jupyter notebooks).
-            Ignored if IPython is not installed.
-        cleanup: If `True`, remove temporary files created during rendering.
-            If `False`, keep them for debugging (pass `debug=True` to print
-            their location).
+        run_pdftoppm: If `True`, convert the PDF to PNG with `pdftoppm`. Ignored if `run_pdflatex`
+            is `False`.
+        display_png_jupyter: Whether to return the PNG as an `IPython.display.Image` (displaying it
+            inline in Jupyter notebooks). Ignored if IPython is not installed.
+        cleanup: If `True`, remove temporary files created during rendering. If `False`, keep them
+            for debugging (pass `debug=True` to print their location).
         debug: If `True`, print the temporary working directory path.
-        timeout: Maximum time in seconds for each `pdflatex` or `pdftoppm`
-            subprocess invocation (`pdflatex` runs twice).
-        gate_styles: Custom gate styles (replaces `GATE_STYLES_COLORFUL`);
-            see `CircuitToQuantikz`.
-        quantikz_options: Global `quantikz` environment options
-            (e.g., `"row sep=0.5em"`); see `CircuitToQuantikz`.
-        fold_at: Number of moments per folded row (`None` or `0` disables
-            folding); see `CircuitToQuantikz`.
-        wire_labels: Wire label mode (`"q"`, `"index"`, or `"qid"`);
-            see `CircuitToQuantikz`.
-        show_parameters: Whether to display gate parameters;
-            see `CircuitToQuantikz`.
+        timeout: Maximum time in seconds for each `pdflatex` or `pdftoppm` subprocess invocation
+            (`pdflatex` runs twice).
+        gate_styles: Custom gate styles (replaces `GATE_STYLES_COLORFUL`); see `CircuitToQuantikz`.
+        quantikz_options: Global `quantikz` environment options (e.g., `"row sep=0.5em"`); see
+            `CircuitToQuantikz`.
+        fold_at: Number of moments per folded row (`None` or `0` disables folding); see
+            `CircuitToQuantikz`.
+        wire_labels: Wire label mode (`"q"`, `"index"`, or `"qid"`); see `CircuitToQuantikz`.
+        show_parameters: Whether to display gate parameters; see `CircuitToQuantikz`.
         gate_name_map: Custom gate label overrides; see `CircuitToQuantikz`.
-        float_precision_exps: Decimal places for floating-point exponents;
-            see `CircuitToQuantikz`.
-        qubit_order: Wire ordering for the circuit qubits;
-            see `CircuitToQuantikz`.
-        float_precision_angles: Decimal places for floating-point gate angles
-            and parameters; see `CircuitToQuantikz`.
-        custom_preamble: Custom LaTeX code inserted into the preamble;
-            see `CircuitToQuantikz`.
-        custom_postamble: Custom LaTeX code inserted before
-            `\end{document}`; see `CircuitToQuantikz`.
+        float_precision_exps: Decimal places for floating-point exponents; see `CircuitToQuantikz`.
+        qubit_order: Wire ordering for the circuit qubits; see `CircuitToQuantikz`.
+        float_precision_angles: Decimal places for floating-point gate angles and parameters; see
+            `CircuitToQuantikz`.
+        custom_preamble: Custom LaTeX code inserted into the preamble; see `CircuitToQuantikz`.
+        custom_postamble: Custom LaTeX code inserted before `\end{document}`; see
+            `CircuitToQuantikz`.
 
     Returns:
-        The PNG as an `IPython.display.Image` if it was generated,
-        `display_png_jupyter` is `True`, and IPython is installed. Otherwise,
-        the path of the saved PNG if it was generated and `output_png_path`
-        was given. Otherwise, the LaTeX source if `output_tex_path` was given.
+        The PNG as an `IPython.display.Image` if it was generated, `display_png_jupyter` is `True`,
+        and IPython is installed. Otherwise, the path of the saved PNG if it was generated and
+        `output_png_path` was given. Otherwise, the LaTeX source if `output_tex_path` was given.
         Otherwise `None`. `None` is also returned when `pdflatex` fails.
 
     Raises:
-        ValueError: If `circuit` is empty, contains no qubits, or contains
-            unsupported operations.
-        subprocess.TimeoutExpired: If a `pdflatex` or `pdftoppm` subprocess
-            exceeds `timeout` seconds.
+        ValueError: If `circuit` is empty, contains no qubits, or contains unsupported operations.
+        subprocess.TimeoutExpired: If a `pdflatex` or `pdftoppm` subprocess exceeds `timeout`
+            seconds.
 
     Example:
         >>> import cirq

@@ -14,10 +14,9 @@
 
 r"""Converts Cirq circuits to Quantikz LaTeX.
 
-This module provides a class, `CircuitToQuantikz`, to translate
-`cirq.AbstractCircuit` objects into LaTeX code using the `quantikz` package.
-It aims to offer flexible customization for gate styles, wire labels, and
-circuit folding.
+This module provides a class, `CircuitToQuantikz`, to translate `cirq.AbstractCircuit` objects into
+LaTeX code using the `quantikz` package. It aims to offer flexible customization for gate styles,
+wire labels, and circuit folding.
 
 Example:
     >>> import cirq
@@ -138,10 +137,10 @@ _GATE_NAME_MAP = {
     "iSwap": r"i\mathrm{SWAP}",
 }
 
-# Looked up by exact type in `_style_key_and_label` so subclasses such as `cirq.Rx`
-# (which inherits from `cirq.XPowGate`) keep their own parameterized handling, and by
-# `isinstance` in `_label_from_symbol` for custom subclasses whose symbol is `@` or `×`.
-# Values are keys into `gate_name_map` and `gate_styles`.
+# Looked up by exact type in `_style_key_and_label` so subclasses such as `cirq.Rx` (which inherits
+# from `cirq.XPowGate`) keep their own parameterized handling, and by `isinstance` in
+# `_label_from_symbol` for custom subclasses whose symbol is `@` or `×`. Values are keys into
+# `gate_name_map` and `gate_styles`.
 _POW_GATE_KEYS: dict[type[cirq.Gate], str] = {
     ops.XPowGate: "X",
     ops.YPowGate: "Y",
@@ -168,8 +167,8 @@ class _TwoQubitCommands:
 
     style_key: str
     first: str
-    # Quantikz v1 rejects optional [style] on \ctrl and \swap, so styled gates use
-    # this standalone command paired with an explicit \vqw{delta}.
+    # Quantikz v1 rejects optional [style] on \ctrl and \swap, so styled gates use this standalone
+    # command paired with an explicit \vqw{delta}.
     styled_first: str
     second: str
 
@@ -186,9 +185,9 @@ _UNBOXED_SYMBOLS = ("@", "×")
 
 _PARAMETERS_START = re.compile(r"\^|\*\*|\(")
 
-# Escape table for untrusted data fields (qubit names, measurement keys).
-# Uses `\text{...}` and `\ensuremath{...}` so the result compiles without
-# warnings in both math mode (`\lstick{$...$}`) and text mode (`\meter{...}`).
+# Escape table for untrusted data fields (qubit names, measurement keys). Uses `\text{...}` and
+# `\ensuremath{...}` so the result compiles without warnings in both math mode (`\lstick{$...$}`)
+# and text mode (`\meter{...}`).
 _LATEX_ESCAPES = str.maketrans(
     {
         **{chr(c): " " for c in (*range(0x20), 0x7F)},
@@ -291,19 +290,17 @@ class CircuitToQuantikz:
     r"""Converts a Cirq `AbstractCircuit` object to a Quantikz LaTeX string.
 
     Note:
-        Do not compile output from untrusted circuits with TeX. See the
-        `cirq.contrib.quantikz` module documentation for escaping and security
-        details.
+        Do not compile output from untrusted circuits with TeX. See the `cirq.contrib.quantikz`
+        module documentation for escaping and security details.
 
     Args:
         circuit: The `cirq.AbstractCircuit` object to convert.
-        gate_styles: Optional mapping of style keys (see
-            `GATE_STYLES_COLORFUL`) to Quantikz style options. If `None`,
-            `GATE_STYLES_COLORFUL` is used.
-        quantikz_options: Optional global options for the `quantikz`
-            environment (e.g., `"row sep=0.5em"`).
-        fold_at: Optional number of moments after which to fold the circuit
-            onto a new row. If `None` or `0`, the circuit is not folded.
+        gate_styles: Optional mapping of style keys (see `GATE_STYLES_COLORFUL`) to Quantikz style
+            options. If `None`, `GATE_STYLES_COLORFUL` is used.
+        quantikz_options: Optional global options for the `quantikz` environment (e.g.,
+            `"row sep=0.5em"`).
+        fold_at: Optional number of moments after which to fold the circuit onto a new row. If
+            `None` or `0`, the circuit is not folded.
         custom_preamble: Custom LaTeX code inserted into the preamble.
         custom_postamble: Custom LaTeX code inserted before `\end{document}`.
         wire_labels: How qubit wire labels are rendered:
@@ -311,18 +308,16 @@ class CircuitToQuantikz:
             - `"index"`: $0, 1, \dots$
             - `"qid"`: string representation of the `cirq.Qid`
             - Any other value defaults to `"qid"`.
-        show_parameters: Whether gate parameters (e.g., exponents for
-            `XPowGate`, angles for `Rx`) are displayed in gate labels.
+        show_parameters: Whether gate parameters (e.g., exponents for `XPowGate`, angles for `Rx`)
+            are displayed in gate labels.
         gate_name_map: Optional mapping of gate names to custom LaTeX strings.
-        float_precision_exps: Number of decimal places for floating-point
-            exponents.
-        float_precision_angles: Number of decimal places for floating-point
-            gate angles and parameters.
+        float_precision_exps: Number of decimal places for floating-point exponents.
+        float_precision_angles: Number of decimal places for floating-point gate angles and
+            parameters.
         qubit_order: Wire ordering for the circuit qubits.
 
     Raises:
-        ValueError: If `circuit` is empty, contains no qubits, or `fold_at` is
-            negative.
+        ValueError: If `circuit` is empty, contains no qubits, or `fold_at` is negative.
     """
 
     def __init__(
@@ -384,8 +379,8 @@ class CircuitToQuantikz:
         if isinstance(exponent, numbers.Integral):
             return str(exponent)
         if isinstance(exponent, numbers.Real):
-            # Coerce Real subclasses (e.g., np.float32, np.float64) to built-in float
-            # for consistent rounding.
+            # Coerce Real subclasses (e.g., np.float32, np.float64) to built-in float for
+            # consistent rounding.
             rounded = round(float(exponent), self.float_precision_exps)
             if rounded.is_integer():
                 return str(int(rounded))
@@ -460,9 +455,9 @@ class CircuitToQuantikz:
         if "\n" in symbol:
             symbol = type(gate).__name__.removesuffix("Gate")
         elif isinstance(gate, ops.EigenGate):
-            # Re-query with precision=None so exponent rounding stays separate from angle
-            # rounding, and keep the unrounded symbol if angle rounding renamed the gate
-            # (e.g., Z**0.501 rounding to "S").
+            # Re-query with precision=None so exponent rounding stays separate from angle rounding,
+            # and keep the unrounded symbol if angle rounding renamed the gate (e.g., Z**0.501
+            # rounding to "S").
             exp_info = protocols.circuit_diagram_info(gate, _EXP_DIAGRAM_ARGS)
             exponent = exp_info.exponent
             exp_symbol = exp_info.wire_symbols[0]
@@ -552,8 +547,8 @@ class CircuitToQuantikz:
     ) -> list[list[str]]:
         """Returns the columns of cells that draw a moment.
 
-        Operations whose wire spans (including classical controls) overlap are
-        drawn in separate columns.
+        Operations whose wire spans (including classical controls) overlap are drawn in separate
+        columns.
         """
         columns: list[list[str]] = []
         column = [r"\qw"] * self.num_qubits
