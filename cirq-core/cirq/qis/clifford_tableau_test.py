@@ -105,10 +105,10 @@ def test_destabilizers() -> None:
     # Note: Like stabilizers, the destabilizers are not unique for one state, too.
     # We just use the one produced by the tableau algorithm.
     # Under the Clifford tableau algorithm, there are several properties that the
-    # destablizers have to satisfy:
-    #    1. destablizers[i] anti-commutes with stabilizers[i]
-    #    2. destablizers[i] commutes with destablizers[j] for j!= i
-    #    3. destablizers[i] commutes with stabilizers[j] for j!= i
+    # destabilizers have to satisfy:
+    #    1. destabilizers[i] anti-commutes with stabilizers[i]
+    #    2. destabilizers[i] commutes with destabilizers[j] for j!= i
+    #    3. destabilizers[i] commutes with stabilizers[j] for j!= i
 
     # 1. Final state is |1>: Stabilized by -Z.
     t = cirq.CliffordTableau(num_qubits=1, initial_state=1)

@@ -897,7 +897,7 @@ def _measure_pauli_strings_with_symmetries(
             each object contains:
             - The circuit to measure.
             - A list of Pauli strings or a list of lists of QWC Pauli strings.
-            - A dictionary mapping Pauli strings or Pauli sums to expected eigen value for
+            - A dictionary mapping Pauli strings or Pauli sums to expected eigenvalue for
               postselection symmetries.
         pauli_repetitions: The number of repetitions for each circuit when measuring
             Pauli strings.
@@ -1002,7 +1002,7 @@ def _measure_pauli_strings_with_confusion_matrices(
               PauliString is treated as its own measurement group.
             - Or a list of CircuitToPauliStringsParameters objects. Each object contains
              a circuit and its associated Pauli strings to measure. It could also contain
-             a dictionary mapping Pauli strings or Pauli sums to expected eigen value
+             a dictionary mapping Pauli strings or Pauli sums to expected eigenvalue
              for postselection symmetries.
         sampler: The sampler to use.
         pauli_repetitions: The number of repetitions for each circuit when measuring
@@ -1261,7 +1261,7 @@ def measure_pauli_strings(
             - The circuit to measure.
             - A list of QWC groups (list[list[ops.PauliString]]) or a list of PauliStrings
             (list[ops.PauliString]).
-            - A dictionary mapping Pauli strings or Pauli sums to expected eigen value for
+            - A dictionary mapping Pauli strings or Pauli sums to expected eigenvalue for
             postselection symmetries.
         sampler: The sampler to use.
         pauli_repetitions: The number of repetitions for each circuit when measuring
