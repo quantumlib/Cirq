@@ -127,7 +127,6 @@ class AbstractCircuit(abc.ABC):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -1755,7 +1754,6 @@ class Circuit(AbstractCircuit):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
