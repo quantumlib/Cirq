@@ -273,6 +273,13 @@ def test_diagonal_gate_property() -> None:
     )
 
 
+@pytest.mark.parametrize('qubit_order', itertools.permutations(range(3)))
+def test_diagonal_gate_decompose_respects_qubit_order(qubit_order: tuple[int, ...]) -> None:
+    q = cirq.LineQubit.range(3)
+    gate = cirq.ThreeQubitDiagonalGate([2, 3, 5, 7, 11, 13, 17, 19])
+    cirq.testing.assert_decompose_is_consistent_with_unitary(gate.on(*(q[i] for i in qubit_order)))
+
+
 @pytest.mark.parametrize(
     'gate',
     [
