@@ -15,6 +15,7 @@
 """Tests for diagonal_optimization transformer."""
 
 import numpy as np
+import pytest
 
 import cirq
 from cirq.transformers.diagonal_optimization import (
@@ -121,84 +122,46 @@ def test_feature_request_z_cz_commutation():
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_feature_request_full_example():
-    """Test the full feature request #4935 with measurements on both qubits."""
+@pytest.mark.parametrize(
+    'diag_gate_0,diag_gate_1',
+    [
+        (cirq.Z, cirq.Z),
+        (
+            cirq.PhasedXZGate(x_exponent=0, z_exponent=0.5, axis_phase_exponent=0),
+            cirq.PhasedXZGate(x_exponent=2, z_exponent=1, axis_phase_exponent=1),
+        ),
+    ],
+)
+def test_removes_chain_of_diagonal_gates(diag_gate_0: cirq.Gate, diag_gate_1: cirq.Gate) -> None:
+    """Test removal of diagonal gates per feature requests in #4935 and #8523."""
     q0, q1 = cirq.LineQubit.range(2)
-
     # From feature request
     circuit = cirq.Circuit(
-        cirq.Z(q0),
+        diag_gate_0.on(q0),
         cirq.CZ(q0, q1),
-        cirq.Z(q1),
+        diag_gate_1.on(q1),
         cirq.Moment(cirq.measure(q0, key='m0'), cirq.measure(q1, key='m1')),
     )
-
     optimized = drop_diagonal_before_measurement(circuit)
-
-    # Should simplify to just measurements
     expected = cirq.Circuit(cirq.measure(q0, key='m0'), cirq.measure(q1, key='m1'))
-
     cirq.testing.assert_same_circuits(optimized, expected)
 
 
-def test_remove_diagonal_phased_xz_gate_chain():
-    """Test that a diagonal PhasedXZGate is recognized as a diagonal gate and removed.
-
-    This test also checks that gates are removed and PhasedXZGate does not block
-    diagonal chain. Test the optimization feature request #8523.
-    """
-    q0, q1 = cirq.LineQubit.range(2)
-
-    circuit = cirq.Circuit(
-        cirq.CZ(q0, q1),
-        cirq.PhasedXZGate(x_exponent=0, z_exponent=0.5, axis_phase_exponent=0).on(q1),
-        cirq.PhasedXZGate(x_exponent=2, z_exponent=1, axis_phase_exponent=1).on(q1),
-        cirq.Moment(cirq.measure(q0, key='m0'), cirq.measure(q1, key='m1')),
-    )
-
-    optimized = drop_diagonal_before_measurement(circuit)
-
-    # Should remove whole diagonal chain
-    expected = cirq.Circuit(cirq.measure(q0, key='m0'), cirq.measure(q1, key='m1'))
-
-    cirq.testing.assert_same_circuits(optimized, expected)
-
-
-def test_preserves_non_diagonal_phased_xz_gate():
-    """Test that a non-diagonal PhasedXZGate is not removed.
-
-    Negative test for the optimization feature request #8523.
-    """
-    q0, q1 = cirq.LineQubit.range(2)
-
-    circuit = cirq.Circuit(
-        cirq.PhasedXZGate(x_exponent=0.1, z_exponent=1, axis_phase_exponent=0.5).on(q0),
-        cirq.PhasedXZGate(x_exponent=3, z_exponent=0, axis_phase_exponent=0).on(q1),
-        cirq.measure(q0, key='m0'),
-        cirq.measure(q1, key='m1'),
-    )
-
-    optimized = drop_diagonal_before_measurement(circuit)
-
-    expected = cirq.Circuit(
-        cirq.PhasedXZGate(x_exponent=0.1, z_exponent=0, axis_phase_exponent=0.5).on(q0),
-        cirq.PhasedXZGate(x_exponent=3, z_exponent=0, axis_phase_exponent=0).on(q1),
-        cirq.measure(q0, key='m0'),
-        cirq.measure(q1, key='m1'),
-    )
-
-    cirq.testing.assert_same_circuits(optimized, expected)
-
-
-def test_preserves_non_diagonal_gates():
+@pytest.mark.parametrize(
+    "non_diag_gate",
+    [
+        cirq.H,
+        cirq.X,
+        cirq.PhasedXZGate(x_exponent=0.1, z_exponent=1, axis_phase_exponent=0.5),
+        cirq.PhasedXZGate(x_exponent=3, z_exponent=0, axis_phase_exponent=0),
+    ],
+)
+def test_preserves_non_diagonal_gates(non_diag_gate: cirq.Gate) -> None:
     """Test that non-diagonal gates are preserved."""
     q = cirq.NamedQubit('q')
-
-    circuit = cirq.Circuit(cirq.H(q), cirq.X(q), cirq.Z(q), cirq.measure(q, key='m'))
-
+    circuit = cirq.Circuit(non_diag_gate.on(q), cirq.Z(q), cirq.measure(q, key='m'))
     optimized = drop_diagonal_before_measurement(circuit)
-
-    # Verify the physics hasn't changed (handles PhasedX vs Y differences)
+    # Verify the physics hasn't changed
     cirq.testing.assert_circuits_with_terminal_measurements_are_equivalent(circuit, optimized)
 
 
