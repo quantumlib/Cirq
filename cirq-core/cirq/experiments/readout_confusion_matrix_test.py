@@ -215,7 +215,7 @@ def _add_noise_and_mitigate_ghz(
     one_errors: np.ndarray,
     rng: np.random.Generator | None = None,
 ) -> tuple[float, float, float, float]:
-    """Add readout error to GHZ-like bitstrings and measure <ZZZ...> with and
+    """Add readout error to GHZ-like bitstrings and measure ⟨ZZZ...⟩ with and
     without readout error mitigation.
     Args:
         n: The number of qubits.
@@ -225,9 +225,9 @@ def _add_noise_and_mitigate_ghz(
         rng: The pseudorandom number generator to use.
     Returns:
         A tuple of:
-        - The mitigated expectation value of <ZZZ...>
+        - The mitigated expectation value of ⟨ZZZ...⟩
         - The statistical uncertainty of the previous output
-        - The unmitigated expectation value of <ZZZ...>
+        - The unmitigated expectation value of ⟨ZZZ...⟩
         - The statistical uncertainty of the previous output
     """
     if rng is None:

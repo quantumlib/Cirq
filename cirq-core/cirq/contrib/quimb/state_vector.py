@@ -26,7 +26,7 @@ def circuit_to_tensors(
         circuit: The circuit containing operations that implement the
             cirq.unitary() protocol.
         qubits: A list of qubits in the circuit.
-        initial_state: Either `0` corresponding to the |0..0> state, in
+        initial_state: Either `0` corresponding to the |0..0⟩ state, in
             which case the tensor network will represent the final
             state vector; or `None` in which case the starting indices
             will be left open and the tensor network will represent the
@@ -43,7 +43,7 @@ def circuit_to_tensors(
 
     Raises:
         ValueError: If the initial state is anything other than that
-            corresponding to the |0> state.
+            corresponding to the |0⟩ state.
     """
     if qubits is None:
         qubits = sorted(circuit.all_qubits())  # pragma: no cover
@@ -113,8 +113,8 @@ def circuit_for_expectation_value(
     copy of a circuit.
 
     This is a circuit representation of the expectation value of an operator
-    <A> = <psi|A|psi> = <0|U^dag A U|0>. You can either extract the 0..0
-    amplitude of the final state vector (assuming starting from the |0..0>
+    ⟨A⟩ = ⟨psi|A|psi⟩ = ⟨0|U^dag A U|0⟩. You can either extract the 0..0
+    amplitude of the final state vector (assuming starting from the |0..0⟩
     state or extract the [0, 0] entry of the unitary matrix of this combined
     circuit.
     """

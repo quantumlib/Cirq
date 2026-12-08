@@ -212,7 +212,7 @@ def _pad_setting(
     pad_obs_with: cirq.Gate = ops.Z,
 ) -> InitObsSetting:
     """Pad `max_setting`'s `init_state` and `observable` with `pad_xx_with` operations
-    (defaults:  |0> and Z) so each max_setting has the same qubits. We need this
+    (defaults:  |0⟩ and Z) so each max_setting has the same qubits. We need this
     to be the case so we can fill in all the parameters, see `_get_params_for_setting`.
     """
     obs = max_setting.observable
