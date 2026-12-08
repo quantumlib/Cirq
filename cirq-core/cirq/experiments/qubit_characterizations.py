@@ -297,8 +297,8 @@ class RBParameters:
             rotations (True) or x and z rotations (False).
         strict_basis: whether to use only Cliffords that can be represented by at
             most 2 gates of the chosen basis. For example,
-            if True and use_xy_basis is True, this excludes $I, Z, \sqrt{Z}, -\sqrt{Z}^\dagger$.
-            if True and use_xy_basis is False, this excludes $I, Y, \sqrt{Y}, -\sqrt{Y}^\dagger$.
+            if True and `use_xy_basis` is True, this excludes $I, Z, \sqrt{Z}, -\sqrt{Z}^\dagger$.
+            if True and `use_xy_basis` is False, this excludes $I, Y, \sqrt{Y}, -\sqrt{Y}^\dagger$.
     """
 
     num_clifford_range: Sequence[int] = tuple(np.logspace(np.log10(5), 3, 5, dtype=int))
