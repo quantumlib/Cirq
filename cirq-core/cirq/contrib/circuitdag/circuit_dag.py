@@ -39,10 +39,6 @@ class Unique(Generic[T]):
     `cirq.contrib.circuitdag.Unique(X(q0))` so they are distinct nodes in the
     graph.
 
-    An instance is equal only to itself, and it is hashable.  Instances can also
-    be sorted, but the resulting order is arbitrary: it is based on the identity
-    of the instances and not on the wrapped values.
-
     Attributes:
         val: The wrapped value.
     """
