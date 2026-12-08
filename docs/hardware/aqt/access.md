@@ -23,9 +23,9 @@ and the resource `simulator_noise`.
 
 Which workspaces and resources you have access to, can be retrieved using your access
 token. The resource type helps distinguishing between
--   device (real hardware)
--   simulator (hosted simulators)
--   offline_simulator (offline simulators)
+- device (real hardware)
+- simulator (hosted simulators)
+- offline_simulator (offline simulators)
 
 ## Offline Simulators
 
