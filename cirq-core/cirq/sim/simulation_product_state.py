@@ -85,7 +85,7 @@ class SimulationProductState(
         return merged_state.transpose_to_qubit_order(self.qubits, inplace=True)
 
     def add_qubits(self, qubits: Sequence[cirq.Qid]) -> Self:
-        """Add `qubits` in the `|0>` state as new unentangled statespaces.
+        """Add `qubits` in the `|0⟩` state as new unentangled statespaces.
 
         Args:
             qubits: Sequence of qubits to be added.

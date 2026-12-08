@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import Any
 
 import IPython.display
+import matplotlib.font_manager
 import numpy as np
 import pytest
 import sympy
@@ -524,14 +525,7 @@ def test_svg_white_background_and_padding() -> None:
     assert (float(root.attrib['width']), float(root.attrib['height'])) == (vw, vh)
     assert [float(bg.attrib[k]) for k in ('x', 'y', 'width', 'height')] == [vx, vy, vw, vh]
 
-    texts = root.findall(f'{_SVG_NS}text')
-    expected_family = ', '.join(
-        dict.fromkeys((svg_module.FONT.get_name(), *svg_module.FONT.get_family()))
-    )
-    assert texts and all(el.attrib['font-family'] == expected_family for el in texts)
-    assert ':' not in expected_family
-
-    label = next(el for el in texts if el.text == '0: ')
+    label = next(el for el in root.findall(f'{_SVG_NS}text') if el.text == '0: ')
     label_w, _ = svg_module._get_text_extents('0: ')
     wire = root.find(f'{_SVG_NS}line')
     box = root.find(f'{_SVG_NS}rect[@stroke-width="1"]')
@@ -830,3 +824,26 @@ def test_svg_measurement_box_sizing() -> None:
     root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=40, ref_boxheight=40))
     texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
     assert texts['z']['font-size'] == '12px'
+
+
+def test_svg_font_family() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.X(q0), cirq.SWAP(q0, q1))))
+    texts = root.findall(f'{_SVG_NS}text')
+    expected = ', '.join(dict.fromkeys((svg_module.FONT.get_name(), *svg_module.FONT.get_family())))
+    assert texts and all(el.attrib['font-family'] == expected for el in texts)
+    assert ':' not in expected
+
+    resolved = svg_module.FONT.get_name()
+    dedup = matplotlib.font_manager.FontProperties(family=[resolved, 'sans-serif'])
+    assert svg_module._font_family(dedup) == f'{resolved}, sans-serif'
+
+    multi = matplotlib.font_manager.FontProperties(family=['Arial', 'sans-serif'])
+    expected_multi = ', '.join(dict.fromkeys((multi.get_name(), 'Arial', 'sans-serif')))
+    assert svg_module._font_family(multi) == expected_multi
+
+    empty = matplotlib.font_manager.FontProperties(family=[])
+    assert svg_module._font_family(empty) == empty.get_name()
+
+    quoted = matplotlib.font_manager.FontProperties(family=['"Bad" & <Font>', 'sans-serif'])
+    assert '&quot;Bad&quot; &amp; &lt;Font&gt;' in svg_module._font_family(quoted)

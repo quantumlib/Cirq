@@ -241,9 +241,9 @@ def _render_measurement(
     )
 
 
-def _font_family() -> str:
-    """Return a valid CSS font-family list for `FONT` with its generic fallback."""
-    return html.escape(', '.join(dict.fromkeys((FONT.get_name(), *FONT.get_family()))))
+def _font_family(font: matplotlib.font_manager.FontProperties = FONT) -> str:
+    """Return a valid CSS font-family list for `font` with its generic fallback."""
+    return html.escape(', '.join(dict.fromkeys((font.get_name(), *font.get_family()))))
 
 
 def _text(
@@ -259,7 +259,7 @@ def _text(
     return (
         f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
-        f'font-family="{_font_family()}" fill="{fill}">{fixup_text(text)}</text>'
+        f'font-family="{_font_family(FONT)}" fill="{fill}">{fixup_text(text)}</text>'
     )
 
 

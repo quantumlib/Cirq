@@ -176,7 +176,7 @@ def qasm(
             result = method(**kwargs)
         except TypeError as error:
             raise TypeError(
-                "cirq.qasm does not expect qubits or args to be specified"
+                "cirq.qasm does not expect qubits or args to be specified "
                 f"for the given value of type {type(val)}."
             ) from error
     if result is not None and result is not NotImplemented:
