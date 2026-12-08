@@ -159,13 +159,13 @@ class SimulationState(SimulationStateBase, Generic[TState], metaclass=abc.ABCMet
         return self
 
     def create_empty_state(self, qubits: Sequence[cirq.Qid]) -> Self:
-        """Creates a new state with the given qubits in the |0> state"""
+        """Creates a new state with the given qubits in the |0⟩ state"""
         raise NotImplementedError("This simulation state does not implement create_empty_state.")
 
     def remove_qubits(self: Self, qubits: Sequence[cirq.Qid]) -> Self:
         """Remove `qubits` from the state space.
 
-        The qubits to be removed should be untangled from rest of the system and in the |0> state.
+        The qubits to be removed should be untangled from rest of the system and in the |0⟩ state.
 
         Args:
             qubits: Sequence of qubits to be removed.

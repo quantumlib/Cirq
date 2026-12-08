@@ -55,6 +55,7 @@ obtained keys.
 
  === Example output ===
 
+```
 Simulating non-eavesdropped protocol
 
     0: ───X───M───────────
@@ -104,6 +105,7 @@ Alice's bits:   00100101
 Bases match::   X_XXXXX_
 Expected key:   010010
 Actual key:     111011
+```
 
 """
 
@@ -136,7 +138,7 @@ def main(num_qubits=8):
 
     # Take only qubits where bases match
     obtained_key = ''.join(
-        [result_bitstring[i] for i in range(num_qubits) if alice_basis[i] == bob_basis[i]]
+        result_bitstring[i] for i in range(num_qubits) if alice_basis[i] == bob_basis[i]
     )
 
     assert expected_key == obtained_key, "Keys don't match"
@@ -173,7 +175,7 @@ def main(num_qubits=8):
 
     # Take only qubits where bases match
     obtained_key = ''.join(
-        [result_bitstring[i] for i in range(num_qubits) if alice_basis[i] == bob_basis[i]]
+        result_bitstring[i] for i in range(num_qubits) if alice_basis[i] == bob_basis[i]
     )
 
     assert expected_key != obtained_key, "Keys shouldn't match"
@@ -217,11 +219,9 @@ def bitstring(bits):
 
 def print_results(alice_basis, bob_basis, alice_state, expected_key, obtained_key):
     num_qubits = len(alice_basis)
-    basis_match = ''.join(
-        ['X' if alice_basis[i] == bob_basis[i] else '_' for i in range(num_qubits)]
-    )
-    alice_basis_str = "".join(['C' if alice_basis[i] == 0 else "H" for i in range(num_qubits)])
-    bob_basis_str = "".join(['C' if bob_basis[i] == 0 else "H" for i in range(num_qubits)])
+    basis_match = ''.join('X' if alice_basis[i] == bob_basis[i] else '_' for i in range(num_qubits))
+    alice_basis_str = "".join('C' if alice_basis[i] == 0 else "H" for i in range(num_qubits))
+    bob_basis_str = "".join('C' if bob_basis[i] == 0 else "H" for i in range(num_qubits))
 
     print(f'Alice\'s basis:\t{alice_basis_str}')
     print(f'Bob\'s basis:\t{bob_basis_str}')

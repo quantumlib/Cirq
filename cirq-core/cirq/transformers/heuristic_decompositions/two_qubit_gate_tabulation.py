@@ -335,7 +335,10 @@ def two_qubit_gate_product_tabulation(
         sample_scaling: Relative number of random gate products to use in the
             tabulation. The total number of random local unitaries scales as
             ~ $max\_infidelity^{-3/2} * sample\_scaling$. Must be positive.
-        random_state: Random state or random state seed.
+        random_state: Seed or generator for sampling the random local
+            unitaries. If None, Cirq's default generator is used; if an
+            int, `np.random.default_rng(int)` is used; otherwise must be a
+            `np.random.Generator` or `np.random.RandomState`.
         allow_missed_points: If True, the tabulation is allowed to conclude
             even if not all points in the Weyl chamber are expected to be
             compilable using 2 or 3 base gates. Otherwise, an error is raised
@@ -349,7 +352,7 @@ def two_qubit_gate_product_tabulation(
         ValueError: If `allow_missing_points` is False and not all the points
             in the Weyl chamber are compilable using 2 or 3 base gates.
     """
-    rng = value.parse_random_state(random_state)
+    rng = value.parse_random_generator(random_state)
 
     assert 1 / 2 > max_infidelity > 0
     spacing = np.sqrt(max_infidelity / 3)

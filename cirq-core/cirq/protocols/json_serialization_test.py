@@ -207,6 +207,9 @@ Q0, Q1, Q2, Q3, Q4 = QUBITS
 # deprecation error in testing. It is cleaner to just turn it off than to assert
 # deprecation for each submodule.
 @mock.patch.dict(os.environ, {'CIRQ_TESTING': 'false'})
+# Suppress noise from expected deprecation warnings.  Remove this filterwarnings
+# mark when CircuitDag and Unique are removed from cirq contrib for cirq v1.9.
+@pytest.mark.filterwarnings(r'ignore:(CircuitDag|Unique) was used.*\n.*removed in cirq v1.9')
 def test_shouldnt_be_serialized_no_superfluous(mod_spec: ModuleJsonTestSpec) -> None:
     # everything in the list should be ignored for a reason
     names = set(mod_spec.get_all_names())
@@ -223,6 +226,9 @@ def test_shouldnt_be_serialized_no_superfluous(mod_spec: ModuleJsonTestSpec) -> 
 # deprecation error in testing. It is cleaner to just turn it off than to assert
 # deprecation for each submodule.
 @mock.patch.dict(os.environ, {'CIRQ_TESTING': 'false'})
+# Suppress noise from expected deprecation warnings.  Remove this filterwarnings
+# mark when CircuitDag and Unique are removed from cirq contrib for cirq v1.9.
+@pytest.mark.filterwarnings(r'ignore:(CircuitDag|Unique) was used.*\n.*removed in cirq v1.9')
 def test_not_yet_serializable_no_superfluous(mod_spec: ModuleJsonTestSpec) -> None:
     # everything in the list should be ignored for a reason
     names = set(mod_spec.get_all_names())
@@ -379,7 +385,7 @@ def test_sympy_rejects_string_expression(
         *([json_text.replace(t_json, '"t+1"')] if t_json in json_text else []),
     ]
     for bad in bad_json_texts:
-        with pytest.raises(TypeError, match="Expected a serialized SymPy argument, got.*str"):
+        with pytest.raises(TypeError, match="Expected a serialized SymPy argument, got.*'str'"):
             _ = cirq.read_json(json_text=bad)
         mock_parse_expr.assert_not_called()
 
@@ -400,7 +406,7 @@ def test_sympy_scalar_rejects_incorrect_type(
     mock_parse_expr: mock.MagicMock, bad_json_text: str, got_type_name: str
 ) -> None:
     with pytest.raises(
-        TypeError, match=f"Expected a serialized SymPy argument, got.*{got_type_name}"
+        TypeError, match=f"Expected a serialized SymPy argument, got.*'{got_type_name}'"
     ):
         _ = cirq.read_json(json_text=bad_json_text)
     mock_parse_expr.assert_not_called()

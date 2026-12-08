@@ -49,7 +49,7 @@ def get_state_histogram(result: result.Result) -> np.ndarray:
     for meas in measurement_by_result:
         # Convert each array of Booleans to a string representation.
         # e.g. [True, False] -> [1, 0] -> '10' -> 2
-        state_ind = int(''.join([str(x) for x in [int(x) for x in meas]]), 2)
+        state_ind = int(''.join(str(int(x)) for x in meas), 2)
         values[state_ind] += 1
     return values
 
@@ -81,7 +81,7 @@ def plot_state_histogram(
                  plotted on, and shown.
         tick_label: Tick labels for the histogram plot in case input is not
                     `collections.Counter`. By default, label for i'th entry
-                     is |i>.
+                     is |i⟩.
         xlabel:  Label for the x-axis.
         ylabel:  Label for the y-axis.
         title:   Title of the plot.

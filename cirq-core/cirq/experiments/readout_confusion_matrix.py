@@ -372,7 +372,7 @@ class TensoredConfusionMatrices:
     def __repr__(self) -> str:
         return (
             f"cirq.TensoredConfusionMatrices("
-            f"[{','.join([proper_repr(cm) for cm in self.confusion_matrices])}],"
+            f"[{','.join(proper_repr(cm) for cm in self.confusion_matrices)}],"
             f"{self.measure_qubits},"
             f"repetitions={self.repetitions},"
             f"timestamp={self.timestamp}"

@@ -759,7 +759,7 @@ def test_get_schedule_filter_by_time_slot(list_time_slots):
     list_time_slots.assert_called_once_with(
         'proj',
         'p0',
-        'start_time < 1000050000 AND end_time > 1000000000 AND ' + 'time_slot_type = MAINTENANCE',
+        'start_time < 1000050000 AND end_time > 1000000000 AND time_slot_type = MAINTENANCE',
     )
 
 

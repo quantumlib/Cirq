@@ -25,7 +25,6 @@ import numpy as np
 import sympy
 
 from cirq import circuits, ops, protocols, study, work
-from cirq._compat import deprecated
 from cirq.experiments import SingleQubitReadoutCalibrationResult
 
 if TYPE_CHECKING:
@@ -272,103 +271,6 @@ def _analyze_readout_results(
         repetitions=readout_repetitions,
         timestamp=timestamp,
     )
-
-
-@deprecated(deadline="v1.8", fix="Use run_shuffled_circuits_with_readout_benchmarking() instead.")
-def run_shuffled_with_readout_benchmarking(
-    input_circuits: list[circuits.Circuit],
-    sampler: work.Sampler,
-    circuit_repetitions: int | list[int],
-    rng_or_seed: np.random.Generator | int,
-    num_random_bitstrings: int = 100,
-    readout_repetitions: int = 1000,
-    qubits: Sequence[ops.Qid] | Sequence[Sequence[ops.Qid]] | None = None,
-) -> tuple[Sequence[ResultDict], dict[tuple[ops.Qid, ...], SingleQubitReadoutCalibrationResult]]:
-    """Run the circuits in a shuffled order with readout error benchmarking.
-
-    Args:
-        input_circuits: The circuits to run.
-        sampler: The sampler to use.
-        circuit_repetitions: The repetitions for `circuits`.
-        rng_or_seed: A random number generator used to generate readout circuits.
-                     Or an integer seed.
-        num_random_bitstrings: The number of random bitstrings for measuring readout.
-            If set to 0, no readout calibration circuits are generated.
-        readout_repetitions: The number of repetitions for each readout bitstring.
-        qubits: The qubits to benchmark readout errors. If None, all qubits in the
-                input_circuits are used. Can be a list of qubits or a list of tuples
-                of qubits.
-
-    Returns:
-        A tuple containing:
-        - A list of dictionaries with the unshuffled measurement results.
-        - A dictionary mapping each tuple of qubits to a SingleQubitReadoutCalibrationResult.
-
-    """
-
-    # Check circuit_repetitions
-    if isinstance(circuit_repetitions, int):
-        if circuit_repetitions <= 0:
-            raise ValueError("Must provide non-zero circuit_repetitions.")
-
-    # Check num_random_bitstrings is bigger than or equal to 0
-    if num_random_bitstrings < 0:
-        raise ValueError("Must provide zero or more num_random_bitstrings.")
-
-    # Check readout_repetitions is bigger than 0
-    if readout_repetitions <= 0:
-        raise ValueError("Must provide non-zero readout_repetitions for readout calibration.")
-    _validate_experiment_input(input_circuits, circuit_repetitions, rng_or_seed)
-
-    qubits_to_measure = _determine_qubits_to_measure(input_circuits, qubits)
-
-    # Generate the readout calibration circuits if num_random_bitstrings>0
-    # Else all_readout_calibration_circuits and all_random_bitstrings are empty
-    rng = (
-        rng_or_seed
-        if isinstance(rng_or_seed, np.random.Generator)
-        else np.random.default_rng(rng_or_seed)
-    )
-
-    all_readout_calibration_circuits, all_random_bitstrings, _ = (
-        _generate_all_readout_calibration_circuits(
-            num_random_bitstrings, qubits_to_measure, False, rng
-        )
-    )
-
-    # Shuffle the circuits
-    if isinstance(circuit_repetitions, int):
-        circuit_repetitions = [circuit_repetitions] * len(input_circuits)
-    all_repetitions = circuit_repetitions + [readout_repetitions] * len(
-        all_readout_calibration_circuits
-    )
-
-    shuffled_circuits, all_repetitions, unshuf_order = _shuffle_circuits(
-        input_circuits + all_readout_calibration_circuits, all_repetitions, rng
-    )
-
-    # Run the shuffled circuits and measure
-    results = sampler.run_batch(shuffled_circuits, repetitions=all_repetitions)
-    timestamp = time.time()
-    shuffled_measurements = [res[0] for res in results]
-    unshuffled_measurements = [shuffled_measurements[i] for i in unshuf_order]
-
-    unshuffled_input_circuits_measiurements = unshuffled_measurements[: len(input_circuits)]
-    unshuffled_readout_measurements = unshuffled_measurements[len(input_circuits) :]
-
-    # Analyze results
-    readout_calibration_results = {}
-    start_idx = 0
-    for qubit_group, random_bitstrings in zip(qubits_to_measure, all_random_bitstrings):
-        end_idx = start_idx + len(random_bitstrings)
-        group_measurements = unshuffled_readout_measurements[start_idx:end_idx]
-        calibration_result = _analyze_readout_results(
-            group_measurements, random_bitstrings, readout_repetitions, qubit_group, timestamp
-        )
-        readout_calibration_results[tuple(qubit_group)] = calibration_result
-        start_idx = end_idx
-
-    return unshuffled_input_circuits_measiurements, readout_calibration_results
 
 
 def run_shuffled_circuits_with_readout_benchmarking(

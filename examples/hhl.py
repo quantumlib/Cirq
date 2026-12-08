@@ -5,10 +5,10 @@ The HHL algorithm solves a system of linear equations, specifically equations of
 where A is a Hermitian matrix, b is a known vector, and x is the unknown vector. To solve on a
 quantum system, b must be rescaled to have magnitude 1, and the equation becomes:
 
-|x> = A**-1 |b> / || A**-1 |b> ||
+|x⟩ = A**-1 |b⟩ / || A**-1 |b⟩ ||
 
 The algorithm uses 3 sets of qubits: a single ancilla qubit, a register (to store eigenvalues of
-A), and memory qubits (to store |b> and |x>). The following are performed in order:
+A), and memory qubits (to store |b⟩ and |x⟩). The following are performed in order:
 1) Quantum phase estimation to extract eigenvalues of A
 2) Controlled rotations of ancilla qubit
 3) Uncomputation with inverse quantum phase estimation
@@ -17,7 +17,7 @@ For details about the algorithm, please refer to papers in the REFERENCE section
 following description uses variables defined in the HHL paper.
 
 This example is an implementation of the HHL algorithm for arbitrary 2x2 Hermitian matrices. The
-output of the algorithm are the expectation values of Pauli observables of |x>. Note that the
+output of the algorithm are the expectation values of Pauli observables of |x⟩. Note that the
 accuracy of the result depends on the following factors:
 * Register size
 * Choice of parameters C and t
@@ -222,8 +222,8 @@ class HHLAlgorithm:
             C: Algorithm parameter, see above.
             t: Algorithm parameter, see above.
             register_size: The size of the eigenvalue register.
-            *input_prep_gates: A list of gates to be applied to |0> to generate the desired input
-                state |b>.
+            *input_prep_gates: A list of gates to be applied to |0⟩ to generate the desired input
+                state |b⟩.
         """
         self.A = A
         self.C = C
@@ -244,7 +244,7 @@ class HHLAlgorithm:
         Returns:
             The HHL circuit. The ancilla measurement has key 'a' and the memory measurement
             is in key 'm'. If the ancilla is measured as 1, the memory is in the desired
-            state |x>.
+            state |x⟩.
         """
         c = cirq.Circuit()
         hs = HamiltonianSimulation(self.A, self.t)
@@ -260,8 +260,8 @@ class HHLAlgorithm:
         return c
 
     def diffusion_operator(self):
-        """Creates the diffusion operator I - 2|0><0| which reflects about the initial state
-        with all qubits in |0>.
+        """Creates the diffusion operator I - 2|0⟩⟨0| which reflects about the initial state
+        with all qubits in |0⟩.
         """
         qubits = [self.ancilla, *self.register, self.memory]
         c = cirq.Circuit()
@@ -440,8 +440,8 @@ class HHLAlgorithm:
 def main():
     """The main program loop.
 
-    Simulates HHL with matrix input, and outputs Pauli observables of the resulting qubit state |x>.
-    Expected observables are calculated from the expected solution |x>.
+    Simulates HHL with matrix input, and outputs Pauli observables of the resulting qubit state |x⟩.
+    Expected observables are calculated from the expected solution |x⟩.
     """
 
     # Eigendecomposition:
