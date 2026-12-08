@@ -389,16 +389,16 @@ def test_tableau_then() -> None:
     assert expected_t != t2.then(t1)
 
     def random_circuit(num_ops, num_qubits, seed=12345):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         candidate_op = [_H, _S, _X, _Z]
         if num_qubits > 1:
             candidate_op = [_H, _S, _X, _Z, _CNOT]
 
         seq_op = []
         for _ in range(num_ops):
-            op = prng.randint(len(candidate_op))
+            op = prng.integers(len(candidate_op))
             if op != 4:
-                args = (prng.randint(num_qubits),)
+                args = (prng.integers(num_qubits),)
             else:
                 args = prng.choice(num_qubits, 2, replace=False)
             seq_op.append((candidate_op[op], args))
@@ -489,7 +489,7 @@ def test_inverse() -> None:
     assert t.inverse().then(t) == cirq.CliffordTableau(num_qubits=2)
 
     def random_circuit_and_its_inverse(num_ops, num_qubits, seed=12345):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         candidate_op = [_H, _S, _X, _Z]
         if num_qubits > 1:
             candidate_op = [_H, _S, _X, _Z, _CNOT]
@@ -497,9 +497,9 @@ def test_inverse() -> None:
         seq_op = []
         inv_seq_ops = []
         for _ in range(num_ops):
-            op = prng.randint(len(candidate_op))
+            op = prng.integers(len(candidate_op))
             if op != 4:
-                args = (prng.randint(num_qubits),)
+                args = (prng.integers(num_qubits),)
             else:
                 args = prng.choice(num_qubits, 2, replace=False)
             seq_op.append((candidate_op[op], args))

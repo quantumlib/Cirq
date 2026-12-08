@@ -41,7 +41,7 @@ def test_tensor_density_matrix_noise_1() -> None:
 
 def test_tensor_density_matrix_2() -> None:
     q = cirq.LineQubit.range(2)
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     for _ in range(10):
         g = cirq.MatrixGate(cirq.testing.random_unitary(dim=2 ** len(q), random_state=rs))
         c = cirq.Circuit(g.on(*q))
