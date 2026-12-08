@@ -588,7 +588,7 @@ def to_special(u: np.ndarray) -> np.ndarray:
     r"""Converts a unitary matrix to a special unitary matrix.
 
     All unitary matrices $u$ have $|\det(u)| = 1$.
-    Also for all $d$-dimensional unitary matrix $u$, and scalar $s$:
+    Also for any $d$-dimensional unitary matrix $u$, and scalar $s$:
 
     $$
     \det(u \cdot s) = \det(u) \cdot s^d
