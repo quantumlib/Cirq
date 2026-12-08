@@ -14,38 +14,34 @@
 
 r"""Converts Cirq circuits to LaTeX diagrams using the Quantikz package.
 
-This module translates `cirq.AbstractCircuit` objects (`cirq.Circuit` and
-`cirq.FrozenCircuit`) into standalone LaTeX documents using the `quantikz` TikZ
-library, and optionally compiles them into PDF and PNG images.
+This module translates `cirq.AbstractCircuit` objects (`cirq.Circuit` and `cirq.FrozenCircuit`) into
+standalone LaTeX documents using the `quantikz` TikZ library, and optionally compiles them into PDF
+and PNG images.
 
 ## Key components
 
-*   `CircuitToQuantikz`: Pure-Python converter that builds a LaTeX document
-    string from a circuit. Use this when you only need LaTeX source to include
-    in a paper or compile yourself.
+*   `CircuitToQuantikz`: Pure-Python converter that builds a LaTeX document string from a circuit.
+    Use this when you only need LaTeX source to include in a paper or compile yourself.
 
-*   `render_circuit`: High-level helper that generates the LaTeX document,
-    compiles it to PDF with `pdflatex`, converts the PDF to PNG with
-    `pdftoppm`, saves any requested `.tex`/`.pdf`/`.png` outputs, and displays
-    the PNG inline in Jupyter or Colab notebooks.
+*   `render_circuit`: High-level helper that generates the LaTeX document, compiles it to PDF with
+    `pdflatex`, converts the PDF to PNG with `pdftoppm`, saves any requested `.tex`/`.pdf`/`.png`
+    outputs, and displays the PNG inline in Jupyter or Colab notebooks.
 
-*   `GATE_STYLES_COLORFUL`: Default color-coded TikZ style mapping applied to
-    common single-qubit gates, two-qubit gates, measurements, and noise
-    channels.
+*   `GATE_STYLES_COLORFUL`: Default color-coded TikZ style mapping applied to common single-qubit
+    gates, two-qubit gates, measurements, and noise channels.
 
 ## Prerequisites
 
-Generating LaTeX source with `CircuitToQuantikz` (or calling
-`render_circuit(..., run_pdflatex=False)`) requires only Cirq. Compiling
-diagrams to PDF or PNG with `render_circuit` requires external tools on your
-`PATH`:
+Generating LaTeX source with `CircuitToQuantikz` (or calling `render_circuit(...,
+run_pdflatex=False)`) requires only Cirq. Compiling diagrams to PDF or PNG with `render_circuit`
+requires external tools on your `PATH`:
 
-*   `pdflatex` with TikZ and the `quantikz` library (for example,
-    `texlive-latex-extra` and `texlive-science` on Debian/Ubuntu, MacTeX on
-    macOS, or TeX Live / MiKTeX on Windows) to produce PDF files.
+*   `pdflatex` with TikZ and the `quantikz` library (for example, `texlive-latex-extra` and
+    `texlive-science` on Debian/Ubuntu, MacTeX on macOS, or TeX Live / MiKTeX on Windows) to produce
+    PDF files.
 
-*   `pdftoppm` from Poppler (`poppler-utils` on Debian/Ubuntu, `poppler` via
-    Homebrew on macOS) to convert PDF files to PNG images.
+*   `pdftoppm` from Poppler (`poppler-utils` on Debian/Ubuntu, `poppler` via Homebrew on macOS) to
+    convert PDF files to PNG images.
 
 *   `IPython` (optional) for inline PNG display in Jupyter or Colab notebooks.
 
@@ -82,36 +78,31 @@ render_circuit(
 )
 ```
 
-To save only the `.tex` source without invoking `pdflatex`, pass
-`run_pdflatex=False`. To compile to PDF without converting to PNG, pass
-`run_pdftoppm=False`.
+To save only the `.tex` source without invoking `pdflatex`, pass `run_pdflatex=False`. To compile to
+PDF without converting to PNG, pass `run_pdftoppm=False`.
 
 ## Customization
 
-`CircuitToQuantikz` and `render_circuit` share options for layout, labeling,
-and styling:
+`CircuitToQuantikz` and `render_circuit` share options for layout, labeling, and styling:
 
-*   Wire labels and ordering: set `wire_labels` to `"qid"` (default, string
-    form of each `cirq.Qid`), `"q"` ($q_0, q_1, \dots$), or `"index"`
-    ($0, 1, \dots$), and pass `qubit_order` to control wire order.
+*   Wire labels and ordering: set `wire_labels` to `"qid"` (default, string form of each
+    `cirq.Qid`), `"q"` ($q_0, q_1, \dots$), or `"index"` ($0, 1, \dots$), and pass `qubit_order`
+    to control wire order.
 
-*   Folding long circuits: set `fold_at` to a positive integer to split the
-    circuit into rows of at most `fold_at` moments each, repeating wire labels
-    on the right of every row (`None` or `0` disables folding).
+*   Folding long circuits: set `fold_at` to a positive integer to split the circuit into rows of at
+    most `fold_at` moments each, repeating wire labels on the right of every row (`None` or `0`
+    disables folding).
 
-*   Parameters and precision: toggle `show_parameters` to show or hide angles
-    and exponents, and adjust `float_precision_exps` and
-    `float_precision_angles`.
+*   Parameters and precision: toggle `show_parameters` to show or hide angles and exponents, and
+    adjust `float_precision_exps` and `float_precision_angles`.
 
-*   Styles and gate names: pass `gate_styles` to replace `GATE_STYLES_COLORFUL`
-    (use `{}` for plain unstyled boxes, or copy and override
-    `GATE_STYLES_COLORFUL`), `gate_name_map` to map gate keys to custom LaTeX
-    labels, and `quantikz_options` (such as `"column sep=0.8em, row sep=0.5em"`)
-    for global `quantikz` environment options.
+*   Styles and gate names: pass `gate_styles` to replace `GATE_STYLES_COLORFUL` (use `{}` for plain
+    unstyled boxes, or copy and override `GATE_STYLES_COLORFUL`), `gate_name_map` to map gate keys
+    to custom LaTeX labels, and `quantikz_options` (such as `"column sep=0.8em, row sep=0.5em"`) for
+    global `quantikz` environment options.
 
-*   Preamble and postamble: inject extra LaTeX with `custom_preamble` and
-    `custom_postamble`, or pass `preamble_template` to
-    `CircuitToQuantikz.generate_latex_document` (for example, to load
+*   Preamble and postamble: inject extra LaTeX with `custom_preamble` and `custom_postamble`, or
+    pass `preamble_template` to `CircuitToQuantikz.generate_latex_document` (for example, to load
     `\usetikzlibrary{quantikz2}` or a custom document class).
 
 ```python
@@ -131,22 +122,19 @@ latex = converter.generate_latex_document()
 
 ## Limitations and security
 
-*   Supported operations: gate operations, tagged operations,
-    `cirq.ClassicallyControlledOperation`, and single-gate `cirq.If` are
-    supported. Operations without an underlying gate (such as
-    `cirq.CircuitOperation` and `cirq.While`) raise `ValueError`. Classical
-    controls render `cirq.KeyCondition` references to prior measurements;
-    other conditions or unresolved keys emit a warning and are omitted.
+*   Supported operations: gate operations, tagged operations, `cirq.ClassicallyControlledOperation`,
+    and single-gate `cirq.If` are supported. Operations without an underlying gate (such as
+    `cirq.CircuitOperation` and `cirq.While`) raise `ValueError`. Classical controls render
+    `cirq.KeyCondition` references to prior measurements; other conditions or unresolved keys emit a
+    warning and are omitted.
 
-*   Untrusted input: qubit names and measurement keys are LaTeX-escaped (ASCII
-    metacharacters, control characters, and `π`; other non-ASCII Unicode
-    characters are passed through as-is and may require XeLaTeX/LuaLaTeX or
-    custom preamble support), whereas gate names, `sympy.Symbol` names,
-    `gate_name_map` values, `custom_preamble`, and `custom_postamble` are
-    emitted as raw LaTeX so callers can pass math markup (such as `\alpha`).
-    `pdflatex` runs with `-no-shell-escape`, which blocks shell execution
-    (`\write18`) but does not prevent TeX file reads (e.g., `\input`); only
-    compile diagrams from trusted circuits.
+*   Untrusted input: qubit names and measurement keys are LaTeX-escaped: ASCII metacharacters,
+    control characters, and `π`; other non-ASCII Unicode characters are passed through as-is and
+    may require XeLaTeX/LuaLaTeX or custom preamble support), whereas gate names, `sympy.Symbol`
+    names, `gate_name_map` values, `custom_preamble`, and `custom_postamble` are emitted as raw
+    LaTeX so callers can pass math markup (such as `\alpha`). `pdflatex` runs with
+    `-no-shell-escape`, which blocks shell execution (`\write18`) but does not prevent TeX file
+    reads (e.g., `\input`); only compile diagrams from trusted circuits.
 """
 
 from cirq.contrib.quantikz.circuit_to_latex_quantikz import (
