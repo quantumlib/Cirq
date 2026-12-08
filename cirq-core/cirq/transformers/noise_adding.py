@@ -51,8 +51,7 @@ class DepolarizingNoiseTransformer:
            target_gate: The gate after which to add depolarizing noise.
 
         Raises:
-            TypeError: If `p` is not either a float or a mapping from sorted qubit pairs to
-                       floats.
+            TypeError: If `p` is neither a float nor a mapping from sorted qubit pairs to floats.
         """
 
         if not isinstance(p, (Mapping, float)):

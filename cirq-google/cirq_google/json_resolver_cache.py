@@ -33,7 +33,7 @@ def _class_resolver_dictionary() -> dict[str, ObjectFactory]:
     def _old_xmon(*args, **kwargs):
         d_type = kwargs['constant']
         warnings.warn(
-            f'Attempted to json load a {d_type} Device.'
+            f'Attempted to json load a {d_type} Device. '
             'These devices were removed in Cirq v0.15 and are no '
             'longer supported. Please update device usage to a '
             'supported device or downgrade your Cirq installation.'

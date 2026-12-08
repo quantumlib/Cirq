@@ -321,7 +321,7 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
             freeze = None
         if not freeze:
             raise ValueError(
-                'Cannot determine freeze_schedule from processor.'
+                'Cannot determine freeze_schedule from processor. '
                 'Call _cancel_reservation or _delete_reservation.'
             )
         secs_until = reservation.start_time.timestamp() - datetime.datetime.now().timestamp()
