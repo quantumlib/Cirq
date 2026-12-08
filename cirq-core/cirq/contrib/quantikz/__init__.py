@@ -18,10 +18,11 @@ This module translates `cirq.AbstractCircuit` objects (`cirq.Circuit` and `cirq.
 standalone LaTeX documents using the `quantikz` TikZ library, and optionally compiles them into PDF
 and PNG images.
 
-## Key components
+## Main interfaces
 
-*   `CircuitToQuantikz`: Pure-Python converter that builds a LaTeX document string from a circuit.
-    Use this when you only need LaTeX source to include in a paper or compile yourself.
+*   `CircuitToQuantikz`: Pure-Python converter that builds a LaTeX document string from a Cirq
+    circuit object. Use this when you only need LaTeX source to include in a paper or compile
+    yourself.
 
 *   `render_circuit`: High-level helper that generates the LaTeX document, compiles it to PDF with
     `pdflatex`, converts the PDF to PNG with `pdftoppm`, saves any requested `.tex`/`.pdf`/`.png`
@@ -37,17 +38,17 @@ run_pdflatex=False)`) requires only Cirq. Compiling diagrams to PDF or PNG with 
 requires external tools on your `PATH`:
 
 *   `pdflatex` with TikZ and the `quantikz` library (for example, `texlive-latex-extra` and
-    `texlive-science` on Debian/Ubuntu, MacTeX on macOS, or TeX Live / MiKTeX on Windows) to produce
+    `texlive-science` on Debian/Ubuntu, MacTeX on macOS, or TeX Live/MiKTeX on Windows) to produce
     PDF files.
 
 *   `pdftoppm` from Poppler (`poppler-utils` on Debian/Ubuntu, `poppler` via Homebrew on macOS) to
     convert PDF files to PNG images.
 
-*   `IPython` (optional) for inline PNG display in Jupyter or Colab notebooks.
+*   `IPython` (optional) for displaying PNG images inline in Jupyter or Colab notebooks.
 
 ## Quick start
 
-Generate a standalone LaTeX document with `CircuitToQuantikz`:
+Here is an example of how you can generate a standalone LaTeX document with `CircuitToQuantikz`:
 
 ```python
 import cirq
@@ -63,8 +64,7 @@ latex = CircuitToQuantikz(circuit).generate_latex_document()
 print(latex)
 ```
 
-Compile to PDF and PNG (and display inline in a notebook) with
-`render_circuit`:
+Compile to PDF and PNG (and display inline in a notebook) with `render_circuit`:
 
 ```python
 from cirq.contrib.quantikz import render_circuit
@@ -135,6 +135,7 @@ latex = converter.generate_latex_document()
     LaTeX so callers can pass math markup (such as `\alpha`). `pdflatex` runs with
     `-no-shell-escape`, which blocks shell execution (`\write18`) but does not prevent TeX file
     reads (e.g., `\input`); only compile diagrams from trusted circuits.
+
 """
 
 from cirq.contrib.quantikz.circuit_to_latex_quantikz import (
