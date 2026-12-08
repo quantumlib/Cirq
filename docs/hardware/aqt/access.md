@@ -4,7 +4,7 @@ AQT offers access to several quantum computing devices, called quantum resources
 ranging from real-hardware ion traps with various number of ions to
 quantum computing simulators including different noise models.
 To get an overview of available resources and information on how to get
-access to them, visit [www.aqt.eu](https://www.aqt.eu/qc-systems/){:.external}.
+access to them, visit [www.aqt.eu](https://www.aqt.eu/qc-systems/).
 
 ## Tokens
 
@@ -23,9 +23,12 @@ and the resource `simulator_noise`.
 
 Which workspaces and resources you have access to, can be retrieved using your access
 token. The resource type helps distinguishing between
-- device (real hardware)
-- simulator (hosted simulators)
-- offline_simulator (offline simulators)
+
+-   device (real hardware)
+
+-   simulator (hosted simulators)
+
+-   offline_simulator (offline simulators)
 
 ## Offline Simulators
 
@@ -35,7 +38,7 @@ even without a token on your machine.
 ## REST API
 
 It is also possible to access the documentation of the underlying REST API at
-[AQT Public API](https://arnica.aqt.eu/api/v1/docs){:.external}.
+[AQT Public API](https://arnica.aqt.eu/api/v1/docs).
 
 ## Next Steps
 
