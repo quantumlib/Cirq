@@ -220,11 +220,18 @@ class PhasedISwapPowGate(eigen_gate.EigenGate):
 
 
 def givens(angle_rads: value.TParamVal) -> PhasedISwapPowGate:
-    r"""Returns gate with matrix $\exp(-i\,\text{angle\_rads}\,(Y\otimes X - X\otimes Y)/2)$.
+    r"""Returns gate with matrix $\exp(-i a (Y \otimes X - X \otimes Y) / 2)$ for `angle_rads` $a$.
 
     In numerical linear algebra Givens rotation is any linear transformation
     with matrix equal to the identity except for a 2x2 orthogonal submatrix
-    $\begin{bmatrix} \cos(a) & -\sin(a) \\ \sin(a) & \cos(a) \end{bmatrix}$
+
+    $$
+    \begin{bmatrix}
+        \cos(a) & -\sin(a) \\
+        \sin(a) & \cos(a)
+    \end{bmatrix}
+    $$
+
     which performs a 2D rotation on a subspace spanned by two basis vectors.
     In quantum computational chemistry the term is used to refer to the
     two-qubit gate defined as

@@ -119,13 +119,8 @@ def decompose_cphase_into_two_fsim(
     |\sin(\phi/2)| \le |\sin(\delta/4)| \le |\sin(\theta)|
     $$
 
-    where:
-
-    $$
-    \theta = \text{fsim\_gate.theta}, \quad
-    \phi = \text{fsim\_gate.phi}, \quad
-    \delta = -\pi \cdot \text{cphase\_gate.exponent}.
-    $$
+    where $\theta$ is `fsim_gate.theta`, $\phi$ is `fsim_gate.phi`, and
+    $\delta$ is $-\pi$ times `cphase_gate.exponent`.
 
     Note that the gate parameterizations are non-injective. For the
     decomposition to be feasible it is sufficient that one of the

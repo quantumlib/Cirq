@@ -98,7 +98,7 @@ def pow_pauli_combination(
     Returns scalar coefficients $b_i, b_x, b_y, b_z$ such that
 
     $$
-    b_i I + b_x X + b_y Y + b_z Z = (a_i I + a_x X + a_y Y + a_z Z)^{\text{exponent}}
+    b_i I + b_x X + b_y Y + b_z Z = (a_i I + a_x X + a_y Y + a_z Z)^{\mathrm{exponent}}
     $$
 
     Correctness of the formulas below follows from the binomial expansion

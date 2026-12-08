@@ -378,11 +378,11 @@ class YPowGate(eigen_gate.EigenGate):
     to qudits and hence does not take the dimension argument. Ignoring the
     global phase all generalized Pauli operators on a $d$-level system may be
     written as $X^a Z^b$ for $a, b = 0, 1, \ldots, d-1$. For a qubit, there is only one
-    "mixed" operator: XZ, conventionally denoted -iY. However, when d > 2 there
-    are (d-1)*(d-1) > 1 such "mixed" operators (still ignoring the global phase).
+    "mixed" operator: $XZ$, conventionally denoted $-iY$. However, when $d > 2$ there
+    are $(d-1)^2 > 1$ such "mixed" operators (still ignoring the global phase).
     Due to this ambiguity, qudit Y gate is not well defined. The "mixed" operators
     for qudits are generally not referred to by name, but instead are specified in
-    terms of X and Z.
+    terms of $X$ and $Z$.
     """
 
     def controlled(

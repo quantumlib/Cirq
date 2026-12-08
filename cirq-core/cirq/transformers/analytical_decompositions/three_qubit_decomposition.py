@@ -120,6 +120,7 @@ def _two_qubit_multiplexor_to_ops(
     atol: float = 1e-8,
 ) -> tuple[np.ndarray | None, list[ops.Operation]]:
     r"""Converts a two qubit double multiplexor to circuit.
+
     Input: $U_1 \oplus U_2$, with select qubit $a$ (i.e. $a = |0\rangle \Rightarrow U_1(b, c)$,
     $a = |1\rangle \Rightarrow U_2(b, c)$).
 

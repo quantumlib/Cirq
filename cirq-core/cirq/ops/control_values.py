@@ -242,30 +242,33 @@ class SumOfProducts(AbstractControlValues):
     For example:
 
     1) The operator
+
        $$
        (|00\rangle\langle 00| + |11\rangle\langle 11|) X +
        (|01\rangle\langle 01| + |10\rangle\langle 10|) I
        $$
-       represents an operator which flips the third qubit if the first two qubits
-       are `00` or `11`, and does nothing otherwise.
-       This can be constructed as:
 
-        >>> xor_control_values = cirq.SumOfProducts(((0, 0), (1, 1)))
-        >>> q0, q1, q2 = cirq.LineQubit.range(3)
-        >>> xor_cop = cirq.X(q2).controlled_by(q0, q1, control_values=xor_control_values)
+       flips the third qubit if the first two qubits are `00` or `11`, and does
+       nothing otherwise. This can be constructed as:
+
+       >>> xor_control_values = cirq.SumOfProducts(((0, 0), (1, 1)))
+       >>> q0, q1, q2 = cirq.LineQubit.range(3)
+       >>> xor_cop = cirq.X(q2).controlled_by(q0, q1, control_values=xor_control_values)
 
     2) The operator
+
        $$
        (|00\rangle\langle 00| + |01\rangle\langle 01| + |10\rangle\langle 10|) X +
        (|11\rangle\langle 11|) I
        $$
-       represents an operator which flips the third qubit if the `nand` of first two
-       qubits is `1` (i.e. first two qubits are either `00`, `01` or `10`),
-       and does nothing otherwise. This can be constructed as:
 
-        >>> nand_control_values = cirq.SumOfProducts(((0, 0), (0, 1), (1, 0)))
-        >>> q0, q1, q2 = cirq.LineQubit.range(3)
-        >>> nand_cop = cirq.X(q2).controlled_by(q0, q1, control_values=nand_control_values)
+       flips the third qubit if the `nand` of first two qubits is `1`
+       (i.e. first two qubits are either `00`, `01` or `10`), and does nothing
+       otherwise. This can be constructed as:
+
+       >>> nand_control_values = cirq.SumOfProducts(((0, 0), (0, 1), (1, 0)))
+       >>> q0, q1, q2 = cirq.LineQubit.range(3)
+       >>> nand_cop = cirq.X(q2).controlled_by(q0, q1, control_values=nand_control_values)
     """
 
     def __init__(self, data: Collection[Sequence[int]], *, name: str | None = None):

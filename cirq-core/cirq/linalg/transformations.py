@@ -769,7 +769,7 @@ def _volumes(shape: Sequence[int]) -> list[int]:
     Given a `shape` $[d_0, d_1, \ldots, d_n]$ the volume spanned by each dimension is
 
     $$
-    \text{volume}[i] = \prod_{j=i+1}^n d_j
+    \mathrm{volume}[i] = \prod_{j=i+1}^n d_j
     $$
 
     Args:

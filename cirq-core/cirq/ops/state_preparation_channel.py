@@ -100,7 +100,7 @@ class StatePreparationChannel(raw_types.Gate):
 
         The Kraus Operator is $|\Psi\rangle\langle i|$ for all $|i\rangle$, where $|\Psi\rangle$ is
         the target state. This allows us to take any input state to the target state.
-        The operator satisfies the completeness relation $\sum E^\dagger E = I$.
+        The operator satisfies the completeness relation $\sum_i E_i^\dagger E_i = I$.
         """
         N = 2**self._num_qubits
         operator = np.zeros(shape=(N, N, N), dtype=self._state.dtype)

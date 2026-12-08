@@ -66,19 +66,27 @@ class EigenGate(raw_types.Gate):
     1. Starting with an angle in half turns as returned by the gate's
         `_eigen_components` method:
 
-        $$\theta$$
+        $$
+        \theta
+        $$
 
     2. Shifting the angle by `global_shift`:
 
-        $$\theta + s$$
+        $$
+        \theta + s
+        $$
 
     3. Scaling the angle by `exponent`:
 
-        $$(\theta + s) \cdot e$$
+        $$
+        (\theta + s) \cdot e
+        $$
 
     4. Converting from half turns to a complex number on the unit circle:
 
-        $$\exp(i \pi (\theta + s) e)$$
+        $$
+        \exp(i \pi (\theta + s) e)
+        $$
 
     """
 

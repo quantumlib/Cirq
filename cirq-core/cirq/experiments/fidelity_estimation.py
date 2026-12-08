@@ -54,8 +54,8 @@ def linear_xeb_fidelity_from_probabilities(
     $$
 
     where $f$ is the fidelity and $M$ the number of observations, equal to
-    len(probabilities). This is better than logarithmic XEB (see below)
-    when fidelity is f < 0.32. Since this estimator is unbiased, the
+    `len(probabilities)`. This is better than logarithmic XEB (see below)
+    when fidelity is $f < 0.32$. Since this estimator is unbiased, the
     variance is equal to the mean squared error of the estimator.
 
     The estimator is intended for use with xeb_fidelity() below.
@@ -89,8 +89,8 @@ def log_xeb_fidelity_from_probabilities(
     $$
 
     where $f$ is the fidelity and $M$ the number of observations, equal to
-    len(probabilities). This is better than linear XEB (see above) when
-    fidelity is f > 0.32. Since this estimator is unbiased, the variance
+    `len(probabilities)`. This is better than linear XEB (see above) when
+    fidelity is $f > 0.32$. Since this estimator is unbiased, the variance
     is equal to the mean squared error of the estimator.
 
     The estimator is intended for use with xeb_fidelity() below.
@@ -120,11 +120,11 @@ def hog_score_xeb_fidelity_from_probabilities(
     The mean of this estimator is the true fidelity $f$ and the variance is
 
     $$
-    (1 / \log(2)^2 - f^2) / M
+    (1 / (\ln 2)^2 - f^2) / M
     $$
 
     where $f$ is the fidelity and $M$ the number of observations, equal to
-    len(probabilities). This is always worse than log XEB (see above).
+    `len(probabilities)`. This is always worse than log XEB (see above).
     Since this estimator is unbiased, the variance is equal to the mean
     squared error of the estimator.
 

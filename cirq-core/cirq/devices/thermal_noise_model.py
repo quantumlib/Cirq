@@ -190,17 +190,17 @@ class ThermalNoiseModel(devices.NoiseModel):
                 either per qubit, or global value for all.
                 Given a rate $g_h$, the Lindblad op will be $\sqrt{g_h} a^\dagger$
                 (where $a$ is annihilation), so that the heating Lindbladian is
-                $g_h (a^\dagger \cdot a - 0.5 \{a a^\dagger, \cdot\})$.
+                $g_h (a^\dagger \rho a - 0.5 \{a a^\dagger, \rho\})$.
             cool_rate_GHz: single number (units GHz) specifying cooling rate,
                 either per qubit, or global value for all.
                 Given a rate $g_c$, the Lindblad op will be $\sqrt{g_c} a$
-                so that the cooling Lindbladian is $g_c (a \cdot a^\dagger - 0.5 \{n, \cdot\})$.
+                so that the cooling Lindbladian is $g_c (a \rho a^\dagger - 0.5 \{n, \rho\})$.
                 This number is equivalent to $1/T_1$.
             dephase_rate_GHz: single number (units GHz) specifying dephasing
                 rate, either per qubit, or global value for all.
                 Given a rate $g_d$, Lindblad op will be $\sqrt{2 g_d} n$ where
                 $n = a^\dagger a$, so that the dephasing Lindbladian is
-                $2 g_d (n \cdot n - 0.5 \{n^2, \cdot\})$.
+                $2 g_d (n \rho n - 0.5 \{n^2, \rho\})$.
                 This number is equivalent to $1/T_\phi$.
             require_physical_tag: whether to only apply noise to operations
                 tagged with PHYSICAL_GATE_TAG.

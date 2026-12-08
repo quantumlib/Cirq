@@ -154,7 +154,9 @@ class StabilizerStateChForm(qis.StabilizerState):
     def update_sum(self, t, u, delta=0, alpha=0) -> None:
         r"""Implements the transformation (Proposition 4 in Bravyi et al):
 
-        $$i^\alpha U_H (|t\rangle + i^\delta |u\rangle) = \omega W_C W_H |s'\rangle$$
+        $$
+        i^\alpha U_H (|t\rangle + i^\delta |u\rangle) = \omega W_C W_H |s'\rangle
+        $$
         """
         if np.all(t == u):
             self.s = t
@@ -200,7 +202,9 @@ class StabilizerStateChForm(qis.StabilizerState):
     def _H_decompose(self, v, y, z, delta):
         r"""Determines the transformation
 
-        $$H^v (|y\rangle + i^\delta |z\rangle) = \omega S^a H^b |c\rangle$$
+        $$
+        H^v (|y\rangle + i^\delta |z\rangle) = \omega S^a H^b |c\rangle
+        $$
 
         where the state represents a single qubit.
 

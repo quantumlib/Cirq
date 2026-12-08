@@ -90,10 +90,11 @@ class RouteCQC:
     sequence using the Hadamard trick:
 
     $$
-    \mathrm{SWAP} = \mathrm{CNOT}(\text{ctrl}, \text{tgt}) - H \otimes H -
-      \mathrm{CNOT}(\text{ctrl}, \text{tgt}) - H \otimes H -
-      \mathrm{CNOT}(\text{ctrl}, \text{tgt})
+    \mathrm{SWAP} = \mathrm{CNOT} \cdot (H \otimes H) \cdot \mathrm{CNOT}
+        \cdot (H \otimes H) \cdot \mathrm{CNOT}
     $$
+
+    where each CNOT is `CNOT(ctrl, tgt)`.
 
     For example:
 
@@ -319,10 +320,11 @@ class RouteCQC:
         For unidirectional edges, the SWAP is decomposed using the Hadamard trick:
 
         $$
-        \mathrm{SWAP} = \mathrm{CNOT}(\text{ctrl}, \text{tgt}) - H \otimes H -
-          \mathrm{CNOT}(\text{ctrl}, \text{tgt}) - H \otimes H -
-          \mathrm{CNOT}(\text{ctrl}, \text{tgt})
+        \mathrm{SWAP} = \mathrm{CNOT} \cdot (H \otimes H) \cdot \mathrm{CNOT}
+            \cdot (H \otimes H) \cdot \mathrm{CNOT}
         $$
+
+        where each CNOT is `CNOT(ctrl, tgt)`.
 
         Args:
             circuit: The routed circuit containing SWAP operations.

@@ -111,7 +111,7 @@ def _cphase_symbols_to_sqrt_iswap(
         a: The first qubit.
         b: The second qubit.
         turns: The rotational angle ($t$) that specifies the gate, where
-            $g = \exp(i \pi t / 2)$.
+            $g = \exp(i \pi t)$.
         use_sqrt_iswap_inv: If True, `cirq.SQRT_ISWAP_INV` is used instead of `cirq.SQRT_ISWAP`.
 
     Yields:
@@ -227,7 +227,10 @@ def _fsim_symbols_to_sqrt_iswap(
 ):
     r"""Implements `cirq.FSimGate(theta, phi)(a, b)` using two √iSWAPs and single qubit rotations.
 
-    FSimGate(θ, φ) = ISWAP**(-2θ/π) CZPowGate(exponent=-φ/π)
+    $$
+    \mathrm{FSimGate}(\theta, \phi)
+        = \mathrm{ISWAP}^{-2\theta/\pi} \, \mathrm{CZPowGate}(\mathrm{exponent} = -\phi/\pi)
+    $$
 
     Args:
         a: The first qubit.

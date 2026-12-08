@@ -57,7 +57,7 @@ class LinearCombinationOfGates(value.LinearDict[raw_types.Gate]):
     represents the linear operator
 
     $$
-    A = b_1 G_1 + b_2 G_2 + \ldots + b_n G_n
+    A = b_1 G_1 + b_2 G_2 + \cdots + b_n G_n
     $$
 
     Note that $A$ may not be unitary or even normal.
@@ -206,7 +206,7 @@ class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
     $$
     A = b_1 G_1(q_{1,1}, \ldots, q_{1,k_1}) +
       b_2 G_2(q_{2,1}, \ldots, q_{2,k_2}) +
-      \ldots +
+      \cdots +
       b_n G_n(q_{n,1}, \ldots, q_{n,k_n})
     $$
 
