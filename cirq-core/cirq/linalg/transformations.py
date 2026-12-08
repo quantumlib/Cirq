@@ -766,11 +766,8 @@ def transpose_density_matrix_to_axis_order(t: np.ndarray, axes: Sequence[int]) -
 def _volumes(shape: Sequence[int]) -> list[int]:
     r"""Returns a list of the volume spanned by each dimension.
 
-    Given a `shape` $[d_0, d_1, \ldots, d_n]$ the volume spanned by each dimension is
-
-    $$
-    \mathrm{volume}[i] = \prod_{j=i+1}^n d_j
-    $$
+    Given a shape=[d_0, d_1, .., d_n] the volume spanned by each dimension is
+        volume[i] = `\prod_{j=i+1}^n d_j`
 
     Args:
         shape: Sequence of the size of each dimension.

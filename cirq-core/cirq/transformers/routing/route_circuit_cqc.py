@@ -309,7 +309,7 @@ class RouteCQC:
     def _replace_swaps_with_directional_decomposition(
         self, circuit: cirq.AbstractCircuit, routing_swaps: set[cirq.Operation]
     ) -> cirq.AbstractCircuit:
-        r"""Replaces routing-added SWAP gates with directional decompositions.
+        """Replaces routing-added SWAP gates with directional decompositions.
 
         For directed device graphs, SWAP gates need to be decomposed into CNOTs that
         respect the edge direction. This method uses cirq.map_operations_and_unroll to
@@ -318,13 +318,7 @@ class RouteCQC:
 
         For bidirectional edges (or undirected graphs), the SWAP is left unchanged.
         For unidirectional edges, the SWAP is decomposed using the Hadamard trick:
-
-        $$
-        \mathrm{SWAP} = \mathrm{CNOT} \cdot (H \otimes H) \cdot \mathrm{CNOT}
-            \cdot (H \otimes H) \cdot \mathrm{CNOT}
-        $$
-
-        where each CNOT is `CNOT(ctrl, tgt)`.
+            SWAP = CNOT(ctrl, tgt) - H⊗H - CNOT(ctrl, tgt) - H⊗H - CNOT(ctrl, tgt)
 
         Args:
             circuit: The routed circuit containing SWAP operations.

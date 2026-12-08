@@ -92,26 +92,21 @@ def _sqrt_iswap_inv(a: cirq.Qid, b: cirq.Qid, use_sqrt_iswap_inv: bool = True) -
 def _cphase_symbols_to_sqrt_iswap(
     a: cirq.Qid, b: cirq.Qid, turns: cirq.TParamVal, use_sqrt_iswap_inv: bool = True
 ):
-    r"""Implements `cirq.CZ(a, b) ** turns` using two √iSWAPs and single qubit rotations.
+    """Implements `cirq.CZ(a, b) ** turns` using two √iSWAPs and single qubit rotations.
 
     Output unitary:
-
-    $$
-    \begin{bmatrix}
-        1 & 0 & 0 & 0 \\
-        0 & 1 & 0 & 0 \\
-        0 & 0 & 1 & 0 \\
-        0 & 0 & 0 & g
-    \end{bmatrix}
-    $$
-
-    where $g = \exp(i \pi t)$.
+        [[1, 0, 0, 0],
+         [0, 1, 0, 0],
+         [0, 0, 1, 0],
+         [0, 0, 0, g]]
+    where:
+        g = exp(i·π·t).
 
     Args:
         a: The first qubit.
         b: The second qubit.
-        turns: The rotational angle ($t$) that specifies the gate, where
-            $g = \exp(i \pi t)$.
+        turns: The rotational angle (t) that specifies the gate, where
+            g = exp(i·π·t/2).
         use_sqrt_iswap_inv: If True, `cirq.SQRT_ISWAP_INV` is used instead of `cirq.SQRT_ISWAP`.
 
     Yields:
@@ -144,26 +139,21 @@ def _cphase_symbols_to_sqrt_iswap(
 def _swap_symbols_to_sqrt_iswap(
     a: cirq.Qid, b: cirq.Qid, turns: cirq.TParamVal, use_sqrt_iswap_inv: bool = True
 ):
-    r"""Implements `cirq.SWAP(a, b) ** turns` using two √iSWAPs and single qubit rotations.
+    """Implements `cirq.SWAP(a, b) ** turns` using two √iSWAPs and single qubit rotations.
 
     Output unitary:
-
-    $$
-    \begin{bmatrix}
-        1 & 0 & 0 & 0 \\
-        0 & g c & -i g s & 0 \\
-        0 & -i g s & g c & 0 \\
-        0 & 0 & 0 & 1
-    \end{bmatrix}
-    $$
-
-    where $c = \cos(\pi t / 2)$, $s = \sin(\pi t / 2)$, $g = \exp(i \pi t / 2)$.
+        [[1, 0,        0,     0],
+         [0, g·c,    -i·g·s,  0],
+         [0, -i·g·s,  g·c,    0],
+         [0,   0,      0,     1]]
+    where:
+        c = cos(π·t/2), s = sin(π·t/2), g = exp(i·π·t/2).
 
     Args:
         a: The first qubit.
         b: The second qubit.
-        turns: The rotational angle ($t$) that specifies the gate, where
-            $c = \cos(\pi t / 2)$, $s = \sin(\pi t / 2)$, $g = \exp(i \pi t / 2)$.
+        turns: The rotational angle (t) that specifies the gate, where
+            c = cos(π·t/2), s = sin(π·t/2), g = exp(i·π·t/2).
         use_sqrt_iswap_inv: If True, `cirq.SQRT_ISWAP_INV` is used instead of `cirq.SQRT_ISWAP`.
 
     Yields:
@@ -183,26 +173,20 @@ def _swap_symbols_to_sqrt_iswap(
 def _iswap_symbols_to_sqrt_iswap(
     a: cirq.Qid, b: cirq.Qid, turns: cirq.TParamVal, use_sqrt_iswap_inv: bool = True
 ):
-    r"""Implements `cirq.ISWAP(a, b) ** turns` using two √iSWAPs and single qubit rotations.
+    """Implements `cirq.ISWAP(a, b) ** turns` using two √iSWAPs and single qubit rotations.
 
     Output unitary:
-
-    $$
-    \begin{bmatrix}
-        1 & 0 & 0 & 0 \\
-        0 & c & i s & 0 \\
-        0 & i s & c & 0 \\
-        0 & 0 & 0 & 1
-    \end{bmatrix}
-    $$
-
-    where $c = \cos(\pi t / 2)$, $s = \sin(\pi t / 2)$.
+       [[1   0   0   0],
+        [0   c  is   0],
+        [0  is   c   0],
+        [0   0   0   1]]
+    where c = cos(π·t/2), s = sin(π·t/2).
 
     Args:
         a: The first qubit.
         b: The second qubit.
-        turns: The rotational angle ($t$) that specifies the gate, where
-            $c = \cos(\pi t / 2)$, $s = \sin(\pi t / 2)$.
+        turns: The rotational angle (t) that specifies the gate, where
+            c = cos(π·t/2), s = sin(π·t/2).
         use_sqrt_iswap_inv: If True, `cirq.SQRT_ISWAP_INV` is used instead of `cirq.SQRT_ISWAP`.
 
     Yields:
@@ -225,17 +209,14 @@ def _fsim_symbols_to_sqrt_iswap(
     phi: cirq.TParamVal,
     use_sqrt_iswap_inv: bool = True,
 ):
-    r"""Implements `cirq.FSimGate(theta, phi)(a, b)` using two √iSWAPs and single qubit rotations.
+    """Implements `cirq.FSimGate(theta, phi)(a, b)` using two √iSWAPs and single qubit rotations.
 
-    $$
-    \mathrm{FSimGate}(\theta, \phi)
-        = \mathrm{ISWAP}^{-2\theta/\pi} \, \mathrm{CZPowGate}(\mathrm{exponent} = -\phi/\pi)
-    $$
+    FSimGate(θ, φ) = ISWAP**(-2θ/π) CZPowGate(exponent=-φ/π)
 
     Args:
         a: The first qubit.
         b: The second qubit.
-        theta: Swap angle on the $|01\rangle$ $|10\rangle$ subspace, in radians.
+        theta: Swap angle on the ``|01⟩`` ``|10⟩`` subspace, in radians.
         phi: Controlled phase angle, in radians.
         use_sqrt_iswap_inv: If True, `cirq.SQRT_ISWAP_INV` is used instead of `cirq.SQRT_ISWAP`.
 

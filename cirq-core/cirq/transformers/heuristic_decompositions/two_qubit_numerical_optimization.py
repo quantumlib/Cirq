@@ -124,12 +124,10 @@ class TwoQubitNumericalCompilationResult(NamedTuple):
 def _u3_matrix(angles: np.ndarray) -> np.ndarray:
     r"""Single-qubit U3 gate used in the template.
 
-    $$
-    U3(\alpha, \beta, \lambda) = \begin{pmatrix}
-        \cos(\alpha/2) & -e^{i\lambda} \sin(\alpha/2) \\
-        e^{i\beta} \sin(\alpha/2) & e^{i(\beta+\lambda)} \cos(\alpha/2)
-    \end{pmatrix}
-    $$
+        $$U3(\alpha, \beta, \lambda) = \begin{pmatrix}
+            \cos(\alpha/2) & -e^{i\lambda} \sin(\alpha/2) \\
+            e^{i\beta} \sin(\alpha/2) & e^{i(\beta+\lambda)} \cos(\alpha/2)
+        \end{pmatrix}$$
 
     which parametrizes all of SU(2) up to a global phase.
 

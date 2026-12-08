@@ -200,11 +200,9 @@ class StabilizerStateChForm(qis.StabilizerState):
         self.v[q] ^= b ^ self.v[q]
 
     def _H_decompose(self, v, y, z, delta):
-        r"""Determines the transformation
+        """Determines the transformation
 
-        $$
-        H^v (|y\rangle + i^\delta |z\rangle) = \omega S^a H^b |c\rangle
-        $$
+                H^v (|y⟩ + i^delta |z⟩) = omega S^a H^b |c⟩
 
         where the state represents a single qubit.
 
