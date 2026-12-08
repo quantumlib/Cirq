@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 @functools.lru_cache()
 def _class_resolver_dictionary() -> dict[str, ObjectFactory]:
-    def _old_xmon(*args, **kwargs):
+    def _old_xmon(*args, **kwargs):  # pragma: no cover
         d_type = kwargs['constant']
         warnings.warn(
             f'Attempted to json load a {d_type} Device. '
