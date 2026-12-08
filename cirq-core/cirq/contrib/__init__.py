@@ -12,10 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Functionality that is not part of core supported Cirq apis.
+"""Community-contributed functionality that is not part of core supported Cirq APIs.
 
-Any contributions not ready for full production can be put in a subdirectory in
-this package.
+The Cirq contrib module serves as both a place to put ecosystem integrations and
+as a kind of incubator for experimental features. New modules that are not yet
+ready for full production use in Cirq can be introduced as contrib modules.
+
+Contrib modules do not carry guarantees of stability or backwards compatibility
+between releases of Cirq.
 """
 
 from cirq import _compat
