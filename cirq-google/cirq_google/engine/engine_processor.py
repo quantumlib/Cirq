@@ -428,19 +428,17 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
         device_config_revision: processor_config.DeviceConfigRevision | None = None,
         config_name: str = '',
     ) -> processor_config.ProcessorConfig | None:
-        """Retrieves a ProcessorConfig from an automation run.
+        """Retrieves a ProcessorConfig from an automation run or snapshot.
 
-        If no `run_name` and `config_name` are specified, the internally configured default config
-        is returned.
+        If `device_config_revision` or `config_name` is not specified, the internally
+        configured default value is used.
 
         Args:
-            processor_id: The processor unique identifier.
             device_config_revision: Specifies either the snapshot_id or the run_name.
-            config_name: The quantum processor's unique identifier.
-            run_name: The automation run name.  Use 'default'
-                      if none id provided.
+            config_name: An identifier used to select the processor configuration.
 
-        Returns: The quantum processor config.
+        Returns:
+            The quantum processor config, or None if not found.
         """
         default_device_key = self._inner_processor().default_device_config_key
         return self.engine().get_processor_config(
@@ -456,14 +454,13 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
     def list_configs(
         self, device_config_revision: processor_config.DeviceConfigRevision | None = None
     ) -> list[processor_config.ProcessorConfig]:
-        """Returns list of ProcessorConfigs from the given snapshot.
+        """Returns list of ProcessorConfigs from the given snapshot or run.
 
         Args:
-           processor_id: The processor unique identifier.
-           device_config_revision: Specifies either the snapshot_id or the run_name.
+            device_config_revision: Specifies either the snapshot_id or the run_name.
 
         Returns:
-           List of ProcessorConfigs for this processor.
+            List of ProcessorConfigs for this processor.
         """
         default_device_key = self._inner_processor().default_device_config_key
         device_revision = (
