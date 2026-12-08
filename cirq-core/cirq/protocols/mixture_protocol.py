@@ -61,7 +61,7 @@ class SupportsMixture(Protocol):
         to using `_mixture_` with a default value, or False if neither exist.
 
         Returns:
-          True if the value has a mixture representation, Falseotherwise.
+          True if the value has a mixture representation, False otherwise.
         """
 
 

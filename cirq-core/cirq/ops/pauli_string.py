@@ -1151,7 +1151,7 @@ def _validate_qubit_mapping(
 
 
 def _try_interpret_as_pauli_string(op: Any) -> PauliString | None:
-    """Return a reprepresentation of an operation as a Pauli string, if it is possible."""
+    """Return a representation of an operation as a Pauli string, if it is possible."""
     if not isinstance(op, raw_types.Operation):
         return None
 

@@ -48,9 +48,9 @@ Transform to get the state |s⟩
 Note that we only query g and f once to solve the problem.
 
 === REFERENCES ===
-[1] Wim van Dam, Sean Hallgreen, Lawrence Ip Quantum Algorithms for some
+[1] Wim van Dam, Sean Hallgren, Lawrence Ip Quantum Algorithms for some
 Hidden Shift Problems. https://arxiv.org/abs/quant-ph/0211140
-[2] K Wrigth, et. a. Benchmarking an 11-qubit quantum computer.
+[2] K Wright, et al. Benchmarking an 11-qubit quantum computer.
 Nature Communications, 107(28):12446–12450, 2010. doi:10.1038/s41467-019-13534-2
 [3] Rötteler, M. Quantum Algorithms for highly non-linear Boolean functions.
 Proceedings of the 21st annual ACM-SIAM Symposium on Discrete Algorithms.
