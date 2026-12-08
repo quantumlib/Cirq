@@ -64,8 +64,8 @@ def experiment(qnum, repetitions=100):
     """
 
     def example_gate(phi):
-        """An example unitary 1-qubit gate U with an eigen vector |0> and an
-        eigen value exp(2*Pi*i*phi)
+        """An example unitary 1-qubit gate U with an eigenvector |0⟩ and an
+        eigenvalue exp(2*Pi*i*phi)
         """
 
         gate = cirq.MatrixGate(matrix=np.array([[np.exp(2 * np.pi * 1.0j * phi), 0], [0, 1]]))

@@ -154,7 +154,7 @@ export class X3DSymbol extends Group {
     const hollowCylinder = new Mesh(geometry, material);
     this.add(hollowCylinder);
 
-    // Creates the "X" in the middle of the holow cylinder
+    // Creates the "X" in the middle of the hollow cylinder
     const rotationAngle = Math.PI / 2;
 
     const xLineMaterial = new MeshBasicMaterial({color: color});

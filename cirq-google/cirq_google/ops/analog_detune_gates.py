@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 @cirq.value_equality(approximate=True)
 class AnalogDetuneQubit(cirq.ops.Gate):
-    """A step function that steup a qubit to the frequency according to analog model.
+    """A step function that sets up a qubit to the frequency according to analog model.
 
     Pulse shape:
 

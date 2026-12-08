@@ -20,7 +20,7 @@ Allowed operations include:
 
 The quantum state is specified in two forms:
     1. In terms of stabilizer generators. These are a set of n Pauli operators
-    {S_1,S_2,...,S_n} such that S_i |psi> = |psi>.
+    {S_1,S_2,...,S_n} such that S_i |psi⟩ = |psi⟩.
 
     This implementation is based on Aaronson and Gottesman,
     2004 (arXiv:quant-ph/0406196).
