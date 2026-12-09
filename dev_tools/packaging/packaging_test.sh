@@ -17,7 +17,7 @@
 ################################################################################
 # This script tests packaging. It creates the packages for all the cirq modules
 # `pip install`s them in a clean virtual environment and then runs some simple
-# verificiations on each of the modules, ensuring that they can be imported.
+# verifications on each of the modules, ensuring that they can be imported.
 ################################################################################
 
 set -e
@@ -28,7 +28,7 @@ trap '{ rm -rf "${tmp_dir}"; }' EXIT
 
 # New virtual environment
 echo "Working in a fresh virtualenv at ${tmp_dir}/env"
-python3.11 -m venv "${tmp_dir}/env"
+python3.12 -m venv "${tmp_dir}/env"
 
 CIRQ_PRE_RELEASE_VERSION=$(dev_tools/packaging/generate-dev-version-id.sh)
 out_dir=${tmp_dir}/dist

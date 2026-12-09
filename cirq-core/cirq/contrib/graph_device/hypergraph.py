@@ -47,14 +47,17 @@ class UndirectedHypergraph:
 
     @property
     def vertices(self) -> tuple[Hashable, ...]:
+        """The vertices of the hypergraph, in insertion order."""
         return tuple(self._adjacency_lists.keys())
 
     @property
     def edges(self) -> tuple[frozenset[Hashable], ...]:
+        """The hyperedges of the hypergraph, as `frozenset`s of vertices."""
         return tuple(self._labelled_edges.keys())
 
     @property
     def labelled_edges(self) -> dict[frozenset, Any]:
+        """A shallow copy of the mapping from each hyperedge to its label."""
         return dict(self._labelled_edges)
 
     def add_vertex(self, vertex: Hashable) -> None:
@@ -128,5 +131,5 @@ class UndirectedHypergraph:
             for potential_edge in itertools.combinations(vertices, edge_size):
                 if random.random() < edge_prob:
                     edges.append(potential_edge)
-        labelled_edges: dict[Iterable[Hashable], Any] = {edge: None for edge in edges}
+        labelled_edges: dict[Iterable[Hashable], Any] = dict.fromkeys(edges)
         return cls(vertices=vertices, labelled_edges=labelled_edges)

@@ -120,7 +120,7 @@ def estimate_run_time(
     """Compute the estimated time for running a single circuit.
 
     This should approximate, in seconds, the time for the execution of a batch of circuits
-    using Engine.run() on QCS at a time where there is no queue (such as a reserved slot).
+    using Engine.run_sweep() on QCS at a time where there is no queue (such as a reserved slot).
     This estimation should be considered a rough approximation.  Many factors can contribute to
     the execution time of a circuit, and the run time can also vary as the service's code changes
     frequently.
@@ -157,7 +157,7 @@ def estimate_run_sweep_time(
     """
     width = len(program.all_qubits())
     depth = len(program)
-    sweeps = len(list(cirq.to_resolvers(params)))
+    sweeps = sum(1 for _ in cirq.to_resolvers(params))
     return _estimate_run_time_seconds(width, depth, sweeps, repetitions, latency)
 
 
@@ -199,7 +199,7 @@ def estimate_run_batch_time(
             current_width = width
         total_depth += len(program)
         num_circuits += 1
-        total_sweeps += len(list(cirq.to_resolvers(params_list[idx])))
+        total_sweeps += sum(1 for _ in cirq.to_resolvers(params_list[idx]))
     if num_circuits > 0:
         total_time += _estimate_run_time_seconds(
             width, total_depth // num_circuits, total_sweeps, repetitions, 0.0

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import pathlib
 import time
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
@@ -343,6 +344,7 @@ def test_add_op_tree(circuit_cls) -> None:
     a = cirq.NamedQubit('a')
     b = cirq.NamedQubit('b')
 
+    # ruff: disable[RUF005]
     c = circuit_cls()
     assert c + [cirq.X(a), cirq.Y(b)] == circuit_cls([cirq.Moment([cirq.X(a), cirq.Y(b)])])
 
@@ -361,6 +363,7 @@ def test_radd_op_tree(circuit_cls, gate) -> None:
     a = cirq.NamedQubit('a')
     b = cirq.NamedQubit('b')
 
+    # ruff: disable[RUF005]
     c = circuit_cls()
     assert [gate(a), cirq.Y(b)] + c == circuit_cls([cirq.Moment([gate(a), cirq.Y(b)])])
 
@@ -412,9 +415,7 @@ def test_repr(circuit_cls) -> None:
         [cirq.Moment([cirq.H(a), cirq.H(b)]), cirq.Moment(), cirq.Moment([cirq.CZ(a, b)])]
     )
     cirq.testing.assert_equivalent_repr(c)
-    assert (
-        repr(c)
-        == f"""cirq.{circuit_cls.__name__}([
+    assert repr(c) == f"""cirq.{circuit_cls.__name__}([
     cirq.Moment(
         cirq.H(cirq.NamedQubit('a')),
         cirq.H(cirq.NamedQubit('b')),
@@ -424,7 +425,6 @@ def test_repr(circuit_cls) -> None:
         cirq.CZ(cirq.NamedQubit('a'), cirq.NamedQubit('b')),
     ),
 ])"""
-    )
 
 
 @pytest.mark.parametrize('circuit_cls', [cirq.Circuit, cirq.FrozenCircuit])
@@ -2368,9 +2368,9 @@ def test_text_diagram_jupyter(circuit_cls) -> None:
     circuit._repr_pretty_(p, True)
     assert p.text_pretty == f'{circuit_cls.__name__}(...)'
 
-    # Test Jupyter notebook html output
+    # Test Jupyter notebook HTML output
     text_html = circuit._repr_html_()
-    # Don't enforce specific html surrounding the diagram content
+    # Don't enforce specific HTML surrounding the diagram content
     assert text_expected in text_html
 
 
@@ -2620,7 +2620,7 @@ def test_circuit_superoperator_too_many_qubits() -> None:
     ),
 )
 def test_circuit_superoperator_fixed_values(circuit, expected_superoperator) -> None:
-    """Tests Circuit._superoperator_() on a few simple circuits."""
+    """Tests `Circuit._superoperator_()` on a few simple circuits."""
     assert circuit._has_superoperator_()
     assert np.allclose(circuit._superoperator_(), expected_superoperator)
 
@@ -2638,7 +2638,7 @@ def test_circuit_superoperator_fixed_values(circuit, expected_superoperator) -> 
     ),
 )
 def test_circuit_superoperator_depolarizing_channel_compositions(rs, n_qubits) -> None:
-    """Tests Circuit._superoperator_() on compositions of depolarizing channels."""
+    """Tests `Circuit._superoperator_()` on compositions of depolarizing channels."""
 
     def pauli_error_probability(r: float, n_qubits: int) -> float:
         """Computes Pauli error probability for given depolarization parameter.
@@ -2684,8 +2684,8 @@ def density_operator_basis(n_qubits: int) -> Iterator[np.ndarray]:
 
 @pytest.mark.parametrize(
     'circuit, initial_state',
-    itertools.chain(
-        itertools.product(
+    [
+        *itertools.product(
             [
                 cirq.Circuit(cirq.I(q0)),
                 cirq.Circuit(cirq.X(q0)),
@@ -2696,7 +2696,7 @@ def density_operator_basis(n_qubits: int) -> Iterator[np.ndarray]:
             ],
             density_operator_basis(n_qubits=1),
         ),
-        itertools.product(
+        *itertools.product(
             [
                 cirq.Circuit(cirq.H(q0), cirq.CNOT(q0, q1)),
                 cirq.Circuit(cirq.depolarize(0.2).on(q0), cirq.CNOT(q0, q1)),
@@ -2709,7 +2709,7 @@ def density_operator_basis(n_qubits: int) -> Iterator[np.ndarray]:
             ],
             density_operator_basis(n_qubits=2),
         ),
-        itertools.product(
+        *itertools.product(
             [
                 cirq.Circuit(
                     cirq.depolarize(0.1, n_qubits=2).on(q0, q1),
@@ -2721,7 +2721,7 @@ def density_operator_basis(n_qubits: int) -> Iterator[np.ndarray]:
             ],
             density_operator_basis(n_qubits=3),
         ),
-    ),
+    ],
 )
 def test_compare_circuits_superoperator_to_simulation(circuit, initial_state) -> None:
     """Compares action of circuit superoperator and circuit simulation."""
@@ -3130,7 +3130,7 @@ def test_items() -> None:
     cirq.testing.assert_same_circuits(c, cirq.Circuit([m1]))
 
     with pytest.raises(TypeError):
-        c[:] = [m1, 1]  # type: ignore
+        c[:] = [m1, 1]  # type: ignore[list-item]
     with pytest.raises(TypeError):
         c[0] = 1  # type: ignore[call-overload]
 
@@ -3525,8 +3525,8 @@ def test_push_frontier_random_circuit() -> None:
         late_frontier = {q: randint(0, n_moments) for q in sample(qubits, randint(0, len(qubits)))}
         update_qubits = sample(qubits, randint(0, len(qubits)))
 
-        orig_early_frontier = {q: f for q, f in early_frontier.items()}
-        orig_moments = [m for m in circuit._moments]
+        orig_early_frontier = dict(early_frontier)
+        orig_moments = list(circuit._moments)
         insert_index, n_new_moments = circuit._push_frontier(
             early_frontier, late_frontier, update_qubits
         )
@@ -3535,7 +3535,7 @@ def test_push_frontier_random_circuit() -> None:
         for q in set(early_frontier).difference(update_qubits):
             assert early_frontier[q] == orig_early_frontier[q]
         for q, f in late_frontier.items():
-            assert orig_early_frontier.get(q, 0) <= late_frontier[q] + n_new_moments
+            assert orig_early_frontier.get(q, 0) <= f + n_new_moments
             if f != len(orig_moments):
                 assert orig_moments[f] == circuit[f + n_new_moments]
         for q in set(update_qubits).intersection(early_frontier):
@@ -3635,9 +3635,7 @@ def test_to_qasm(circuit_cls) -> None:
     q0 = cirq.NamedQubit('q0')
     circuit = circuit_cls(cirq.X(q0), cirq.measure(q0, key='mmm'))
     assert circuit.to_qasm() == cirq.qasm(circuit)
-    assert (
-        circuit.to_qasm()
-        == f"""// Generated from Cirq v{cirq.__version__}
+    assert circuit.to_qasm() == f"""// Generated from Cirq v{cirq.__version__}
 
 OPENQASM 2.0;
 include "qelib1.inc";
@@ -3651,11 +3649,8 @@ creg m_mmm[1];
 x q[0];
 measure q[0] -> m_mmm[0];
 """
-    )
     assert circuit.to_qasm(version="3.0") == cirq.qasm(circuit, args=cirq.QasmArgs(version="3.0"))
-    assert (
-        circuit.to_qasm(version="3.0")
-        == f"""// Generated from Cirq v{cirq.__version__}
+    assert circuit.to_qasm(version="3.0") == f"""// Generated from Cirq v{cirq.__version__}
 
 OPENQASM 3.0;
 include "stdgates.inc";
@@ -3669,7 +3664,6 @@ bit[1] m_mmm;
 x q[0];
 m_mmm[0] = measure q[0];
 """
-    )
 
 
 @pytest.mark.parametrize('circuit_cls', [cirq.Circuit, cirq.FrozenCircuit])
@@ -3679,11 +3673,8 @@ def test_save_qasm(tmpdir, circuit_cls) -> None:
     circuit = circuit_cls(cirq.X(q0))
 
     circuit.save_qasm(file_path)
-    with open(file_path, 'r') as f:
-        file_content = f.read()
-    assert (
-        file_content
-        == f"""// Generated from Cirq v{cirq.__version__}
+    file_content = pathlib.Path(file_path).read_text()
+    assert file_content == f"""// Generated from Cirq v{cirq.__version__}
 
 OPENQASM 2.0;
 include "qelib1.inc";
@@ -3695,7 +3686,6 @@ qreg q[1];
 
 x q[0];
 """
-    )
 
 
 @pytest.mark.parametrize('circuit_cls', [cirq.Circuit, cirq.FrozenCircuit])
@@ -5064,3 +5054,208 @@ def test_insert_moments_and_ops_latest() -> None:
             cirq.Moment([cirq.H(q[1])]),
         )
         assert c.insert(insert_index, moments_and_ops, cirq.InsertStrategy.LATEST) == index_after
+
+
+def test_insert_earliest_batch_with_measurement_key_dependency() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    c = cirq.Circuit(cirq.X(q0), cirq.X(q1))
+    ops_to_insert = [cirq.measure(q0, key="k"), cirq.X(q1).with_classical_controls("k")]
+    c.insert(0, ops_to_insert, strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")),
+        cirq.Moment(cirq.X(q1).with_classical_controls("k")),
+        cirq.Moment(cirq.X(q0), cirq.X(q1)),
+    )
+
+
+def test_insert_earliest_op_with_control_key_unions_with_existing_moment() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    c = cirq.Circuit(cirq.X(q0))
+    ops_to_insert = [cirq.measure(q0, key="k"), cirq.X(q1).with_classical_controls("k")]
+    c.insert(0, ops_to_insert, strategy=cirq.InsertStrategy.EARLIEST)
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")),
+        cirq.Moment(cirq.X(q0), cirq.X(q1).with_classical_controls("k")),
+    )
+
+
+def test_insert_earliest_op_with_control_key() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    c = cirq.Circuit(cirq.measure(q0, key="k"))
+    ops_to_insert = [cirq.X(q1).with_classical_controls("k")]
+    c.insert(0, ops_to_insert, strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.X(q1).with_classical_controls("k")), cirq.Moment(cirq.measure(q0, key="k"))
+    )
+
+
+def test_insert_earliest_batch_same_measurement_key() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    c = cirq.Circuit(cirq.X(q0), cirq.X(q1))
+    ops_to_insert = [cirq.measure(q0, key="k"), cirq.measure(q1, key="k")]
+    c.insert(0, ops_to_insert, strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")),
+        cirq.Moment(cirq.measure(q1, key="k")),
+        cirq.Moment(cirq.X(q0), cirq.X(q1)),
+    )
+
+
+def test_insert_earliest_batch_with_measurement_key_dependency_reversed() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    c = cirq.Circuit(cirq.X(q0), cirq.X(q1))
+    ops_to_insert = [cirq.X(q1).with_classical_controls("k"), cirq.measure(q0, key="k")]
+    c.insert(0, ops_to_insert, strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.X(q1).with_classical_controls("k")),
+        cirq.Moment(cirq.measure(q0, key="k")),
+        cirq.Moment(cirq.X(q0), cirq.X(q1)),
+    )
+
+
+def test_insert_earliest_batch() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    # Create a circuit with every operation in a separate moment
+    c = cirq.Circuit(
+        cirq.X(q0), cirq.measure(q0, key="k"), cirq.X(q1), strategy=cirq.InsertStrategy.NEW
+    )
+    ops_to_insert = [cirq.X(q0).with_classical_controls("k"), cirq.measure(q0, key="k")]
+    c.insert(2, ops_to_insert, strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.X(q0)),
+        cirq.Moment(cirq.measure(q0, key="k")),
+        cirq.Moment(cirq.X(q0).with_classical_controls("k"), cirq.X(q1)),
+        cirq.Moment(cirq.measure(q0, key="k")),
+    )
+
+
+def test_insert_in_existing_moment_same_measurement_key_different_qubits() -> None:
+    c = cirq.Circuit(cirq.measure(q0, key="k"))
+
+    op_to_add = cirq.measure(q1, key="k")
+
+    c.insert(0, [op_to_add], strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.measure(q1, key="k")), cirq.Moment(cirq.measure(q0, key="k"))
+    )
+
+
+def test_insert_in_existing_moment_measurement_control_key_conflict() -> None:
+    c = cirq.Circuit(cirq.measure(q0, key="k"))
+
+    op_to_add = cirq.X(q1).with_classical_controls("k")
+
+    c.insert(0, [op_to_add], strategy=cirq.InsertStrategy.EARLIEST)
+
+    assert c == cirq.Circuit(
+        cirq.Moment(cirq.X(q1).with_classical_controls("k")), cirq.Moment(cirq.measure(q0, key="k"))
+    )
+
+
+def test_init_same_measurement_key_different_qubits() -> None:
+    assert cirq.Circuit(cirq.measure(q0, key="k"), cirq.measure(q1, key="k")) == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")), cirq.Moment(cirq.measure(q1, key="k"))
+    )
+
+
+def test_init_measurement_control_key_conflict() -> None:
+    assert cirq.Circuit(
+        cirq.measure(q0, key="k"), cirq.X(q1).with_classical_controls("k")
+    ) == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")), cirq.Moment(cirq.X(q1).with_classical_controls("k"))
+    )
+
+
+_ALL_INSERT_STRATEGIES = [
+    cirq.InsertStrategy.EARLIEST,
+    cirq.InsertStrategy.NEW,
+    cirq.InsertStrategy.INLINE,
+    cirq.InsertStrategy.NEW_THEN_INLINE,
+    cirq.InsertStrategy.LATEST,
+]
+
+
+@pytest.mark.parametrize(
+    'moment',
+    [
+        # Two measurements with the same key on different qubits.
+        cirq.Moment(cirq.measure(q0, key="k"), cirq.measure(q1, key="k")),
+        # A measurement and an operation classically controlled by the same key.
+        cirq.Moment(cirq.measure(q0, key="k"), cirq.X(q1).with_classical_controls("k")),
+    ],
+)
+@pytest.mark.parametrize('strategy', _ALL_INSERT_STRATEGIES)
+def test_moment_with_overlapping_keys_is_added_intact(
+    moment: cirq.Moment, strategy: cirq.InsertStrategy
+) -> None:
+    """Explicit moments with overlapping keys are supported by all insertion methods."""
+    # Operations added one by one are separated into different moments.
+    assert len(cirq.Circuit(moment.operations, strategy=strategy)) == 2
+
+    # __init__ adds the moment intact
+    assert cirq.Circuit(cirq.X(q0), moment, cirq.Y(q0), strategy=strategy) == cirq.Circuit(
+        [cirq.Moment(cirq.X(q0)), moment, cirq.Moment(cirq.Y(q0))]
+    )
+
+    # append adds the moment intact
+    c = cirq.Circuit(cirq.X(q0))
+    c.append(moment, strategy=strategy)
+    assert c == cirq.Circuit([cirq.Moment(cirq.X(q0)), moment])
+
+    # insert adds the moment intact (empty starting circuit)
+    c = cirq.Circuit()
+    c.insert(0, moment, strategy=strategy)
+    assert c.moments == [moment]
+
+    # insert adds the moment intact (starting circuit with operations)
+    c = cirq.Circuit(cirq.X(q0), cirq.Y(q0))
+    assert c.insert(1, moment, strategy=strategy) == 2
+    assert c == cirq.Circuit([cirq.Moment(cirq.X(q0)), moment, cirq.Moment(cirq.Y(q0))])
+
+
+@pytest.mark.parametrize('strategy', _ALL_INSERT_STRATEGIES)
+def test_multi_qubit_measurement_with_single_key_is_added_to_single_moment(
+    strategy: cirq.InsertStrategy,
+) -> None:
+    """Measuring several qubits under one key is best done with a single multi-qubit measurement."""
+    m = cirq.measure(q0, q1, q2, q3, key="m")
+    expected = cirq.Circuit([cirq.Moment(cirq.X(q0)), cirq.Moment(m)])
+
+    # A multi-qubit measurement is a single operation, hence it always occupies a single moment.
+    assert cirq.Circuit(cirq.X(q0), m, strategy=strategy) == expected
+
+    c = cirq.Circuit(cirq.X(q0))
+    c.append(m, strategy=strategy)
+    assert c == expected
+
+    c = cirq.Circuit(cirq.X(q0))
+    assert c.insert(1, m, strategy=strategy) == 2
+    assert c == expected
+
+    assert cirq.measurement_key_names(c) == {"m"}
+    assert all(c.operation_at(q, 1) == m for q in (q0, q1, q2, q3))
+
+    # In contrast, separate single-qubit measurements with the same key are kept apart.
+    c = cirq.Circuit([cirq.measure(q, key="m") for q in (q0, q1, q2, q3)], strategy=strategy)
+    assert len(c) == 4
+    assert cirq.measurement_key_names(c) == {"m"}
+
+
+def test_init_op_with_same_measurement_key_is_not_added_to_previous_moment() -> None:
+    m = cirq.Moment(cirq.measure(q0, key="k"))
+    assert cirq.Circuit(m, cirq.measure(q1, key="k")) == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")), cirq.Moment(cirq.measure(q1, key="k"))
+    )
+
+
+def test_init_op_with_control_key_conflict_is_not_added_to_previous_moment() -> None:
+    m = cirq.Moment(cirq.measure(q0, key="k"))
+    assert cirq.Circuit(m, cirq.X(q1).with_classical_controls("k")) == cirq.Circuit(
+        cirq.Moment(cirq.measure(q0, key="k")), cirq.Moment(cirq.X(q1).with_classical_controls("k"))
+    )

@@ -39,6 +39,7 @@ declare -A LIMITS=(
     ["${LABELS[4]}"]="$((2 ** 63 - 1))"
 )
 
+# Note: these are Bash glob patterns and not regexes.
 declare -ar IGNORED=(
     "*_pb2.py"
     "*_pb2.pyi"
@@ -69,7 +70,7 @@ function jq_stdin() {
 
 function jq_file() {
     # Regardless of the success, store the return code.
-    # Prepend each sttderr with command args and send back to stderr.
+    # Prepend each stderr with command args and send back to stderr.
     jq "${@}" 2> >(awk -v h="stderr from jq ${*}:" '{print h, $0}' 1>&2) &&
         rc="${?}" ||
         rc="${?}"
@@ -124,7 +125,8 @@ function compute_changes() {
         local name changes
         name="$(jq_stdin -r '.filename' <<<"${file}")"
         for pattern in "${IGNORED[@]}"; do
-            if [[ "$name" =~ ${pattern} ]]; then
+            # shellcheck disable=SC2053  # Pattern must be left unquoted here.
+            if [[ "$name" == ${pattern} ]]; then
                 info "File $name ignored"
                 continue 2
             fi

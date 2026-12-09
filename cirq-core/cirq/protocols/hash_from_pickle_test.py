@@ -27,7 +27,7 @@ import cirq
 from cirq.protocols.json_serialization_test import MODULE_TEST_SPECS
 
 _EXCLUDE_JSON_FILES = (
-    # sympy - related objects
+    # SymPy - related objects
     "cirq/protocols/json_test_data/sympy.Add.json",
     "cirq/protocols/json_test_data/sympy.E.json",
     "cirq/protocols/json_test_data/sympy.Equality.json",
@@ -54,8 +54,9 @@ _EXCLUDE_JSON_FILES = (
 
 
 def _is_included(json_filename: str) -> bool:
+    # ruff: disable[SIM103]
     json_posix_path = pathlib.PurePath(json_filename).as_posix()
-    if any(json_posix_path.endswith(t) for t in _EXCLUDE_JSON_FILES):
+    if json_posix_path.endswith(_EXCLUDE_JSON_FILES):
         return False
     if not os.path.isfile(json_filename):
         return False
@@ -79,7 +80,7 @@ def _read_json(json_filename: str) -> Any:
 
 
 def test_exclude_json_files_has_valid_entries() -> None:
-    """Verify _EXCLUDE_JSON_FILES has valid entries."""
+    """Verify `_EXCLUDE_JSON_FILES` has valid entries."""
     json_file_validates = lambda f: any(
         m.test_data_path.joinpath(os.path.basename(f)).is_file() for m in MODULE_TEST_SPECS
     )

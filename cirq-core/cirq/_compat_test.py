@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import dataclasses
 import importlib.metadata
+import importlib.util
 import inspect
 import logging
 import multiprocessing
@@ -408,7 +409,7 @@ def _from_parent_import_deprecated():
 
 
 def _import_deprecated_assert_sub():
-    import cirq.testing._compat_test_data.fake_a  # type: ignore
+    import cirq.testing._compat_test_data.fake_a  # type: ignore[import-not-found]
 
     assert cirq.testing._compat_test_data.fake_a.module_b.MODULE_B_ATTRIBUTE == 'module_b'
 
@@ -422,8 +423,8 @@ def _from_deprecated_import_sub():
 def _import_deprecated_first_new_second():
     """To ensure that module_a gets initialized only once.
 
-    Note that the single execution of _compat_test_data and module_a is asserted
-    in _test_deprecated_module_inner by counting the INFO messages emitted by
+    Note that the single execution of `_compat_test_data` and `module_a` is asserted
+    in `_test_deprecated_module_inner` by counting the INFO messages emitted by
     the modules ('init:compat_test_data' and 'init:module_a').
     """
 
@@ -446,9 +447,9 @@ def _import_deprecated_first_new_second():
 
 
 def _import_new_first_deprecated_second():
-    """To ensure that module_a gets initialized only once.
+    """To ensure that `module_a` gets initialized only once.
 
-    It is the same as _import_deprecated_first_new_second just with different import order.
+    It is the same as `_import_deprecated_first_new_second` just with different import order.
     See that for more details.
     """
     from cirq.testing._compat_test_data.module_a import module_b
@@ -475,7 +476,9 @@ def _from_deprecated_import_sub_of_sub():
     from cirq.testing._compat_test_data.module_a.module_b import module_c
 
     assert module_c.MODULE_C_ATTRIBUTE == 'module_c'
-    from cirq.testing._compat_test_data.fake_a.module_b import module_c  # type: ignore
+    from cirq.testing._compat_test_data.fake_a.module_b import (  # type: ignore[import-not-found]
+        module_c,
+    )
 
     assert module_c.MODULE_C_ATTRIBUTE == 'module_c'
 
@@ -488,14 +491,14 @@ def _import_multiple_deprecated():
     from cirq.testing._compat_test_data.fake_a.module_b import module_c
 
     assert module_c.MODULE_C_ATTRIBUTE == 'module_c'
-    from cirq.testing._compat_test_data.fake_b import module_c  # type: ignore
+    from cirq.testing._compat_test_data.fake_b import module_c  # type: ignore[import-not-found]
 
     assert module_c.MODULE_C_ATTRIBUTE == 'module_c'
 
 
 def _deprecate_grandchild_assert_attributes_in_sys_modules():
     """Ensure submodule attributes are identical to sys.modules values."""
-    import cirq.testing._compat_test_data.module_a.fake_ab  # type: ignore
+    import cirq.testing._compat_test_data.module_a.fake_ab  # type: ignore[import-not-found]
 
     assert (
         cirq.testing._compat_test_data.module_a.fake_ab
@@ -509,16 +512,13 @@ def _deprecate_grandchild_assert_attributes_in_sys_modules():
 
 
 def _new_module_in_different_parent():
-    from cirq.testing._compat_test_data.fake_ops import raw_types  # type: ignore
+    from cirq.testing._compat_test_data.fake_ops import raw_types  # type: ignore[import-not-found]
 
     assert raw_types.Qid == cirq.Qid
 
 
 def _find_spec_deprecated_multiple_times():
     """to ensure the idempotency of the aliasing loader change"""
-    # sets up the DeprecationFinders
-    import importlib.util
-
     # first import, the loader is the regular loader on the spec
     assert importlib.util.find_spec('cirq.testing._compat_test_data.fake_a')
     # second import it might be the aliasing loader already
@@ -542,14 +542,16 @@ def _import_parent_use_constant_from_deprecated_module_attribute():
 def _import_deprecated_sub_use_constant():
     """to ensure that submodule initializations set attributes correctly"""
     # sets up the DeprecationFinders
-    import cirq.testing._compat_test_data.fake_a.dupe  # type: ignore
+    import cirq.testing._compat_test_data.fake_a.dupe  # type: ignore[import-not-found]
 
     # should have a DUPE_CONSTANT as its defined on it, set to False
     assert cirq.testing._compat_test_data.fake_a.dupe.DUPE_CONSTANT is False
 
 
 def _import_deprecated_same_name_in_earlier_subtree():
-    from cirq.testing._compat_test_data.fake_a.sub.subsub.dupe import DUPE_CONSTANT  # type: ignore
+    from cirq.testing._compat_test_data.fake_a.sub.subsub.dupe import (  # type: ignore[import-not-found]
+        DUPE_CONSTANT,
+    )
 
     assert DUPE_CONSTANT
 
@@ -557,7 +559,7 @@ def _import_deprecated_same_name_in_earlier_subtree():
 def _import_top_level_deprecated():
     import numpy.random
 
-    from cirq.testing._compat_test_data.fake_numpy import random  # type: ignore
+    from cirq.testing._compat_test_data.fake_numpy import random  # type: ignore[import-not-found]
 
     assert random.normal is numpy.random.normal
 
@@ -565,7 +567,7 @@ def _import_top_level_deprecated():
 def _repeated_import_path():
     """to ensure that the highly unlikely repeated subpath import doesn't interfere"""
 
-    from cirq.testing._compat_test_data.repeated_child.cirq.testing._compat_test_data.repeated_child import (  # type: ignore  # noqa: E501
+    from cirq.testing._compat_test_data.repeated_child.cirq.testing._compat_test_data.repeated_child import (  # type: ignore[import-not-found]  # noqa: E501
         child,
     )
 
@@ -583,45 +585,51 @@ def _type_repr_in_deprecated_module():
 old_parent = 'cirq.testing._compat_test_data'
 
 # this is where the deprecation error should show where the deprecated usage
-# has occured, which is this file
-_deprecation_origin = ['_compat_test.py:']
+# has occurred, which is this file
+_deprecation_origin = '_compat_test.py:'
 
 # see cirq_compat_test_data/__init__.py for the setup code
 _fake_a_deprecation_msg = [
     f'{old_parent}.fake_a was used but is deprecated',
     f'Use {old_parent}.module_a instead',
-] + _deprecation_origin
+    _deprecation_origin,
+]
 
 # see cirq_compat_test_data/__init__.py for the setup code
 _fake_b_deprecation_msg = [
     f'{old_parent}.fake_b was used but is deprecated',
     f'Use {old_parent}.module_a.module_b instead',
-] + _deprecation_origin
+    _deprecation_origin,
+]
 
 # see cirq_compat_test_data/__init__.py for the setup code
 _fake_ab_deprecation_msg = [
     f'{old_parent}.module_a.fake_ab was used but is deprecated',
     f'Use {old_parent}.module_a.module_b instead',
-] + _deprecation_origin
+    _deprecation_origin,
+]
 
 # see cirq_compat_test_data/__init__.py for the setup code
 _fake_ops_deprecation_msg = [
     f'{old_parent}.fake_ops was used but is deprecated',
     'Use cirq.ops instead',
-] + _deprecation_origin
+    _deprecation_origin,
+]
 
 
 # see cirq_compat_test_data/__init__.py for the setup code
 _fake_numpy_deprecation_msg = [
     f'{old_parent}.fake_numpy was used but is deprecated',
     'Use numpy instead',
-] + _deprecation_origin
+    _deprecation_origin,
+]
 
 # see cirq_compat_test_data/__init__.py for the setup code
 _repeated_child_deprecation_msg = [
     f'{old_parent}.repeated_child was used but is deprecated',
     f'Use {old_parent}.repeated instead',
-] + _deprecation_origin
+    _deprecation_origin,
+]
 
 
 def _trace_unhandled_exceptions(*args, queue: multiprocessing.Queue, func: Callable):
@@ -699,8 +707,6 @@ def test_deprecated_module(outdated_method, deprecation_messages):
 
 def _test_deprecated_module_inner(outdated_method, deprecation_messages):
     # ensure that both packages are initialized exactly once
-    import cirq
-
     with cirq.testing.assert_logs(
         'init:compat_test_data',
         'init:module_a',
@@ -721,10 +727,10 @@ def test_same_name_submodule_earlier_in_subtree():
     """Tests whether module resolution works in the right order.
 
     We have two packages with a bool `DUPE_CONSTANT` attribute each:
-       1. cirq.testing._compat_test_data.module_a.sub.dupe.DUPE_CONSTANT=True # the right one
-       2. cirq.testing._compat_test_data.module_a.dupe.DUPE_CONSTANT=False # the wrong one
+       1. `cirq.testing._compat_test_data.module_a.sub.dupe.DUPE_CONSTANT=True` # the right one
+       2. `cirq.testing._compat_test_data.module_a.dupe.DUPE_CONSTANT=False` # the wrong one
 
-    If the new module's (in this case cirq.testing._compat_test_data.module_a) path has precedence
+    If the new module's (in this case `cirq.testing._compat_test_data.module_a`) path has precedence
     during module spec resolution, dupe number 2 is going to get resolved.
 
     You might wonder where this comes up in cirq. There was a bug where the lookup path was not in
@@ -757,7 +763,7 @@ def test_metadata_distributions_after_deprecated_submodule():
 
 
 def _test_metadata_distributions_after_deprecated_submodule():
-    # verify deprecated_submodule does not break importlib_metadata.distributions()
+    # verify deprecated_submodule does not break importlib.metadata.distributions()
     # See https://github.com/quantumlib/Cirq/issues/4729
     deprecated_submodule(
         new_module_name='cirq.neutral_atoms',
@@ -766,9 +772,7 @@ def _test_metadata_distributions_after_deprecated_submodule():
         deadline="v0.14",
         create_attribute=True,
     )
-    m = pytest.importorskip("importlib_metadata")
-    distlist = list(m.distributions())
-    assert all(isinstance(d.name, str) for d in distlist)
+    assert all(isinstance(d.name, str) for d in importlib.metadata.distributions())
 
 
 def test_parent_spec_after_deprecated_submodule():
@@ -810,7 +814,7 @@ def _test_broken_module_1_inner():
     with pytest.raises(
         DeprecatedModuleImportError, match="missing_module cannot be imported. The typical reasons"
     ):
-        import cirq.testing._compat_test_data.broken_ref as br  # type: ignore # noqa: F401
+        import cirq.testing._compat_test_data.broken_ref as br  # type: ignore[import-not-found] # noqa: F401
 
 
 def _test_broken_module_2_inner():
@@ -908,52 +912,6 @@ def test_loader_create_module():
 
     assert (
         DeprecatedModuleLoader(CreateModuleLoader(), 'old', 'new').create_module(None) == fake_mod
-    )
-
-
-def test_deprecated_module_loader_load_module_wrapper():
-    hello_module = types.ModuleType('hello')
-
-    class StubLoader(importlib.abc.Loader):
-        def load_module(self, fullname: str) -> ModuleType:
-            # we simulate loader behavior - it is assumed that loaders will set the
-            # module cache with the loaded module
-            sys.modules[fullname] = hello_module
-            return hello_module
-
-    with pytest.raises(AssertionError, match="for old was asked to load something_else"):
-        DeprecatedModuleLoader(StubLoader(), 'old', 'new').load_module('something_else')
-
-    # new module already loaded
-    sys.modules['new_hello'] = hello_module
-    assert (
-        DeprecatedModuleLoader(StubLoader(), 'old_hello', 'new_hello').load_module('old_hello')
-        == hello_module
-    )
-    assert 'old_hello' in sys.modules and sys.modules['old_hello'] == sys.modules['new_hello']
-    del sys.modules['new_hello']
-    del sys.modules['old_hello']
-
-    # new module is not loaded
-    assert (
-        DeprecatedModuleLoader(StubLoader(), 'old_hello', 'new_hello').load_module('old_hello')
-        == hello_module
-    )
-    assert 'new_hello' in sys.modules
-    assert 'old_hello' in sys.modules and sys.modules['old_hello'] == sys.modules['new_hello']
-    del sys.modules['new_hello']
-    del sys.modules['old_hello']
-
-
-def test_deprecated_module_loader_repr():
-    class StubLoader(importlib.abc.Loader):
-        def module_repr(self, module: ModuleType) -> str:
-            return 'hello'
-
-    module = types.ModuleType('old')
-    assert (
-        DeprecatedModuleLoader(StubLoader(), 'old_hello', 'new_hello').module_repr(module)
-        == 'hello'
     )
 
 

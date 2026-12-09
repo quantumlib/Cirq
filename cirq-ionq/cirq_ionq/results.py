@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import collections
-from collections import Counter
 from collections.abc import Sequence
 
 import numpy as np
@@ -30,9 +29,8 @@ class QPUResult:
     def __init__(
         self, counts: dict[int, int], num_qubits: int, measurement_dict: dict[str, Sequence[int]]
     ):
-        # We require a consistent ordering, and here we use bitvector as such.
-        # OrderedDict can be removed in python 3.7, where it is part of the contract.
-        self._counts = collections.OrderedDict(sorted(counts.items()))
+        # Sort by bitvector for deterministic ordering across measurement keys.
+        self._counts = dict(sorted(counts.items()))
         self._num_qubits = num_qubits
         self._measurement_dict = measurement_dict
         self._repetitions = sum(self._counts.values())
@@ -64,7 +62,7 @@ class QPUResult:
 
         if key is not None and not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         targets = self._measurement_dict[key] if key is not None else range(self.num_qubits())
@@ -75,7 +73,7 @@ class QPUResult:
             result.extend([bit_value] * count)
         return result
 
-    def counts(self, key: str | None = None) -> Counter[int]:
+    def counts(self, key: str | None = None) -> collections.Counter[int]:
         """Returns the processed counts of the measurement results.
 
         If a key parameter is supplied, these are the counts for the measurement results for
@@ -99,11 +97,11 @@ class QPUResult:
             return collections.Counter(self._counts)
         if not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
-        result: Counter[int] = collections.Counter()
-        result.update([bit_value for bit_value in self.ordered_results(key)])
+        result: collections.Counter[int] = collections.Counter()
+        result.update(self.ordered_results(key))
         return result
 
     def measurement_dict(self) -> dict[str, Sequence[int]]:
@@ -139,7 +137,7 @@ class QPUResult:
         for key, targets in self.measurement_dict().items():
             qpu_results = self.ordered_results(key)
             measurements[key] = np.array(
-                list(cirq.big_endian_int_to_bits(x, bit_count=len(targets)) for x in qpu_results)
+                [cirq.big_endian_int_to_bits(x, bit_count=len(targets)) for x in qpu_results]
             )
         return cirq.ResultDict(params=params or cirq.ParamResolver({}), measurements=measurements)
 
@@ -212,11 +210,11 @@ class SimulatorResult:
             return self._probabilities
         if not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         targets = self._measurement_dict[key]
-        result: dict[int, float] = dict()
+        result: dict[int, float] = {}
         for value, probability in self._probabilities.items():
             bits = [(value >> (self.num_qubits() - target - 1)) & 1 for target in targets]
             bit_value = sum(bit * (1 << i) for i, bit in enumerate(bits[::-1]))
@@ -246,9 +244,9 @@ class SimulatorResult:
 
         Args:
             params: Any parameters which were used to generated this result.
-            seed: What to use for generating the randomness. If None, then `np.random` is used.
-                If an integer, `np.random.RandomState(seed) is used. Otherwise if another
-                randomness generator is used, it will be used.
+            seed: What to use for generating the randomness. If None, Cirq's default generator
+                is used. If an integer, `np.random.default_rng(seed)` is used. Otherwise must
+                be a `np.random.Generator` or `np.random.RandomState`.
             override_repetitions: Repetitions were supplied when the IonQ API ran the simulation,
                 but different repetitions can be supplied here and will override.
 
@@ -265,9 +263,9 @@ class SimulatorResult:
                 'Can convert to cirq results only if the circuit had measurement gates '
                 'with measurement keys.'
             )
-        rand = cirq.value.parse_random_state(seed)
+        rand = cirq.value.parse_random_generator(seed)
         measurements = {}
-        values, weights = zip(*list(self.probabilities().items()))
+        values, weights = zip(*self.probabilities().items())
 
         # normalize weights to sum to 1 if within tolerance because
         # IonQ's pauliexp gates results are not extremely precise

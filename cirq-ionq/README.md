@@ -2,7 +2,7 @@
 <img width="190px" alt="Cirq logo"
 src="https://raw.githubusercontent.com/quantumlib/Cirq/refs/heads/main/docs/images/Cirq_logo_color.svg"
 ><img width="50px" height="0" alt=""><img width="200px" alt="IonQ logo"
-src="https://ionq.com/images/ionq-logo-dark.svg">
+src="https://upload.wikimedia.org/wikipedia/commons/d/d4/IonQ_corp_logo.svg">
 </div>
 
 # cirq-ionq
@@ -20,7 +20,7 @@ computers, where the details of quantum hardware are vital to achieving
 state-of-the-art results. For more information about Cirq, please visit the
 [Cirq documentation site].
 
-[Cirq]: https://github.com/quantumlib/cirq
+[Cirq]: https://github.com/quantumlib/Cirq
 [Cirq documentation site]: https://quantumai.google/cirq
 
 ## Installation
@@ -55,9 +55,9 @@ version.
 To get started with using IonQ quantum computers through Cirq, please refer to
 the following documentation:
 
-*   [Access and authentication](https://quantumai.google/cirq/ionq/access).
+*   [Access and authentication](https://quantumai.google/cirq/hardware/ionq/access).
 *   [Getting started
-    guide](https://quantumai.google/cirq/tutorials/ionq/getting_started).
+    guide](https://quantumai.google/cirq/hardware/ionq/getting_started).
 
 To get started with using Cirq in general, please refer to the [Cirq
 documentation site].
@@ -68,4 +68,8 @@ repository on GitHub](https://github.com/quantumlib/Cirq).
 
 ## Disclaimer
 
-Cirq is not an official Google product. Copyright 2019 The Cirq Developers.
+This is not an officially supported Google product. This project is not
+eligible for the [Google Open Source Software Vulnerability Rewards
+Program](https://bughunters.google.com/open-source-security).
+
+Copyright 2018 The Cirq Developers.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Sequence
 from typing import cast, TYPE_CHECKING
 
@@ -13,21 +12,6 @@ import cirq
 
 if TYPE_CHECKING:
     import numpy as np
-
-
-def _get_quimb_version():
-    """Returns the quimb version and parsed (major,minor) numbers if possible.
-    Returns:
-        a tuple of ((major, minor), version string)
-    """
-    version = quimb.__version__
-    try:
-        return tuple(int(x) for x in version.split('.')), version
-    except:  # pragma: no cover
-        return (0, 0), version
-
-
-QUIMB_VERSION = _get_quimb_version()
 
 
 def circuit_to_tensors(
@@ -42,13 +26,13 @@ def circuit_to_tensors(
         circuit: The circuit containing operations that implement the
             cirq.unitary() protocol.
         qubits: A list of qubits in the circuit.
-        initial_state: Either `0` corresponding to the |0..0> state, in
+        initial_state: Either `0` corresponding to the |0..0⟩ state, in
             which case the tensor network will represent the final
             state vector; or `None` in which case the starting indices
             will be left open and the tensor network will represent the
             circuit unitary.
     Returns:
-        tensors: A list of quimb Tensor objects
+        tensors: A list of Quimb Tensor objects
         qubit_frontier: A mapping from qubit to time index at the end of
             the circuit. This can be used to deduce the names of the free
             tensor indices.
@@ -58,13 +42,13 @@ def circuit_to_tensors(
             layout.
 
     Raises:
-        ValueError: If the ihitial state is anything other than that
-            corresponding to the |0> state.
+        ValueError: If the initial state is anything other than that
+            corresponding to the |0⟩ state.
     """
     if qubits is None:
         qubits = sorted(circuit.all_qubits())  # pragma: no cover
 
-    qubit_frontier = {q: 0 for q in qubits}
+    qubit_frontier = dict.fromkeys(qubits, 0)
     positions = None
     tensors: list[qtn.Tensor] = []
 
@@ -125,14 +109,14 @@ def tensor_unitary(circuit: cirq.Circuit, qubits: Sequence[cirq.Qid] | None = No
 def circuit_for_expectation_value(
     circuit: cirq.Circuit, pauli_string: cirq.PauliString
 ) -> cirq.Circuit:
-    """Sandwich a PauliString operator between a forwards and backwards
+    r"""Sandwich a PauliString operator between a forwards and backwards
     copy of a circuit.
 
     This is a circuit representation of the expectation value of an operator
-    <A> = <psi|A|psi> = <0|U^dag A U|0>. You can either extract the 0..0
-    amplitude of the final state vector (assuming starting from the |0..0>
-    state or extract the [0, 0] entry of the unitary matrix of this combined
-    circuit.
+    $\langle A \rangle = \langle\psi|A|\psi\rangle = \langle 0|U^\dagger A U|0\rangle$.
+    You can either extract the `0..0` amplitude of the final state vector
+    (assuming starting from the $|0\ldots 0\rangle$ state) or extract the
+    `[0, 0]` entry of the unitary matrix of this combined circuit.
     """
     assert pauli_string.coefficient == 1
     return cirq.Circuit(
@@ -163,15 +147,7 @@ def tensor_expectation_value(
         for q in qubits
     ]
     tn = qtn.TensorNetwork(tensors + end_bras)
-    if QUIMB_VERSION[0] < (1, 3):
-        warnings.warn(  # pragma: no cover
-            f'quimb version {QUIMB_VERSION[1]} detected. Please use '
-            f'quimb>=1.3 for optimal performance in '
-            '`tensor_expectation_value`. '
-            'See https://github.com/quantumlib/Cirq/issues/3263'
-        )
-    else:
-        tn.rank_simplify(inplace=True)
+    tn.rank_simplify(inplace=True)
     path_info = tn.contract(get='path-info')
     ram_gb = path_info.largest_intermediate * 128 / 8 / 1024 / 1024 / 1024
     if ram_gb > max_ram_gb:

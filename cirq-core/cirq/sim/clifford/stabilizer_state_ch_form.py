@@ -28,7 +28,7 @@ from cirq.value import big_endian_int_to_digits, random_state
 class StabilizerStateChForm(qis.StabilizerState):
     r"""A representation of stabilizer states using the CH form,
 
-        $|\psi> = \omega U_C U_H |s>$
+    $$|\psi\rangle = \omega U_C U_H |s\rangle$$
 
     This representation keeps track of overall phase.
 
@@ -106,8 +106,8 @@ class StabilizerStateChForm(qis.StabilizerState):
         return f'StabilizerStateChForm(num_qubits={self.n!r})'
 
     def inner_product_of_state_and_x(self, x: int) -> complex:
-        """Returns the amplitude of x'th element of
-        the state vector, i.e. <x|psi>"""
+        r"""Returns the amplitude of x'th element of
+        the state vector, i.e. $\langle x|\psi\rangle$"""
         if type(x) == int:
             y = cirq.big_endian_int_to_bits(x, bit_count=self.n)
 
@@ -152,9 +152,11 @@ class StabilizerStateChForm(qis.StabilizerState):
         self.M[:, q] ^= self.M[:, r]
 
     def update_sum(self, t, u, delta=0, alpha=0) -> None:
-        """Implements the transformation (Proposition 4 in Bravyi et al)
+        r"""Implements the transformation (Proposition 4 in Bravyi et al):
 
-        ``i^alpha U_H (|t> + i^delta |u>) = omega W_C W_H |s'>``
+        $$
+        i^\alpha U_H (|t\rangle + i^\delta |u\rangle) = \omega W_C W_H |s'\rangle
+        $$
         """
         if np.all(t == u):
             self.s = t
@@ -187,7 +189,7 @@ class StabilizerStateChForm(qis.StabilizerState):
             y = t
             z = t ^ e
 
-        (omega, a, b, c) = self._H_decompose(self.v[q], y[q], z[q], delta)
+        omega, a, b, c = self._H_decompose(self.v[q], y[q], z[q], delta)
 
         self.s = y
         self.s[q] = c
@@ -200,12 +202,12 @@ class StabilizerStateChForm(qis.StabilizerState):
     def _H_decompose(self, v, y, z, delta):
         """Determines the transformation
 
-                H^v (|y> + i^delta |z>) = omega S^a H^b |c>
+                H^v (|y⟩ + i^delta |z⟩) = omega S^a H^b |c⟩
 
         where the state represents a single qubit.
 
-        Input: v,y,z are boolean; delta is an integer (mod 4)
-        Outputs: a,b,c are boolean; omega is a complex number
+        Input: v,y,z are Boolean; delta is an integer (mod 4)
+        Outputs: a,b,c are Boolean; omega is a complex number
 
         Precondition: y != z"""
         if y == z:
@@ -240,7 +242,7 @@ class StabilizerStateChForm(qis.StabilizerState):
 
         return arr
 
-    def _measure(self, q, prng: np.random.RandomState) -> int:
+    def _measure(self, q, prng: np.random.Generator) -> int:
         """Measures the q'th qubit.
 
         Reference: Section 4.1 "Simulating measurements"
@@ -250,16 +252,16 @@ class StabilizerStateChForm(qis.StabilizerState):
         w = self.s.copy()
         for i, v_i in enumerate(self.v):
             if v_i == 1:
-                w[i] = bool(prng.randint(2))
+                w[i] = bool(prng.integers(2))
         x_i = sum(w & self.G[q, :]) % 2
         # Project the state to the above measurement outcome.
         self.project_Z(q, x_i)
         return x_i
 
     def project_Z(self, q, z) -> None:
-        """Applies a Z projector on the q'th qubit.
+        r"""Applies a Z projector on the q'th qubit.
 
-        Returns: a normalized state with Z_q |psi> = z |psi>
+        Returns: a normalized state with $Z_q |\psi\rangle = z |\psi\rangle$
         """
         t = self.s.copy()
         u = (self.G[q, :] & self.v) ^ self.s
@@ -392,7 +394,8 @@ class StabilizerStateChForm(qis.StabilizerState):
     def measure(
         self, axes: Sequence[int], seed: cirq.RANDOM_STATE_OR_SEED_LIKE = None
     ) -> list[int]:
-        return [self._measure(axis, random_state.parse_random_state(seed)) for axis in axes]
+        prng = random_state.parse_random_generator(seed)
+        return [self._measure(axis, prng) for axis in axes]
 
 
 def _phase(exponent, global_shift):

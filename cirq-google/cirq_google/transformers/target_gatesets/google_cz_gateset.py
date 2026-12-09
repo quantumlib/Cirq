@@ -48,7 +48,7 @@ class GoogleCZTargetGateset(cirq.CZTargetGateset):
         super().__init__(atol=atol, allow_partial_czs=False, additional_gates=additional_gates)
         self.eject_paulis = eject_paulis
         self._additional_gates_repr_str = ", ".join(
-            [cirq.ops.gateset._gate_str(g, repr) for g in additional_gates]
+            cirq.ops.gateset._gate_str(g, repr) for g in additional_gates
         )
 
     @property
@@ -68,14 +68,12 @@ class GoogleCZTargetGateset(cirq.CZTargetGateset):
         ]
 
         if self.eject_paulis:
-            return (
-                transformers[:1]
-                + [
-                    cirq.create_transformer_with_kwargs(cirq.eject_phased_paulis, atol=self.atol),
-                    cirq.create_transformer_with_kwargs(cirq.eject_z, atol=self.atol),
-                ]
-                + transformers[1:]
-            )
+            return [
+                *transformers[:1],
+                cirq.create_transformer_with_kwargs(cirq.eject_phased_paulis, atol=self.atol),
+                cirq.create_transformer_with_kwargs(cirq.eject_z, atol=self.atol),
+                *transformers[1:],
+            ]
         return transformers
 
     def __repr__(self) -> str:

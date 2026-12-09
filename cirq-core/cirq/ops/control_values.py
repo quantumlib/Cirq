@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import abc
 import itertools
+import operator
 from collections.abc import Collection, Iterator, Sequence
 from functools import cached_property
 from typing import Any, TYPE_CHECKING
+
+import numpy as np
 
 from cirq import protocols, value
 
@@ -91,7 +94,7 @@ class AbstractControlValues(abc.ABC):
         return tuple(v for v in self.expand())
 
     def __and__(self, other: AbstractControlValues) -> AbstractControlValues:
-        """Returns a cartesian product of all control values predicates in `self` x `other`.
+        """Returns a Cartesian product of all control values predicates in `self` x `other`.
 
         The `and` of two control values `cv1` and `cv2` represents a control value object
         acting on the union of qubits represented by `cv1` and `cv2`. For example:
@@ -104,7 +107,7 @@ class AbstractControlValues(abc.ABC):
           other: An instance of `AbstractControlValues`.
 
         Returns:
-          An instance of `AbstractControlValues` that represents the cartesian product of
+          An instance of `AbstractControlValues` that represents the Cartesian product of
           control values represented by `self` and `other`.
         """
         return SumOfProducts(
@@ -139,12 +142,26 @@ class AbstractControlValues(abc.ABC):
         return SumOfProducts((*self.expand(), *other.expand()))
 
 
+def _control_value_to_int(control_value: Any) -> int:
+    # Convert bools (including numpy bools) to 0/1 so they are not treated as boolean masks when
+    # used as indices later. operator.index rejects floats and strings, which int() would silently
+    # truncate or split into characters.
+    if isinstance(control_value, (bool, np.bool_)):
+        return int(control_value)
+    return operator.index(control_value)
+
+
 class ProductOfSums(AbstractControlValues):
     """Represents control values as N OR (sum) clauses, each of which applies to one qubit."""
 
     def __init__(self, data: Sequence[int | Collection[int]]):
         self._qubit_sums: tuple[tuple[int, ...], ...] = tuple(
-            (cv,) if isinstance(cv, int) else tuple(sorted(set(cv))) for cv in data
+            (
+                (_control_value_to_int(cv),)
+                if isinstance(cv, (int, np.integer, np.bool_))
+                else tuple(sorted({_control_value_to_int(v) for v in cv}))
+            )
+            for cv in data
         )
 
     @cached_property
@@ -214,7 +231,7 @@ class ProductOfSums(AbstractControlValues):
 
 
 class SumOfProducts(AbstractControlValues):
-    """Represents control values as AND (product) clauses, each of which applies to all N qubits.
+    r"""Represents control values as AND (product) clauses, each of which applies to all N qubits.
 
     `SumOfProducts` representation describes the control values as a union
     of n-bit tuples, where each n-bit tuple represents an allowed assignment
@@ -224,27 +241,39 @@ class SumOfProducts(AbstractControlValues):
 
     For example:
 
-    1) `(|00><00| + |11><11|) X + (|01><01| + |10><10|) I` represents an
-        operator which flips the third qubit if the first two qubits
-        are `00` or `11`, and does nothing otherwise.
-        This can be constructed as
-        >>> xor_control_values = cirq.SumOfProducts(((0, 0), (1, 1)))
-        >>> q0, q1, q2 = cirq.LineQubit.range(3)
-        >>> xor_cop = cirq.X(q2).controlled_by(q0, q1, control_values=xor_control_values)
+    1) The operator
 
-    2) `(|00><00| + |01><01| + |10><10|) X + (|11><11|) I` represents an
-        operators which flips the third qubit if the `nand` of first two
-        qubits is `1` (i.e. first two qubits are either `00`, `01` or `10`),
-        and does nothing otherwise. This can be constructed as:
+       $$
+       (|00\rangle\langle 00| + |11\rangle\langle 11|) X +
+       (|01\rangle\langle 01| + |10\rangle\langle 10|) I
+       $$
 
-        >>> nand_control_values = cirq.SumOfProducts(((0, 0), (0, 1), (1, 0)))
-        >>> q0, q1, q2 = cirq.LineQubit.range(3)
-        >>> nand_cop = cirq.X(q2).controlled_by(q0, q1, control_values=nand_control_values)
+       flips the third qubit if the first two qubits are `00` or `11`, and does
+       nothing otherwise. This can be constructed as:
+
+       >>> xor_control_values = cirq.SumOfProducts(((0, 0), (1, 1)))
+       >>> q0, q1, q2 = cirq.LineQubit.range(3)
+       >>> xor_cop = cirq.X(q2).controlled_by(q0, q1, control_values=xor_control_values)
+
+    2) The operator
+
+       $$
+       (|00\rangle\langle 00| + |01\rangle\langle 01| + |10\rangle\langle 10|) X +
+       (|11\rangle\langle 11|) I
+       $$
+
+       flips the third qubit if the `nand` of first two qubits is `1`
+       (i.e. first two qubits are either `00`, `01` or `10`), and does nothing
+       otherwise. This can be constructed as:
+
+       >>> nand_control_values = cirq.SumOfProducts(((0, 0), (0, 1), (1, 0)))
+       >>> q0, q1, q2 = cirq.LineQubit.range(3)
+       >>> nand_cop = cirq.X(q2).controlled_by(q0, q1, control_values=nand_control_values)
     """
 
     def __init__(self, data: Collection[Sequence[int]], *, name: str | None = None):
         self._conjunctions: tuple[tuple[int, ...], ...] = tuple(
-            sorted(set(tuple(cv) for cv in data))
+            sorted({tuple(_control_value_to_int(v) for v in cv) for cv in data})
         )
         self._name = name
         if not len(self._conjunctions):

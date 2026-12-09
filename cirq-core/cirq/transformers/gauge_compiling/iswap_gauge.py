@@ -31,6 +31,7 @@ class RZRotation(Gauge):
     """Represents an ISWAP Gauge composed of Rz rotations.
 
     The gauge replaces an ISWAP gate with either
+
         0: ───Rz(t)──────iSwap───Rz(sgn*t)───
                             │
         1: ───Rz(-sgn*t)───iSwap───Rz(-t)───
@@ -41,7 +42,7 @@ class RZRotation(Gauge):
     def weight(self) -> float:
         return 2.0
 
-    def _rz(self, theta, sgn: int) -> ConstantGauge:
+    def _rz(self, theta, sgn: int | np.integer) -> ConstantGauge:
         """Returns an ISWAP Gauge composed of Rz rotations.
 
         0: ───Rz(theta)──────iSwap───Rz(sgn*theta)───
@@ -66,15 +67,20 @@ class RZRotation(Gauge):
 
 
 class XYRotation(Gauge):
-    """Represents an ISWAP Gauge composed of XY rotations.
+    r"""Represents an ISWAP Gauge composed of XY rotations.
 
     The gauge replaces an ISWAP gate with either
+
         0: ───XY(a)───iSwap───XY(b)───
                         │
         1: ───XY(b)───iSwap───XY(a)───
 
-    where a and b are uniformly sampled from [0, 2π) and XY is a single-qubit rotation defined as
-        XY(theta) = cos(theta) X + sin(theta) Y
+    where $a$ and $b$ are uniformly sampled from $[0, 2\pi)$ and XY is a single-qubit rotation
+    defined as
+
+    $$
+    \mathrm{XY}(\theta) = \cos(\theta) X + \sin(\theta) Y
+    $$
     """
 
     def weight(self) -> float:

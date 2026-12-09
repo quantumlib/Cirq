@@ -56,11 +56,11 @@ class Sampler(cirq.Sampler):
 
         Args:
             service: The service used to create this sample.
-            target: Where to run the job. Can be 'qpu' or 'simulator'. If this is not specified,
-                there must be a default target set on `service`.
-            seed: If the target is `simulation` the seed for generating results. If None, this
-                will be `np.random`, if an int, will be `np.random.RandomState(int)`, otherwise
-                must be a modulate similar to `np.random`.
+            target: Where to run the job, for example 'simulator' or 'qpu.forte-1'. If this is
+                not specified, there must be a default target set on `service`.
+            seed: If the target is `simulation` the seed for generating results. If None,
+                Cirq's default generator is used; if an int, `np.random.default_rng(int)` is
+                used; otherwise must be a `np.random.Generator` or `np.random.RandomState`.
             timeout_seconds: Length of time to wait for results. Default is specified in the job.
         """
         self._service = service
@@ -93,7 +93,7 @@ class Sampler(cirq.Sampler):
             Either a list of `cirq_ionq.QPUResult` or a list of `cirq_ionq.SimulatorResult`
             depending on whether the job was running on an actual quantum processor or a simulator.
         """
-        resolvers = [r for r in cirq.to_resolvers(params)]
+        resolvers = list(cirq.to_resolvers(params))
         jobs = [
             self._service.create_job(
                 circuit=cirq.resolve_parameters(program, resolver),

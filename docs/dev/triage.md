@@ -1,6 +1,6 @@
 # Cirq Triage
 
-Original RFC: [bit.do/cirq-triage](https://bit.do/cirq-triage)
+Original RFC: [goo.gle/cirq-rfc-triage](https://goo.gle/cirq-rfc-triage)
 
 ## **Objective**
 
@@ -14,7 +14,7 @@ The goals for this document are as follows:
 
 [Triage Party](https://github.com/google/triage-party) is a stateless web app to optimize issue and PR triage for large open-source projects using the GitHub API.
 
-Our deployed version is here (a static IP, domain request is in progress): [http://bit.do/cirq-triage-party](http://bit.do/cirq-triage-party)
+Our deployed version is here (a static IP, domain request is in progress): [goo.gle/cirq-triage-party](https://goo.gle/cirq-triage-party)
 
 [GitHub Actions](https://github.com/features/actions) is GitHub's workflow automation platform. We use it for continuous integration testing as well as for stale issue handling later described here.
 
@@ -86,7 +86,12 @@ Features and Bugs with no priority label on them will still be up for grabs for 
 
 ### Labels for feature area
 
-The goal of [feature area labels](https://github.com/quantumlib/Cirq/labels?q=area) are to enable easy filtering to certain areas. This can help during planning, exploring problematic areas, and finding duplicate issues. Multiple `area/*` labels can be added to a single issue.
+The goal of [feature area labels](https://github.com/quantumlib/Cirq/labels?q=area) is to enable
+easy filtering to certain areas.  This can help during planning, exploring problematic areas, and
+finding duplicate issues.  Multiple `area/*` labels can be added to a single issue or pull request.
+Some of these labels are applied automatically for pull requests according to the files
+they change.  The rules for such automatic labels are defined in [`.github/labeler.yaml`](
+https://github.com/quantumlib/Cirq/blob/main/.github/labeler.yaml).
 
 
 ### Signaling difficulty

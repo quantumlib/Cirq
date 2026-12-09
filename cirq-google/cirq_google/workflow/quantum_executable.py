@@ -30,10 +30,12 @@ class ExecutableSpec(metaclass=abc.ABCMeta):
     """Specification metadata about an executable.
 
     Subclasses should add problem-specific fields.
+
+    Attributes:
+        executable_family: A unique name to group executables.
     """
 
     executable_family: str = NotImplemented
-    """A unique name to group executables."""
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,7 @@ class BitstringsMeasurement:
     def _json_namespace_(cls) -> str:
         return 'cirq.google'
 
-    def _json_dict_(self):
+    def _json_dict_(self) -> dict[str, Any]:
         return cirq.dataclass_json_dict(self)
 
     def __repr__(self):
@@ -132,7 +134,7 @@ class QuantumExecutable:
     Attributes:
         circuit: A `cirq.Circuit` describing the quantum operations to execute.
         measurement: A description of the measurement properties or process.
-        params: An immutable `cirq.ParamResolver` (or similar type). It's representation is
+        params: An immutable `cirq.ParamResolver` (or similar type). Its representation is
             normalized to a tuple of key value pairs.
         spec: Optional `cg.ExecutableSpec` containing metadata about this executable that is not
             used by the quantum runtime, but will be forwarded to all downstream result objects.
@@ -162,7 +164,7 @@ class QuantumExecutable:
         """Initialize the quantum executable.
 
         The actual fields in this class are immutable, but we allow more liberal input types
-        which will be frozen in this __init__ method.
+        which will be frozen in this `__init__` method.
 
         Args:
             circuit: The circuit. This will be frozen before being set as an attribute.
@@ -208,7 +210,7 @@ class QuantumExecutable:
 
         # Hash may be expensive to compute, especially for large circuits.
         # This should be safe since this class should be immutable. This line will
-        # also check for hashibility of members at construction time.
+        # also check for hashability of members at construction time.
         object.__setattr__(self, '_hash', None)
         _ = hash(self)
 
@@ -219,9 +221,9 @@ class QuantumExecutable:
         return _compat.dataclass_repr(self, namespace='cirq_google')
 
     def __hash__(self) -> int:
-        if self._hash is None:  # type: ignore
+        if self._hash is None:  # type: ignore[attr-defined]
             object.__setattr__(self, '_hash', hash(dataclasses.astuple(self)))
-        return self._hash  # type: ignore
+        return self._hash  # type: ignore[attr-defined]
 
     def __getstate__(self) -> dict[str, Any]:
         # clear cached hash value when pickling, see #6674
@@ -235,7 +237,7 @@ class QuantumExecutable:
     def _json_namespace_(cls) -> str:
         return 'cirq.google'
 
-    def _json_dict_(self):
+    def _json_dict_(self) -> dict[str, Any]:
         return cirq.dataclass_json_dict(self)
 
 
@@ -282,9 +284,9 @@ class QuantumExecutableGroup:
         return _compat.dataclass_repr(self, namespace='cirq_google')
 
     def __hash__(self) -> int:
-        if self._hash is None:  # type: ignore
+        if self._hash is None:  # type: ignore[attr-defined]
             object.__setattr__(self, '_hash', hash(dataclasses.astuple(self)))
-        return self._hash  # type: ignore
+        return self._hash  # type: ignore[attr-defined]
 
     def __getstate__(self) -> dict[str, Any]:
         # clear cached hash value when pickling, see #6674

@@ -17,7 +17,7 @@ from __future__ import annotations
 import abc
 import enum
 from collections.abc import Mapping, Sequence
-from typing import Self, TYPE_CHECKING
+from typing import Any, Self, TYPE_CHECKING
 
 from cirq.value import digits, value_equality_attr
 
@@ -52,12 +52,12 @@ class ClassicalDataStoreReader(abc.ABC):
     @property
     @abc.abstractmethod
     def records(self) -> Mapping[cirq.MeasurementKey, list[tuple[int, ...]]]:
-        """Gets the a mapping from measurement key to measurement records."""
+        """Gets the mapping from measurement key to measurement records."""
 
     @property
     @abc.abstractmethod
     def channel_records(self) -> Mapping[cirq.MeasurementKey, list[int]]:
-        """Gets the a mapping from measurement key to channel measurement records."""
+        """Gets the mapping from measurement key to channel measurement records."""
 
     @abc.abstractmethod
     def get_int(self, key: cirq.MeasurementKey, index=-1) -> int:
@@ -152,11 +152,11 @@ class ClassicalDataDictionaryStore(ClassicalDataStore):
             _measurement_types = {}
             if _records:
                 _measurement_types.update(
-                    {k: MeasurementType.MEASUREMENT for k, v in _records.items()}
+                    dict.fromkeys(_records.keys(), MeasurementType.MEASUREMENT)
                 )
             if _channel_records:
                 _measurement_types.update(
-                    {k: MeasurementType.CHANNEL for k, v in _channel_records.items()}
+                    dict.fromkeys(_channel_records.keys(), MeasurementType.CHANNEL)
                 )
         if _records is None:
             _records = {}
@@ -175,22 +175,22 @@ class ClassicalDataDictionaryStore(ClassicalDataStore):
 
     @property
     def records(self) -> Mapping[cirq.MeasurementKey, list[tuple[int, ...]]]:
-        """Gets the a mapping from measurement key to measurement records."""
+        """Gets the mapping from measurement key to measurement records."""
         return self._records
 
     @property
     def channel_records(self) -> Mapping[cirq.MeasurementKey, list[int]]:
-        """Gets the a mapping from measurement key to channel measurement records."""
+        """Gets the mapping from measurement key to channel measurement records."""
         return self._channel_records
 
     @property
     def measured_qubits(self) -> Mapping[cirq.MeasurementKey, list[tuple[cirq.Qid, ...]]]:
-        """Gets the a mapping from measurement key to the qubits measured."""
+        """Gets the mapping from measurement key to the qubits measured."""
         return self._measured_qubits
 
     @property
     def measurement_types(self) -> Mapping[cirq.MeasurementKey, cirq.MeasurementType]:
-        """Gets the a mapping from measurement key to the measurement type."""
+        """Gets the mapping from measurement key to the measurement type."""
         return self._measurement_types
 
     def keys(self) -> tuple[cirq.MeasurementKey, ...]:
@@ -251,7 +251,7 @@ class ClassicalDataDictionaryStore(ClassicalDataStore):
             _measurement_types=self._measurement_types.copy(),
         )
 
-    def _json_dict_(self):
+    def _json_dict_(self) -> dict[str, Any]:
         return {
             'records': list(self.records.items()),
             'measured_qubits': list(self.measured_qubits.items()),

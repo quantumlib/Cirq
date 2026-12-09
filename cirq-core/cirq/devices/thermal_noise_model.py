@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 import sympy
@@ -84,10 +84,10 @@ def _lindbladian(left_op: np.ndarray) -> np.ndarray:
 def _kraus_ops_from_rates(
     flat_rates: tuple[float, ...], shape: tuple[int, int]
 ) -> Sequence[np.ndarray]:
-    """Generate kraus operators from an array of rates.
+    """Generate Kraus operators from an array of rates.
 
     Args:
-        flat_rates: A tuple of rates, flattened from a numpy array with:
+        flat_rates: A tuple of rates, flattened from a NumPy array with:
             flat_rates = tuple(rates.reshape(-1))
             This format is necessary to support caching of inputs.
         shape: The shape of flat_rates prior to flattening.
@@ -178,7 +178,7 @@ class ThermalNoiseModel(devices.NoiseModel):
         skip_measurements: bool = True,
         prepend: bool = False,
     ):
-        """Construct a ThermalNoiseModel data object.
+        r"""Construct a ThermalNoiseModel data object.
 
         Required Args:
             qubits: Set of all qubits in the system.
@@ -188,20 +188,20 @@ class ThermalNoiseModel(devices.NoiseModel):
         Optional Args:
             heat_rate_GHz: single number (units GHz) specifying heating rate,
                 either per qubit, or global value for all.
-                Given a rate gh, the Lindblad op will be sqrt(gh)*a^dag
-                (where a is annihilation), so that the heating Lindbladian is
-                gh(a^dag • a - 0.5{a*a^dag, •}).
+                Given a rate $g_h$, the Lindblad op will be $\sqrt{g_h} a^\dagger$
+                (where $a$ is annihilation), so that the heating Lindbladian is
+                $g_h (a^\dagger \rho a - 0.5 \{a a^\dagger, \rho\})$.
             cool_rate_GHz: single number (units GHz) specifying cooling rate,
                 either per qubit, or global value for all.
-                Given a rate gc, the Lindblad op will be sqrt(gc)*a
-                so that the cooling Lindbladian is gc(a • a^dag - 0.5{n, •})
-                This number is equivalent to 1/T1.
+                Given a rate $g_c$, the Lindblad op will be $\sqrt{g_c} a$
+                so that the cooling Lindbladian is $g_c (a \rho a^\dagger - 0.5 \{n, \rho\})$.
+                This number is equivalent to $1/T_1$.
             dephase_rate_GHz: single number (units GHz) specifying dephasing
                 rate, either per qubit, or global value for all.
-                Given a rate gd, Lindblad op will be sqrt(2*gd)*n where
-                n = a^dag * a, so that the dephasing Lindbladian is
-                2 * gd * (n • n - 0.5{n^2, •}).
-                This number is equivalent to 1/Tphi.
+                Given a rate $g_d$, Lindblad op will be $\sqrt{2 g_d} n$ where
+                $n = a^\dagger a$, so that the dephasing Lindbladian is
+                $2 g_d (n \rho n - 0.5 \{n^2, \rho\})$.
+                This number is equivalent to $1/T_\phi$.
             require_physical_tag: whether to only apply noise to operations
                 tagged with PHYSICAL_GATE_TAG.
             skip_measurements: whether to skip applying noise to measurements.
@@ -313,7 +313,7 @@ class ThermalNoiseModel(devices.NoiseModel):
         output = [moment, moment_module.Moment(noise_ops)]
         return output[::-1] if self._prepend else output
 
-    def _json_dict_(self) -> dict[str, object]:
+    def _json_dict_(self) -> dict[str, Any]:
         qubits = sorted(self.rate_matrix_GHz.keys())
 
         return {

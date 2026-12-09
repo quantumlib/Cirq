@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import reduce
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -49,7 +49,7 @@ class TwoQubitGateTabulationResult(NamedTuple):
     where U_target, U_base are 2-local and k_j are 1-local.
 
     Attributes:
-        base_gate: 4x4 unitary denoting U_base above.
+        base_gate_unitary: 4x4 unitary denoting U_base above.
         target_gate: 4x4 unitary denoting U_target above.
         local_unitaries: Sequence of 2-tuples
             $(k_{00}, k_{01}), (k_{10}, k_{11}) \ldots$ where
@@ -129,7 +129,7 @@ class TwoQubitGateTabulation:
 
         return TwoQubitGateTabulationResult(self.base_gate, unitary, tuple(out), actual, success)
 
-    def _json_dict_(self):
+    def _json_dict_(self) -> dict[str, Any]:
         return {
             'base_gate': self.base_gate.tolist(),
             'kak_vecs': self.kak_vecs.tolist(),
@@ -229,18 +229,20 @@ def _outer_locals_for_unitary(
     # kLt = kL kLb --> kL = kLt kLb^\dagger
     # kRt = kRb kR --> kR = kRb\dagger kRt
 
+    # distribute the overall global phase to the four 1-local unitaries
+    gpk = (target_decomp.global_phase * base_decomp.global_phase.conjugate()) ** 0.25
+
     # 0 and 1 are qubit indices.
     kLt0, kLt1 = target_decomp.single_qubit_operations_after
     kLb0, kLb1 = base_decomp.single_qubit_operations_after
-    kL = kLt0 @ kLb0.conj().T, kLt1 @ kLb1.conj().T
+    kL = gpk * kLt0 @ kLb0.conj().T, gpk * kLt1 @ kLb1.conj().T
 
     kRt0, kRt1 = target_decomp.single_qubit_operations_before
     kRb0, kRb1 = base_decomp.single_qubit_operations_before
-    kR = kRb0.conj().T @ kRt0, kRb1.conj().T @ kRt1
+    kR = gpk * kRb0.conj().T @ kRt0, gpk * kRb1.conj().T @ kRt1
 
     actual = np.kron(*kL) @ base
     actual = actual @ np.kron(*kR)
-    actual *= np.conj(target_decomp.global_phase)
 
     return kR, kL, actual
 
@@ -333,7 +335,10 @@ def two_qubit_gate_product_tabulation(
         sample_scaling: Relative number of random gate products to use in the
             tabulation. The total number of random local unitaries scales as
             ~ $max\_infidelity^{-3/2} * sample\_scaling$. Must be positive.
-        random_state: Random state or random state seed.
+        random_state: Seed or generator for sampling the random local
+            unitaries. If None, Cirq's default generator is used; if an
+            int, `np.random.default_rng(int)` is used; otherwise must be a
+            `np.random.Generator` or `np.random.RandomState`.
         allow_missed_points: If True, the tabulation is allowed to conclude
             even if not all points in the Weyl chamber are expected to be
             compilable using 2 or 3 base gates. Otherwise, an error is raised
@@ -347,7 +352,7 @@ def two_qubit_gate_product_tabulation(
         ValueError: If `allow_missing_points` is False and not all the points
             in the Weyl chamber are compilable using 2 or 3 base gates.
     """
-    rng = value.parse_random_state(random_state)
+    rng = value.parse_random_generator(random_state)
 
     assert 1 / 2 > max_infidelity > 0
     spacing = np.sqrt(max_infidelity / 3)

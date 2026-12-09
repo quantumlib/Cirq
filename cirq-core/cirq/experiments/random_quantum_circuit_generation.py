@@ -41,21 +41,21 @@ class GridInteractionLayer(Container[GridQubitPairT]):
     Layers of this type have two different basic structures,
     aligned:
 
-    *-* *-* *-*
-    *-* *-* *-*
-    *-* *-* *-*
-    *-* *-* *-*
-    *-* *-* *-*
-    *-* *-* *-*
+        *-* *-* *-*
+        *-* *-* *-*
+        *-* *-* *-*
+        *-* *-* *-*
+        *-* *-* *-*
+        *-* *-* *-*
 
     and staggered:
 
-    *-* *-* *-*
-    * *-* *-* *
-    *-* *-* *-*
-    * *-* *-* *
-    *-* *-* *-*
-    * *-* *-* *
+        *-* *-* *-*
+        * *-* *-* *
+        *-* *-* *-*
+        * *-* *-* *
+        *-* *-* *-*
+        * *-* *-* *
 
     Other variants are obtained by offsetting these lattices to the right by
     some number of columns, and/or transposing into the vertical orientation.
@@ -64,13 +64,13 @@ class GridInteractionLayer(Container[GridQubitPairT]):
     The 2x2 unit cells for the aligned and staggered versions of this layer
     are, respectively:
 
-    *-*
-    *-*
+        *-*
+        *-*
 
     and
 
-    *-*
-    * *-
+        *-*
+        * *-
 
     with left/top qubits at (0, 0) and (1, 0) in the aligned case, or
     (0, 0) and (1, 1) in the staggered case. Other variants have the same unit
@@ -173,7 +173,7 @@ def random_rotations_between_two_qubit_circuit(
     q1: cirq.Qid,
     depth: int,
     two_qubit_op_factory: Callable[
-        [cirq.Qid, cirq.Qid, np.random.RandomState], cirq.OP_TREE
+        [cirq.Qid, cirq.Qid, np.random.Generator], cirq.OP_TREE
     ] = lambda a, b, _: ops.CZPowGate()(a, b),
     single_qubit_gates: Sequence[cirq.Gate] = (
         ops.X**0.5,
@@ -200,7 +200,8 @@ def random_rotations_between_two_qubit_circuit(
         two_qubit_op_factory: A callable that returns a two-qubit operation.
             These operations will be generated with calls of the form
             `two_qubit_op_factory(q0, q1, prng)`, where `prng` is the
-            pseudorandom number generator.
+            pseudorandom number generator in the form of a
+            `np.random.Generator` object.
         single_qubit_gates: Single-qubit gates are selected randomly from this
             sequence. No qubit is acted upon by the same single-qubit gate in
             consecutive cycles. If only one choice of single-qubit gate is
@@ -211,7 +212,7 @@ def random_rotations_between_two_qubit_circuit(
         seed: A seed or random state to use for the pseudorandom number
             generator.
     """
-    prng = value.parse_random_state(seed)
+    prng = value.parse_random_generator(seed)
 
     circuit = circuits.Circuit()
     previous_single_qubit_layer = circuits.Moment()
@@ -258,7 +259,7 @@ def generate_library_of_2q_circuits(
         random_state: A random state or seed used to deterministically sample the random circuits.
         tags: Tags to add to the two qubit operations.
     """
-    rs = value.parse_random_state(random_state)
+    rs = value.parse_random_generator(random_state)
     exponents = np.linspace(0, 7 / 4, 8)
     single_qubit_gates = [
         ops.PhasedXZGate(x_exponent=0.5, z_exponent=z, axis_phase_exponent=a)
@@ -292,7 +293,7 @@ class CircuitLibraryCombination:
 
     `layer` is used for record-keeping. This is the GridInteractionLayer if using
     `get_random_combinations_for_device`, the Moment if using
-    `get_random_combinations_for_layer_circuit` and ommitted if using
+    `get_random_combinations_for_layer_circuit` and omitted if using
     `get_random_combinations_for_pairs`.
     """
 
@@ -339,11 +340,11 @@ def _get_random_combinations(
         returned list can be provided to `sample_2q_xeb_circuits` to efficiently
         sample parallel XEB circuits.
     """
-    rs = value.parse_random_state(random_state)
+    rs = value.parse_random_generator(random_state)
 
     combinations_by_layer = []
     for pairs, layer in pair_gen:
-        combinations = rs.randint(0, n_library_circuits, size=(n_combinations, len(pairs)))
+        combinations = rs.integers(0, n_library_circuits, size=(n_combinations, len(pairs)))
         combinations_by_layer.append(
             CircuitLibraryCombination(layer=layer, combinations=combinations, pairs=pairs)
         )
@@ -539,8 +540,9 @@ def random_rotations_between_grid_interaction_layers_circuit(
     qubits: Iterable[cirq.GridQubit],
     depth: int,
     *,  # forces keyword arguments
+    device_graph: nx.Graph | None = None,
     two_qubit_op_factory: Callable[
-        [cirq.GridQubit, cirq.GridQubit, np.random.RandomState], cirq.OP_TREE
+        [cirq.GridQubit, cirq.GridQubit, np.random.Generator], cirq.OP_TREE
     ] = lambda a, b, _: ops.CZPowGate()(a, b),
     pattern: Sequence[GridInteractionLayer] = GRID_STAGGERED_PATTERN,
     single_qubit_gates: Sequence[cirq.Gate] = (
@@ -566,6 +568,9 @@ def random_rotations_between_grid_interaction_layers_circuit(
     Args:
         qubits: The qubits to use.
         depth: The number of cycles.
+        device_graph: A graph whose edges specify the available two-qubit interactions. Only edges
+            between qubits in `qubits` are considered. If omitted, all pairs of adjacent grid
+            qubits are used.
         two_qubit_op_factory: A callable that returns a two-qubit operation.
             These operations will be generated with calls of the form
             `two_qubit_op_factory(q0, q1, prng)`, where `prng` is the
@@ -582,9 +587,19 @@ def random_rotations_between_grid_interaction_layers_circuit(
         seed: A seed or random state to use for the pseudorandom number
             generator.
     """
-    prng = value.parse_random_state(seed)
+    prng = value.parse_random_generator(seed)
     qubits = list(qubits)
-    coupled_qubit_pairs = _coupled_qubit_pairs(qubits)
+    if device_graph is None:
+        coupled_qubit_pairs = _coupled_qubit_pairs(qubits)
+    else:
+        qubit_set = set(qubits)
+        coupled_qubit_pairs = sorted(
+            {
+                tuple(sorted((a, b)))
+                for a, b in device_graph.edges
+                if a in qubit_set and b in qubit_set and a != b
+            }
+        )
 
     circuit = circuits.Circuit()
     previous_single_qubit_layer = circuits.Moment()
@@ -628,7 +643,7 @@ class _RandomSingleQubitLayerFactory:
         self,
         qubits: Sequence[cirq.Qid],
         single_qubit_gates: Sequence[cirq.Gate],
-        prng: np.random.RandomState,
+        prng: np.random.Generator,
     ) -> None:
         self.qubits = qubits
         self.single_qubit_gates = single_qubit_gates
@@ -638,9 +653,11 @@ class _RandomSingleQubitLayerFactory:
         def random_gate(qubit: cirq.Qid) -> cirq.Gate:
             excluded_op = previous_single_qubit_layer.operation_at(qubit)
             excluded_gate = excluded_op.gate if excluded_op is not None else None
-            g = self.single_qubit_gates[self.prng.randint(0, len(self.single_qubit_gates))]
+            g = self.single_qubit_gates[int(self.prng.integers(0, len(self.single_qubit_gates)))]
             while g is excluded_gate:
-                g = self.single_qubit_gates[self.prng.randint(0, len(self.single_qubit_gates))]
+                g = self.single_qubit_gates[
+                    int(self.prng.integers(0, len(self.single_qubit_gates)))
+                ]
             return g
 
         return circuits.Moment(random_gate(q).on(q) for q in self.qubits)
@@ -658,7 +675,7 @@ _SingleQubitLayerFactory = _FixedSingleQubitLayerFactory | _RandomSingleQubitLay
 
 
 def _single_qubit_gates_arg_to_factory(
-    single_qubit_gates: Sequence[cirq.Gate], qubits: Sequence[cirq.Qid], prng: np.random.RandomState
+    single_qubit_gates: Sequence[cirq.Gate], qubits: Sequence[cirq.Qid], prng: np.random.Generator
 ) -> _SingleQubitLayerFactory:
     """Parse the `single_qubit_gates` argument for circuit generation functions.
 
@@ -667,7 +684,7 @@ def _single_qubit_gates_arg_to_factory(
     in the previous layer. This check is done by gate identity, not equality.
     """
     if len(set(single_qubit_gates)) == 1:
-        return _FixedSingleQubitLayerFactory({q: single_qubit_gates[0] for q in qubits})
+        return _FixedSingleQubitLayerFactory(dict.fromkeys(qubits, single_qubit_gates[0]))
 
     return _RandomSingleQubitLayerFactory(qubits, single_qubit_gates, prng)
 
@@ -675,10 +692,10 @@ def _single_qubit_gates_arg_to_factory(
 def _two_qubit_layer(
     coupled_qubit_pairs: list[GridQubitPairT],
     two_qubit_op_factory: Callable[
-        [cirq.GridQubit, cirq.GridQubit, np.random.RandomState], cirq.OP_TREE
+        [cirq.GridQubit, cirq.GridQubit, np.random.Generator], cirq.OP_TREE
     ],
     layer: GridInteractionLayer,
-    prng: np.random.RandomState,
+    prng: np.random.Generator,
 ) -> Iterator[cirq.OP_TREE]:
     for a, b in coupled_qubit_pairs:
         if (a, b) in layer or (b, a) in layer:

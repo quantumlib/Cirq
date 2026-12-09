@@ -35,11 +35,11 @@ class SuperconductingQubitsNoiseProperties(devices.NoiseProperties, abc.ABC):
 
     Args:
         gate_times_ns: dict[type, float] of gate types to their duration on
-            quantum hardware. Used with t(1|phi)_ns to specify thermal noise.
+            quantum hardware. Used with `t(1|phi)_ns` to specify thermal noise.
         t1_ns: dict[cirq.Qid, float] of qubits to their T_1 time, in ns.
         tphi_ns: dict[cirq.Qid, float] of qubits to their T_phi time, in ns.
         readout_errors: dict[cirq.Qid, list[float]] of qubits to their readout
-            errors in matrix form: [P(read |1> from |0>), P(read |0> from |1>)].
+            errors in matrix form: [P(read |1⟩ from |0⟩), P(read |0⟩ from |1⟩)].
             Used to prepend amplitude damping errors to measurements.
         gate_pauli_errors: dict of noise_utils.OpIdentifiers (a gate and the qubits it
             targets) to the Pauli error for that operation. Used to construct
@@ -171,7 +171,7 @@ class SuperconductingQubitsNoiseProperties(devices.NoiseProperties, abc.ABC):
             if p_error > 0
         }
 
-        # This adds per-qubit pauli error after ops on those qubits.
+        # This adds per-qubit Pauli error after ops on those qubits.
         noise_models.append(devices.InsertionNoiseModel(ops_added=added_pauli_errors))
 
         # This adds per-qubit measurement error BEFORE measurement on those qubits.

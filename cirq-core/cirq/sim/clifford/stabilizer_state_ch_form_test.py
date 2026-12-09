@@ -19,8 +19,8 @@ import pytest
 
 import cirq
 
-# TODO: This and clifford tableau need tests.
-# Github issue: https://github.com/quantumlib/Cirq/issues/3021
+# TODO: This and Clifford tableau need tests.
+# GitHub issue: https://github.com/quantumlib/Cirq/issues/3021
 
 
 def test_initial_state() -> None:
@@ -35,7 +35,7 @@ def test_initial_state() -> None:
 
 
 def test_run() -> None:
-    (q0, q1, q2) = (cirq.LineQubit(0), cirq.LineQubit(1), cirq.LineQubit(2))
+    q0, q1, q2 = (cirq.LineQubit(0), cirq.LineQubit(1), cirq.LineQubit(2))
 
     """
     0: ───H───@───────────────X───M───────────
@@ -44,12 +44,12 @@ def test_run() -> None:
                   │                   │
     2: ───────────X───M───────────────@───────
 
-    After the third moment, before the measurement, the state is |000> + |111>.
+    After the third moment, before the measurement, the state is |000⟩ + |111⟩.
     After measurement of q2, q0 and q1 both get a bit flip, so the q0
     measurement always yields opposite of the q2 measurement. q1 has an
     additional controlled not from q2, making it yield 1 always when measured.
     If there were no measurements in the circuit, the final state would be
-    |110> + |011>.
+    |110⟩ + |011⟩.
     """
     circuit = cirq.Circuit(
         cirq.H(q0),

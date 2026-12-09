@@ -2,8 +2,9 @@
 
 As mentioned in [CONTRIBUTING.md](https://github.com/quantumlib/Cirq/blob/main/CONTRIBUTING.md) we use use [Pylint](https://pylint.pycqa.org/)
 to check for style violations.  Pylint attempts to enforce styles in
-[PEP 8](https://www.python.org/dev/peps/pep-0008/). To see which lint checks we enforce, see the
-[dev_tools/conf/.pylintrc](https://github.com/quantumlib/Cirq/blob/main/dev_tools/conf/.pylintrc) file.
+[PEP 8](https://www.python.org/dev/peps/pep-0008/). To see which lint checks we enforce,
+see the `[tool.pylint.messages_control]` section in the
+[pyproject.toml](https://github.com/quantumlib/Cirq/blob/main/pyproject.toml) file.
 
 Here we include some extra style guidelines.
 
@@ -53,8 +54,9 @@ For Cirq code that is outside of the core and does not appear at the `cirq` modu
 for example work in `contrib`, one should use the highest level possible for test code
 ```python
 import cirq
-from cirq import contrib
-contrib.circuit_to_latex_using_qcircuit(cirq.Circuit())
+from cirq.contrib import quirk
+quirk.circuit_to_quirk_url(cirq.Circuit(cirq.X(cirq.q(0))))
+# avoid deeper `quirk.export_to_quirk.circuit_to_quirk_url()`
 ```
 
 Of course, if this import style fundamentally cannot be used, do not let this

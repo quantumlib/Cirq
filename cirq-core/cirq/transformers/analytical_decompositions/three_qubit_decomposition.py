@@ -120,8 +120,8 @@ def _two_qubit_multiplexor_to_ops(
     atol: float = 1e-8,
 ) -> tuple[np.ndarray | None, list[ops.Operation]]:
     r"""Converts a two qubit double multiplexor to circuit.
-    Input: U_1 ⊕ U_2, with select qubit a (i.e. a = |0> => U_1(b,c),
-    a = |1> => U_2(b,c).
+    Input: U_1 ⊕ U_2, with select qubit a (i.e. a = |0⟩ => U_1(b,c),
+    a = |1⟩ => U_2(b,c).
 
     We want this:
         $$
@@ -152,8 +152,8 @@ def _two_qubit_multiplexor_to_ops(
         q0: first qubit
         q1: second qubit
         q2: third qubit
-        u1: two-qubit operation on b,c for a = |0>
-        u2: two-qubit operation on b,c for a = |1>
+        u1: two-qubit operation on b,c for a = |0⟩
+        u2: two-qubit operation on b,c for a = |1⟩
         shift_left: return the extracted diagonal or not
         diagonal: an incoming diagonal to be merged with
         atol: the absolute tolerance for the two-qubit sub-decompositions.
@@ -225,11 +225,10 @@ def _optimize_multiplexed_angles_circuit(operations: Sequence[ops.Operation]):
         if num_czs == 4:
             operations = operations[:1]
             break
-        elif num_czs == 3:
-            operations = operations[:i] + [operations[i + 1]] + operations[i + 3 :]
+        if num_czs == 3:
+            operations = [*operations[:i], operations[i + 1], *operations[i + 3 :]]
             break
-        else:
-            i += 1
+        i += 1
     return operations
 
 
@@ -254,14 +253,14 @@ def _multiplexed_angles(theta: Sequence[float] | np.ndarray) -> np.ndarray:
     """Calculates the angles for a 4-way multiplexed rotation.
 
     For example, if we want rz(theta[i]) if the select qubits are in state
-    |i>, then, multiplexed_angles returns a[i] that can be used in a circuit
+    |i⟩, then, multiplexed_angles returns a[i] that can be used in a circuit
     similar to this:
 
-    ---rz(a[0])-X---rz(a[1])--X--rz(a[2])-X--rz(a[3])--X
-                |             |           |            |
-    ------------@-------------|-----------@------------|
-                              |                        |
-    --------------------------@------------------------@
+        ---rz(a[0])-X---rz(a[1])--X--rz(a[2])-X--rz(a[3])--X
+                    |             |           |            |
+        ------------@-------------|-----------@------------|
+                                  |                        |
+        --------------------------@------------------------@
 
     Args:
         theta: the desired angles for each basis state of the select qubits

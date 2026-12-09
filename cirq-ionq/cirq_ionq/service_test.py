@@ -29,20 +29,25 @@ import cirq_ionq as ionq
 
 
 @pytest.mark.parametrize(
-    'target,expected_results', [('qpu', [[0], [1], [1], [1]]), ('simulator', [[1], [0], [1], [1]])]
+    'target,results,expected_results',
+    [
+        ('qpu', {'0': '0.25', '1': '0.75'}, [[0], [1], [1], [1]]),
+        ('simulator', {'0': '0', '1': '1'}, [[1], [1], [1], [1]]),
+    ],
 )
-def test_service_run(target, expected_results):
+def test_service_run(target, results, expected_results):
     service = ionq.Service(remote_host='http://example.com', api_key='key')
     mock_client = mock.MagicMock()
     mock_client.create_job.return_value = {'id': 'job_id', 'status': 'ready'}
     mock_client.get_job.return_value = {
         'id': 'job_id',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'backend': target,
         'metadata': {'shots': '4', 'measurement0': f'a{chr(31)}0'},
         'stats': {'qubits': '1'},
     }
-    mock_client.get_results.return_value = {'0': '0.25', '1': '0.75'}
+    mock_client.get_results.return_value = results
     service._client = mock_client
 
     a = sympy.Symbol('a')
@@ -64,33 +69,31 @@ def test_service_run(target, expected_results):
 
 
 @pytest.mark.parametrize(
-    'target,expected_results1,expected_results2',
+    'target,results_a,expected_results1,expected_results2',
     [
-        ('qpu', [[0], [1], [1], [1]], [[1], [1], [1], [1]]),
-        ('simulator', [[1], [0], [1], [1]], [[1], [1], [1], [1]]),
+        ('qpu', {'0': '0.25', '1': '0.75'}, [[0], [1], [1], [1]], [[1], [1], [1], [1]]),
+        ('simulator', {'0': '1', '1': '0'}, [[0], [0], [0], [0]], [[1], [1], [1], [1]]),
     ],
 )
-def test_service_run_batch(target, expected_results1, expected_results2):
+def test_service_run_batch(target, results_a, expected_results1, expected_results2):
     service = ionq.Service(remote_host='http://example.com', api_key='key')
     mock_client = mock.MagicMock()
     mock_client.create_job.return_value = {'id': 'job_id', 'status': 'ready'}
     mock_client.get_job.return_value = {
         'id': 'job_id',
         'status': 'completed',
+        'type': 'ionq.multi-circuit.v1',
         'backend': target,
         'metadata': {
             'shots': '4',
-            'measurements': (
-                "[{\"measurement0\": \"a\\u001f0\"}, {\"measurement0\": \"b\\u001f0\"}]"
+            'measurements': json.dumps(
+                [{"measurement0": f"a{chr(31)}0"}, {"measurement0": f"b{chr(31)}0"}]
             ),
-            'qubit_numbers': '[1, 1]',
+            'qubit_numbers': json.dumps([1, 1]),
         },
         'stats': {'qubits': '1'},
     }
-    mock_client.get_results.return_value = {
-        "xxx": {'0': '0.25', '1': '0.75'},
-        "yyy": {'0': '0', '1': '1'},
-    }
+    mock_client.get_results.return_value = {"xxx": results_a, "yyy": {'0': '0', '1': '1'}}
     service._client = mock_client
 
     a = sympy.Symbol('a')
@@ -115,8 +118,10 @@ def test_service_run_batch(target, expected_results1, expected_results2):
     # Serialization induces a float, so we don't validate full circuit.
     assert create_job_kwargs['serialized_program'].input['qubits'] == 1
     assert create_job_kwargs['serialized_program'].metadata == {
-        'measurements': "[{\"measurement0\": \"a\\u001f0\"}, {\"measurement0\": \"b\\u001f0\"}]",
-        'qubit_numbers': '[1, 1]',
+        'measurements': json.dumps(
+            [{"measurement0": f"a{chr(31)}0"}, {"measurement0": f"b{chr(31)}0"}]
+        ),
+        'qubit_numbers': json.dumps([1, 1]),
     }
     assert create_job_kwargs['repetitions'] == 4
     assert create_job_kwargs['target'] == target
@@ -130,6 +135,7 @@ def test_sampler():
     job_dict = {
         'id': '1',
         'status': 'completed',
+        'type': 'ionq.circuit.v1',
         'stats': {'qubits': '1'},
         'backend': 'qpu',
         'metadata': {'shots': 4, 'measurement0': f'a{chr(31)}0'},
@@ -199,9 +205,9 @@ def test_service_get_current_calibration():
     mock_client.get_current_calibration.return_value = calibration_dict
     service._client = mock_client
 
-    cal = service.get_current_calibration()
+    cal = service.get_current_calibration(target='qpu.forte-1')
     assert cal.num_qubits() == 11
-    mock_client.get_current_calibration.assert_called_once()
+    mock_client.get_current_calibration.assert_called_once_with(target='qpu.forte-1')
 
 
 def test_service_list_calibrations():
@@ -213,10 +219,14 @@ def test_service_list_calibrations():
     start = datetime.datetime.fromtimestamp(1284286794, datetime.UTC)
     end = datetime.datetime.fromtimestamp(1284286795, datetime.UTC)
 
-    listed_calibrations = service.list_calibrations(start=start, end=end, limit=10, batch_size=2)
+    listed_calibrations = service.list_calibrations(
+        start=start, end=end, limit=10, target='qpu.forte-1'
+    )
     assert listed_calibrations[0].num_qubits() == 1
     assert listed_calibrations[1].num_qubits() == 2
-    mock_client.list_calibrations.assert_called_with(start=start, end=end, limit=10, batch_size=2)
+    mock_client.list_calibrations.assert_called_with(
+        start=start, end=end, limit=10, target='qpu.forte-1'
+    )
 
 
 @mock.patch.dict(os.environ, {'IONQ_API_KEY': 'tomyheart'})
@@ -346,11 +356,12 @@ def test_run_batch_preserves_order(target):
     client.get_job.return_value = {
         "id": "job_id",
         "status": "completed",
+        "type": "ionq.multi-circuit.v1",
         "backend": target,
         "qubits": "1",
         "metadata": {
             "shots": "1",
-            "measurements": json.dumps([{"measurement0": f"{k}\u001f0"} for k in keys]),
+            "measurements": json.dumps([{"measurement0": f"{k}{chr(31)}0"} for k in keys]),
             "qubit_numbers": json.dumps([1, 1, 1]),
         },
     }
@@ -391,6 +402,17 @@ def test_service_run_seed():
         mock_simulator_result.to_cirq_result.assert_called_once()
         kwargs = mock_simulator_result.to_cirq_result.call_args[1]
         assert kwargs['seed'] == 123
+
+        service.sampler(target='simulator', seed=456).run(circuit, repetitions=1)
+        kwargs = mock_simulator_result.to_cirq_result.call_args[1]
+        assert kwargs['seed'] == 456
+
+    # The same holds for service.run_batch
+    with mock.patch.object(service, 'create_batch_job', return_value=mock_job):
+        service.run_batch([circuit], repetitions=1, target='simulator', seed=789)
+
+        kwargs = mock_simulator_result.to_cirq_result.call_args[1]
+        assert kwargs['seed'] == 789
 
 
 def test_service_run_returns_list_defensive():

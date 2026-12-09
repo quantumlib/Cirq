@@ -21,6 +21,7 @@ from typing import Any, TYPE_CHECKING, Union
 
 import numpy as np
 import sympy
+from scipy import sparse
 from sympy.logic.boolalg import And, Not, Or, Xor
 
 from cirq import linalg, protocols, qis, value
@@ -32,8 +33,6 @@ from cirq.ops.projector import ProjectorString
 from cirq.value.linear_dict import _format_terms
 
 if TYPE_CHECKING:
-    from scipy.sparse import csr_matrix
-
     import cirq
 
 UnitPauliStringT = frozenset[tuple[raw_types.Qid, pauli_gates.Pauli]]
@@ -48,18 +47,20 @@ document(
 
 
 class LinearCombinationOfGates(value.LinearDict[raw_types.Gate]):
-    """Represents linear operator defined by a linear combination of gates.
+    r"""Represents linear operator defined by a linear combination of gates.
 
-    Suppose G1, G2, ..., Gn are gates and b1, b2, ..., bn are complex
+    Suppose $G_1, G_2, \ldots, G_n$ are gates and $b_1, b_2, \ldots, b_n$ are complex
     numbers. Then
 
         LinearCombinationOfGates({G1: b1, G2: b2, ..., Gn: bn})
 
     represents the linear operator
 
-        A = b1 G1 + b2 G2 + ... + bn Gn
+    $$
+    A = b_1 G_1 + b_2 G_2 + \cdots + b_n G_n
+    $$
 
-    Note that A may not be unitary or even normal.
+    Note that $A$ may not be unitary or even normal.
 
     Rather than creating LinearCombinationOfGates instance explicitly, one may
     use overloaded arithmetic operators. For example,
@@ -187,11 +188,12 @@ class LinearCombinationOfGates(value.LinearDict[raw_types.Gate]):
 
 
 class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
-    """Represents operator defined by linear combination of gate operations.
+    r"""Represents operator defined by linear combination of gate operations.
 
-    If G1, ..., Gn are gate operations, {q1_1, ..., q1_k1}, {q2_1, ..., q2_k2},
-    ..., {qn_1, ..., qn_kn} are (not necessarily disjoint) sets of qubits and
-    b1, b2, ..., bn are complex numbers, then
+    If $G_1, \ldots, G_n$ are gate operations,
+    $\{q_{1,1}, \ldots, q_{1,k_1}\}$, $\{q_{2,1}, \ldots, q_{2,k_2}\}$, $\ldots$,
+    $\{q_{n,1}, \ldots, q_{n,k_n}\}$ are (not necessarily disjoint) sets of qubits
+    and $b_1, b_2, \ldots, b_n$ are complex numbers, then
 
         LinearCombinationOfOperations({
             G1(q1_1, ..., q1_k1): b1,
@@ -201,13 +203,15 @@ class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
 
     represents the linear operator
 
-        A = b1 G1(q1_1, ..., q1_k1) +
-          + b2 G2(q2_1, ..., q2_k2) +
-          + ... +
-          + bn Gn(qn_1, ..., qn_kn)
+    $$
+    A = b_1 G_1(q_{1,1}, \ldots, q_{1,k_1}) +
+      b_2 G_2(q_{2,1}, \ldots, q_{2,k_2}) +
+      \cdots +
+      b_n G_n(q_{n,1}, \ldots, q_{n,k_n})
+    $$
 
     where in each term qubits not explicitly listed are assumed to be acted on
-    by the identity operator. Note that A may not be unitary or even normal.
+    by the identity operator. Note that $A$ may not be unitary or even normal.
     """
 
     def __init__(self, terms: Mapping[raw_types.Operation, cirq.TParamValComplex]) -> None:
@@ -227,8 +231,7 @@ class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
         """Returns qubits acted on self."""
         if not self:
             return ()
-        qubit_sets = [set(op.qubits) for op in self.keys()]
-        all_qubits = set.union(*qubit_sets)
+        all_qubits = set().union(*(op.qubits for op in self.keys()))
         return tuple(sorted(all_qubits))
 
     def __pow__(self, exponent: int) -> LinearCombinationOfOperations:
@@ -360,7 +363,8 @@ class PauliSum:
 
     Under the hood, this class is backed by a LinearDict with coefficient-less
     PauliStrings as keys. PauliStrings are reconstructed on-the-fly during
-    iteration.
+    iteration.  Note the ordering of Pauli gates and qubits in such reconstructed
+    strings may differ from the order in PauliStrings that were combined in PauliSum.
 
     PauliSums can be constructed explicitly:
 
@@ -482,8 +486,8 @@ class PauliSum:
         quantum computing" by Stuart Hadfield, https://arxiv.org/abs/1804.09130
 
         Args:
-            boolean_expr: A Sympy expression containing symbols and Boolean operations
-            qubit_map: map of string (boolean variable name) to qubit.
+            boolean_expr: A SymPy expression containing symbols and Boolean operations
+            qubit_map: map of string (Boolean variable name) to qubit.
 
         Return:
             The PauliSum that represents the Boolean expression.
@@ -589,6 +593,50 @@ class PauliSum:
             result += coeff * op.matrix(qubits)
         return result
 
+    def sparse_matrix(self, qubits: Iterable[raw_types.Qid] | None = None) -> sparse.csr_matrix:
+        """Returns the sparse matrix of this `PauliSum` in the computational basis of the qubits.
+
+        For each term we build the sparse matrix via direct bit-manipulation
+        (see `PauliString.sparse_matrix`) and collect its non-zero entries as
+        COO (COOrdinate) triplets (data, row, col).  All triplets are
+        concatenated and a single sparse matrix is built at the end, avoiding
+        the overhead of adding sparse matrices term-by-term.
+
+        Args:
+            qubits: Ordered collection of qubits that determine the subspace
+                in which the matrix representation of the Pauli sum is to
+                be computed. If none is provided the default ordering of
+                `self.qubits` is used.  Qubits present in `qubits` but absent from
+                `self.qubits` are acted on by the identity.
+
+        Returns:
+            A `scipy.sparse.csr_matrix` representing the Pauli sum.
+        """
+        qubits = self.qubits if qubits is None else tuple(qubits)
+        num_qubits = len(qubits)
+        dim = 2**num_qubits
+        all_data: list[np.ndarray] = []
+        all_rows: list[np.ndarray] = []
+        all_cols: list[np.ndarray] = []
+
+        for vec, coeff in self._linear_dict.items():
+            op = _pauli_string_from_unit(vec)
+            term = coeff * op.sparse_matrix(qubits)
+            coo = term.tocoo()
+            all_data.append(coo.data)
+            all_rows.append(coo.row)
+            all_cols.append(coo.col)
+
+        if not all_data:
+            return sparse.csr_matrix((dim, dim), dtype=np.complex128)
+
+        data = np.concatenate(all_data)
+        rows = np.concatenate(all_rows)
+        cols = np.concatenate(all_cols)
+        result = sparse.coo_matrix((data, (rows, cols)), shape=(dim, dim)).tocsr()
+        result.eliminate_zeros()
+        return result
+
     def _has_unitary_(self) -> bool:
         return linalg.is_unitary(self.matrix())
 
@@ -598,11 +646,11 @@ class PauliSum:
             return m
         raise ValueError(f'{self} is not unitary')
 
-    def _json_dict_(self):
+    def _json_dict_(self) -> dict[str, Any]:
         def key_json(k: UnitPauliStringT):
             return [list(e) for e in sorted(k)]
 
-        return {'items': list((key_json(k), v) for k, v in self._linear_dict.items())}
+        return {'items': [(key_json(k), v) for k, v in self._linear_dict.items()]}
 
     @classmethod
     def _from_json_dict_(cls, items, **kwargs):
@@ -649,7 +697,7 @@ class PauliSum:
 
         # TODO: Avoid enforce specific complex type. This is necessary to
         # prevent an `apply_unitary` bug.
-        # Github issue: https://github.com/quantumlib/Cirq/issues/2041
+        # GitHub issue: https://github.com/quantumlib/Cirq/issues/2041
         if state_vector.dtype.kind != 'c':
             raise TypeError("Input state dtype must be np.complex64 or np.complex128")
 
@@ -927,8 +975,8 @@ class ProjectorSum:
     def copy(self) -> ProjectorSum:
         return ProjectorSum(self._linear_dict.copy())
 
-    def matrix(self, projector_qids: Iterable[raw_types.Qid] | None = None) -> csr_matrix:
-        """Returns the matrix of self in computational basis of qubits.
+    def matrix(self, projector_qids: Iterable[raw_types.Qid] | None = None) -> sparse.csr_matrix:
+        """Returns the matrix of self in the computational basis of the qubits.
 
         Args:
             projector_qids: Ordered collection of qubits that determine the subspace in which the

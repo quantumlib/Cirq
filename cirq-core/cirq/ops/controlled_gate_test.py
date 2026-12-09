@@ -133,7 +133,7 @@ def test_init2() -> None:
     with pytest.raises(ValueError, match='Cannot control measurement'):
         cirq.ControlledGate(cirq.MeasurementGate(1))
     with pytest.raises(ValueError, match='Cannot control channel'):
-        cirq.ControlledGate(cirq.PhaseDampingChannel(1))
+        cirq.ControlledGate(cirq.AmplitudeDampingChannel(1))
 
     gate = cirq.ControlledGate(cirq.Z, 1)
     assert gate.sub_gate is cirq.Z
@@ -588,7 +588,7 @@ def test_parameterizable(resolve_fn) -> None:
     assert resolve_fn(cya, cirq.ParamResolver({'a': 1})) == cy
 
     cchan = cirq.ControlledGate(
-        cirq.RandomGateChannel(sub_gate=cirq.PhaseDampingChannel(0.1), probability=a)
+        cirq.RandomGateChannel(sub_gate=cirq.AmplitudeDampingChannel(0.1), probability=a)
     )
     with pytest.raises(ValueError, match='Cannot control channel'):
         resolve_fn(cchan, cirq.ParamResolver({'a': 0.1}))
@@ -713,7 +713,7 @@ def test_circuit_diagram_sum_of_products() -> None:
 class MockGate(cirq.testing.TwoQubitGate):
     def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> cirq.CircuitDiagramInfo:
         self.captured_diagram_args = args
-        return cirq.CircuitDiagramInfo(wire_symbols=tuple(['M1', 'M2']), exponent=1, connected=True)
+        return cirq.CircuitDiagramInfo(wire_symbols=('M1', 'M2'), exponent=1, connected=True)
 
     def _has_unitary_(self):
         return True
@@ -770,8 +770,9 @@ def test_str() -> None:
     assert str(C2Restricted) == 'C2Restricted'
 
 
-def test_controlled_mixture() -> None:
-    c_yes = cirq.ControlledGate(sub_gate=cirq.phase_flip(0.25), num_controls=1)
+@pytest.mark.parametrize('sub_gate', [cirq.phase_flip(0.25), cirq.phase_damp(0.75)])
+def test_controlled_mixture(sub_gate) -> None:
+    c_yes = cirq.ControlledGate(sub_gate=sub_gate, num_controls=1)
     assert cirq.has_mixture(c_yes)
     assert cirq.approx_eq(cirq.mixture(c_yes), [(0.75, np.eye(4)), (0.25, cirq.unitary(cirq.CZ))])
 
@@ -829,7 +830,7 @@ def test_controlled_phase_extracted_before_decomposition(gate_type, test_shift) 
     np.testing.assert_approx_equal(z.exponent, test_shift)
     assert z.global_shift == 0
 
-    # Sanity check that the decomposition is equivalent
+    # Check that the decomposition is equivalent
     np.testing.assert_allclose(
         cirq.unitary(cirq.Circuit(shifted_decomposition)), cirq.unitary(shifted_op), atol=1e-10
     )

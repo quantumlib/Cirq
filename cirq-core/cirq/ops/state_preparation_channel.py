@@ -98,13 +98,14 @@ class StatePreparationChannel(raw_types.Gate):
     def _kraus_(self) -> Iterable[np.ndarray]:
         """Returns the Kraus operator for this gate
 
-        The Kraus Operator is |Psi><i| for all |i>, where |Psi> is the target state.
-        This allows is to take any input state to the target state.
+        The Kraus Operator is |Psi⟩⟨i| for all |i⟩, where |Psi⟩ is the target state.
+        This allows us to take any input state to the target state.
         The operator satisfies the completeness relation Sum(E^ E) = I.
         """
-        operator = np.zeros(shape=(2**self._num_qubits,) * 3, dtype=np.complex128)
-        for i in range(len(operator)):
-            operator[i, :, i] = self._state
+        N = 2**self._num_qubits
+        operator = np.zeros(shape=(N, N, N), dtype=self._state.dtype)
+        idx = np.arange(N)
+        operator[idx, :, idx] = self._state
         return operator
 
     def __repr__(self) -> str:

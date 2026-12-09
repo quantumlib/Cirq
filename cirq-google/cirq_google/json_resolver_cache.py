@@ -30,10 +30,10 @@ if TYPE_CHECKING:
 
 @functools.lru_cache()
 def _class_resolver_dictionary() -> dict[str, ObjectFactory]:
-    def _old_xmon(*args, **kwargs):
+    def _old_xmon(*args, **kwargs):  # pragma: no cover
         d_type = kwargs['constant']
         warnings.warn(
-            f'Attempted to json load a {d_type} Device.'
+            f'Attempted to json load a {d_type} Device. '
             'These devices were removed in Cirq v0.15 and are no '
             'longer supported. Please update device usage to a '
             'supported device or downgrade your Cirq installation.'
@@ -59,11 +59,17 @@ def _class_resolver_dictionary() -> dict[str, ObjectFactory]:
         'SycamoreGate': cirq_google.SycamoreGate,
         'WaitGateWithUnit': cirq_google.WaitGateWithUnit,
         'WillowGate': cirq_google.WillowGate,
+        'LZSResetViaResonator': cirq_google.LZSResetViaResonator,
+        'LeakageISWAP': cirq_google.LeakageISWAP,
+        'MultilevelResetViaResonator': cirq_google.MultilevelResetViaResonator,
+        'MultiStepMultiLevelReset': cirq_google.MultiStepMultiLevelReset,
         # cirq_google.GateTabulation has been removed and replaced by cirq.TwoQubitGateTabulation.
         'GateTabulation': TwoQubitGateTabulation,
         'PhysicalZTag': cirq_google.PhysicalZTag,
+        'NoSyncTag': cirq_google.NoSyncTag,
         'FSimGateFamily': cirq_google.FSimGateFamily,
         'FSimViaModelTag': cirq_google.FSimViaModelTag,
+        'TwoPulseFSimTag': cirq_google.TwoPulseFSimTag,
         'SycamoreTargetGateset': cirq_google.SycamoreTargetGateset,
         'cirq.google.BitstringsMeasurement': cirq_google.BitstringsMeasurement,
         'cirq.google.QuantumExecutable': cirq_google.QuantumExecutable,

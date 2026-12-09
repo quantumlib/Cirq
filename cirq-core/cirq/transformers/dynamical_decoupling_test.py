@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 
 import cirq
-from cirq import add_dynamical_decoupling, CNOT, CZ, CZPowGate, H, X, Y, Z
+from cirq import add_dynamical_decoupling, CNOT, CZ, CZPowGate, H, I, measure, X, Y, Z
 from cirq.transformers.dynamical_decoupling import _CellType, _Grid
 
 
@@ -53,6 +53,22 @@ def assert_dd(
         {q: q for q in input_circuit.all_qubits()},
     )
     assert_sim_eq(input_circuit, transformed_circuit)
+
+
+def test_classically_controlled_no_update_succeeds():
+    """Test case diagrams.
+    Input:
+    a: ───M───I───
+          ║   ║
+    a: ═══@═══^═══
+    """
+    a = cirq.NamedQubit('a')
+
+    input_circuit = cirq.Circuit(
+        cirq.Moment(measure(a, key="a")), cirq.Moment(I(a).with_classical_controls("a"))
+    )
+    output_circuit = add_dynamical_decoupling(input_circuit)
+    cirq.testing.assert_same_circuits(input_circuit, output_circuit)
 
 
 def test_no_insertion() -> None:
@@ -588,7 +604,7 @@ a: ───H───X───PhXZ(a=-0.5,x=0.5,z=0)───@───@──
                                        │   │
 b: ───H───H───H────────────────────────X───@^0.5───
 
-c: ───H───X───X────────────────────────────H───────        
+c: ───H───X───X────────────────────────────H───────
 """,
         schema="XX_PAIR",
     )
@@ -835,18 +851,16 @@ def test_labeled_circuit_str():
         cirq.Moment([cirq.M(q) for q in [q0, q1, q2]]),
     )
     labeled_circuit = _Grid.from_circuit(input_circuit, single_qubit_gate_moments_only=True)
-    assert str(labeled_circuit) == (
-        """Grid Repr:
+    assert str(labeled_circuit) == ("""Grid Repr:
      |  0  |  1  |  2  |  3  |  4  |
 -----+-----+-----+-----+-----+-----+
 q(0) |  d  |  i  | i,s |  d  |  w  |
 q(1) |  d  |  i  | d,s |  w  |  w  |
-q(2) |  d  |  d  | d,s |  w  |  w  |"""
-    )
+q(2) |  d  |  d  | d,s |  w  |  w  |""")
 
 
 def test_labeled_circuit_str_empty():
-    """Tests the __str__ method of _Grid for empty and no-qubit circuits."""
+    """Tests the `__str__` method of `_Grid` for empty and no-qubit circuits."""
     # Test case for an empty circuit (no moments, no qubits)
     empty_circuit = cirq.Circuit()
     labeled_empty = _Grid.from_circuit(empty_circuit, single_qubit_gate_moments_only=True)

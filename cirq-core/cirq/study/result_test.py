@@ -87,11 +87,16 @@ def test_construct_from_repeated_measurements() -> None:
             'b': np.array([[[0, 0, 0]], [[1, 1, 1]]]),
         },
     )
-    with pytest.raises(ValueError):
-        _ = r.measurements
+    assert list(r.measurements) == ['a[0]', 'a[1]', 'b']
+    np.testing.assert_array_equal(r.measurements['a[0]'], [[0, 0], [1, 0]])
+    np.testing.assert_array_equal(r.measurements['a[1]'], [[0, 1], [1, 1]])
+    np.testing.assert_array_equal(r.measurements['b'], [[0, 0, 0], [1, 1, 1]])
     assert np.all(r.records['a'] == np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]))
     assert np.all(r.records['b'] == np.array([[[0, 0, 0]], [[1, 1, 1]]]))
     assert r.repetitions == 2
+    pd.testing.assert_frame_equal(
+        r.data, pd.DataFrame({'a[0]': [0, 2], 'a[1]': [1, 3], 'b': [0, 7]}, dtype=np.int64)
+    )
 
     r2 = cirq.ResultDict(
         params=None,
@@ -102,6 +107,21 @@ def test_construct_from_repeated_measurements() -> None:
     assert np.all(r2.records['a'] == np.array([[[0, 0]], [[1, 1]]]))
     assert np.all(r2.records['b'] == np.array([[[0, 0, 0]], [[1, 1, 1]]]))
     assert r2.repetitions == 2
+
+
+def test_repeated_measurements_ambiguous_key() -> None:
+    r = cirq.ResultDict(
+        params=None,
+        records={
+            'a': np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]),
+            'a[0]': np.array([[[0, 0]], [[1, 1]]]),
+        },
+    )
+    with pytest.raises(ValueError, match=r"collision for measurement key\(s\) \['a\[0\]'\]"):
+        _ = r.measurements
+    with pytest.raises(ValueError, match=r"collision for measurement key\(s\) \['a\[0\]'\]"):
+        _ = r.data
+    assert r.records.keys() == {'a', 'a[0]'}
 
 
 def test_empty_measurements() -> None:
@@ -177,6 +197,9 @@ def test_histogram() -> None:
         measurements={
             'ab': np.array([[0, 1], [0, 1], [0, 1], [1, 0], [0, 1]], dtype=bool),
             'c': np.array([[0], [0], [1], [0], [1]], dtype=bool),
+            'd': np.zeros((0, 2), dtype=bool),
+            'e': np.zeros((5, 0), dtype=bool),
+            'f': np.array([[1] + [0] * 64], dtype=object),
         },
     )
 
@@ -186,6 +209,27 @@ def test_histogram() -> None:
     )
     assert result.histogram(key='ab', fold_func=lambda e: None) == collections.Counter({None: 5})
     assert result.histogram(key='c') == collections.Counter({0: 3, 1: 2})
+
+    # edge cases
+    assert result.histogram(key='d') == collections.Counter()
+    assert result.histogram(key='e') == collections.Counter({0: 5})
+    assert result.histogram(key='f') == collections.Counter({2**64: 1})
+    assert result.histogram(key='f', fold_base=(2,) * 65) == collections.Counter({2**64: 1})
+
+
+def test_histogram_fold_base() -> None:
+    # assume some result from qudits
+    result = cirq.ResultDict(
+        params=cirq.ParamResolver({}), measurements={'a': np.array([[2, 2, 2]], dtype=np.int8)}
+    )
+    assert result.histogram(key='a', fold_base=3) == collections.Counter({26: 1})
+    assert result.histogram(key='a', fold_base=(3, 3, 3)) == collections.Counter({26: 1})
+    assert result.histogram(key='a', fold_base=(5, 4, 3)) == collections.Counter({32: 1})
+
+    with pytest.raises(ValueError, match=r'len\(digits\) != len\(base\)'):
+        result.histogram(key='a', fold_base=(3, 3))
+    with pytest.raises(ValueError, match='Cannot specify both fold_func and fold_base'):
+        result.histogram(key='a', fold_func=tuple, fold_base=3)
 
 
 def test_multi_measurement_histogram() -> None:
@@ -419,7 +463,7 @@ def test_json_bit_packing_force() -> None:
 
 
 def test_json_unpack_compat() -> None:
-    """Test reading old json with serialized measurements array."""
+    """Test reading old JSON with serialized measurements array."""
     old_json = """
         {
             "cirq_type": "ResultDict",

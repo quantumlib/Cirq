@@ -12,28 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# Label PRs with labels such as size.
-#
-# This workflow is designed not to fail if labeling actions encounter errors;
-# instead, it writes error messages as annotations on the workflow's run summary
-# page. If labels don't seem to be getting applied, check there for errors.
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
 name: Pull request labeler
 run-name: >-
   Label pull request ${{github.event.pull_request.number}} by ${{github.actor}}
+
+# This workflow is designed not to fail if labeling actions encounter errors;
+# instead, it writes error messages as annotations on the workflow's run summary
+# page. If labels don't seem to be getting applied, check there for errors.
 
 on:
   # Note: do not copy-paste this workflow with `pull_request_target` left as-is.
   # Its use here is a special case where security implications are understood.
   # Workflows should normally use `pull_request` instead.
+  # zizmor: ignore[dangerous-triggers]
   pull_request_target:
     types:
       - opened
       - synchronize
 
-  # Allow manual invocation.
   workflow_dispatch:
     inputs:
       pr-number:
@@ -44,13 +40,13 @@ on:
         description: 'Turn on shell script debugging'
         type: boolean
 
-# Declare default permissions as read only.
-permissions: read-all
+permissions: {}
 
 jobs:
   label-pr-size:
     if: github.repository_owner == 'quantumlib'
     name: Update PR size labels
+    needs: ['label-pr-area']
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -64,14 +60,54 @@ jobs:
       SHELLOPTS: ${{inputs.trace && 'xtrace' || '' }}
     steps:
       - name: Check out a copy of the git repository
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: |
             ./dev_tools/ci/size-labeler.sh
 
       - name: Label the PR with a size label
         id: label
-        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
         run: ./dev_tools/ci/size-labeler.sh
+
+  label-dependabot-pr:
+    if: >-
+      github.repository_owner == 'quantumlib' &&
+      github.event.action == 'opened' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    name: Convert dependabot PR to draft
+    needs: ['label-pr-area']
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Convert to draft and attach the on-hold label
+        env:
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+          PULL_REQUEST_URL: ${{github.event.pull_request.html_url}}
+        run: |
+          gh pr ready "${PULL_REQUEST_URL}" --undo
+          gh pr edit "${PULL_REQUEST_URL}" --add-label status/on-hold
+
+  label-pr-area:
+    if: github.repository_owner == 'quantumlib'
+    name: Update PR area labels
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Label the PR with area labels
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        continue-on-error: true
+        with:
+          repo-token: ${{secrets.GITHUB_TOKEN}}
+          configuration-path: .github/labeler.yaml
+          sync-labels: false
+          dot: true
+          pr-number: ${{inputs.pr-number || github.event.pull_request.number}}

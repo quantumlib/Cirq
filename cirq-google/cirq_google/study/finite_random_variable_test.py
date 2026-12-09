@@ -115,7 +115,7 @@ def test_rng_state_is_restored():
 
 
 def test_equality():
-    """Tests the __eq__ method for comparing sweep instances."""
+    """Tests the `__eq__` method for comparing sweep instances."""
     sweep1 = cirq_google.study.FiniteRandomVariable(
         key=KEY, distribution=DIST, seed=SEED, length=LENGTH
     )
@@ -140,9 +140,8 @@ def test_repr():
     sweep = cirq_google.study.FiniteRandomVariable(
         key=KEY, distribution=DIST, seed=SEED, length=LENGTH, metadata={'data': 1}
     )
-    print(repr(sweep))
     # cirq.testing.assert_equivalent_repr evaluates the repr and checks equality
-    cirq.testing.assert_equivalent_repr(sweep, setup_code='import sympy\nimport cirq_google')
+    cirq.testing.assert_equivalent_repr(sweep, setup_code='import cirq_google')
 
 
 def test_json_serialization():

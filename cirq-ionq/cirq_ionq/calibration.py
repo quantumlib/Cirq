@@ -31,10 +31,10 @@ class Calibration:
 
     def target(self) -> str:
         """The name of the QPU."""
-        return self._calibration_dict['target']
+        return self._calibration_dict['backend']
 
     def calibration_time(self, tz: datetime.tzinfo | None = None) -> datetime.datetime:
-        """Return a python datetime object for the calibration time.
+        """Return a Python datetime object for the calibration time.
 
         Args:
             tz: The timezone for the string. If None, the method uses the platform's local timezone.
@@ -42,11 +42,7 @@ class Calibration:
         Returns:
             A `datetime` object with the time.
         """
-        # Python datetime only like microseconds, not milliseconds, and does not like 'Z'.
-        first, second = self._calibration_dict['date'].split('.')
-        modified_date = f'{first}.{second[:3]}'
-        dt = datetime.datetime.strptime(modified_date, '%Y-%m-%dT%H:%M:%S.%f')
-        return dt.replace(tzinfo=datetime.timezone.utc).astimezone(tz=tz)
+        return datetime.datetime.fromisoformat(self._calibration_dict['date']).astimezone(tz=tz)
 
     def fidelities(self) -> dict:
         """Returns the metrics (fidelities)."""
@@ -66,6 +62,6 @@ class Calibration:
         """
         connections = self._calibration_dict['connectivity']
         to_qubit = lambda x: cirq.LineQubit(int(x))
-        return set((to_qubit(x), to_qubit(y)) for x, y in connections).union(
-            set((to_qubit(y), to_qubit(x)) for x, y in connections)
+        return {(to_qubit(x), to_qubit(y)) for x, y in connections}.union(
+            (to_qubit(y), to_qubit(x)) for x, y in connections
         )

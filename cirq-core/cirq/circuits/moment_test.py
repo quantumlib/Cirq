@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 import sympy
@@ -165,7 +167,7 @@ def test_operation_at() -> None:
     # No operation on that qubit
     assert cirq.Moment().operation_at(a) is None
 
-    # One Operation on the quibt
+    # One Operation on the qubit
     assert cirq.Moment([cirq.X(a)]).operation_at(a) == cirq.X(a)
 
     # Multiple Operations on the qubits
@@ -296,7 +298,7 @@ def test_resolve_parameters() -> None:
     moment = cirq.Moment(cirq.X(a) ** sympy.Symbol('v'), cirq.Y(b) ** sympy.Symbol('w'))
     resolved_moment = cirq.resolve_parameters(moment, cirq.ParamResolver({'v': 0.1, 'w': 0.2}))
     assert resolved_moment == cirq.Moment(cirq.X(a) ** 0.1, cirq.Y(b) ** 0.2)
-    # sympy constant is resolved to a Python number
+    # SymPy constant is resolved to a Python number
     moment = cirq.Moment(cirq.Rz(rads=sympy.pi).on(a))
     resolved_moment = cirq.resolve_parameters(moment, {'pi': np.pi})
     assert resolved_moment == cirq.Moment(cirq.Rz(rads=np.pi).on(a))
@@ -516,6 +518,7 @@ def test_add() -> None:
     with pytest.raises(ValueError, match='Overlap'):
         _ = m1 + m2
 
+    # ruff: disable[RUF005]
     assert m1 + [[[[cirq.Y(b)]]]] == cirq.Moment(cirq.X(a), cirq.Y(b))
     assert m1 + [] == m1
     assert m1 + [] is m1
@@ -592,9 +595,7 @@ def test_moment_text_diagram() -> None:
     d: cirq.Qid
     a, b, c, d = cirq.GridQubit.rect(2, 2)
     m = cirq.Moment(cirq.CZ(a, b), cirq.CNOT(c, d))
-    assert (
-        str(m).strip()
-        == """
+    assert str(m).strip() == """
   ╷ 0 1
 ╶─┼─────
 0 │ @─@
@@ -602,7 +603,6 @@ def test_moment_text_diagram() -> None:
 1 │ @─X
   │
     """.strip()
-    )
 
     m = cirq.Moment(cirq.CZ(a, b), cirq.CNOT(c, d))
     cirq.testing.assert_has_diagram(
@@ -685,6 +685,331 @@ def test_text_diagram_does_not_depend_on_insertion_order() -> None:
     m1, m2 = cirq.Moment(ops), cirq.Moment(ops[::-1])
     assert m1 == m2
     assert str(m1) == str(m2)
+
+
+def _overlapping_diagram_cases() -> list[Any]:
+    line = cirq.LineQubit.range(6)
+    named = cirq.NamedQubit.range(4, prefix='q')
+    qutrit = cirq.LineQid.range(4, dimension=3)
+    grid = cirq.GridQubit
+    cccx = cirq.X.controlled(3)
+
+    def case(case_id: str, ops: list[cirq.Operation], expected: str, **kwargs: Any) -> Any:
+        return pytest.param(ops, kwargs, expected, id=case_id)
+
+    return [
+        case(
+            'line_nested',
+            [cirq.CNOT(line[0], line[3]), cirq.CNOT(line[1], line[2])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @─────X
+  │   @─X
+  │
+            """,
+        ),
+        case(
+            'line_crossing',
+            [cirq.CNOT(line[0], line[2]), cirq.CNOT(line[1], line[3])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @───X
+  │   @───X
+  │
+            """,
+        ),
+        case(
+            'line_three_lanes',
+            [cirq.CNOT(line[0], line[3]), cirq.CNOT(line[1], line[4]), cirq.CNOT(line[2], line[5])],
+            """
+  ╷ 0 1 2 3 4 5
+╶─┼─────────────
+0 │ @─────X
+  │   @─────X
+  │     @─────X
+  │
+            """,
+        ),
+        case(
+            'line_one_4q_gate',
+            [cccx.on(*line[:4])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @─@─@─X
+  │
+            """,
+        ),
+        case(
+            'line_two_2q_gates',
+            [cirq.CNOT(line[0], line[3]), cirq.CZ(line[1], line[2])],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ @─────X
+  │   @─@
+  │
+            """,
+        ),
+        case(
+            'line_lane_reuse',
+            [cirq.CNOT(line[0], line[2]), cirq.CNOT(line[1], line[3]), cirq.CZ(line[4], line[5])],
+            """
+  ╷ 0 1 2 3 4 5
+╶─┼─────────────
+0 │ @───X   @─@
+  │   @───X
+  │
+            """,
+        ),
+        case(
+            'line_unconnected_gate',
+            [
+                cirq.ParallelGate(cirq.X, 2).on(line[0], line[3]),
+                cirq.Z(line[1]),
+                cirq.ISWAP(line[2], line[4]) ** 0.5,
+            ],
+            """
+  ╷ 0 1 2         3 4
+╶─┼───────────────────────
+0 │ X Z           X
+  │     iSwap^0.5───iSwap
+  │
+            """,
+        ),
+        case(
+            'line_measurements',
+            [cirq.measure(line[0], line[2], key='m1'), cirq.measure(line[1], line[3], key='m2')],
+            """
+  ╷ 0       1       2 3
+╶─┼─────────────────────
+0 │ M('m1')─────────M
+  │         M('m2')───M
+  │
+            """,
+        ),
+        case(
+            'line_qutrits',
+            [
+                cirq.IdentityGate(qid_shape=(3, 3)).on(*qutrit[0::2]),
+                cirq.IdentityGate(qid_shape=(3, 3)).on(*qutrit[1::2]),
+            ],
+            """
+  ╷ 0 1 2 3
+╶─┼─────────
+0 │ I───I
+  │   I───I
+  │
+            """,
+        ),
+        case(
+            'line_extra_qubit_adds_no_empty_column',
+            [cirq.CNOT(line[0], line[2]), cirq.X(line[1])],
+            """
+  ╷ 0 1 2
+╶─┼───────
+0 │ @───X
+  │   X
+  │
+            """,
+            extra_qubits=[grid(0, 1)],
+        ),
+        case(
+            'line_forwards_diagram_args',
+            [cirq.CNOT(line[0], line[2]).with_tags('t'), cirq.rx(0.123456).on(line[1])],
+            """
+  ╷ 0 1         2
+╶─┼───────────────
+0 │ @───────────X
+  │   Rx(0.04π)
+  │
+            """,
+            include_tags=False,
+            precision=2,
+        ),
+        case(
+            'named_crossing',
+            [cirq.CZ(named[0], named[2]), cirq.CZ(named[1], named[3])],
+            """
+   ╷ None
+╶──┼───────
+q0 │ @
+   │ │
+q1 │ │   @
+   │ │   │
+q2 │ @   │
+   │     │
+q3 │     @
+   │
+            """,
+        ),
+        case(
+            'named_nested_ascii',
+            [cirq.CZ(named[0], named[3]), cirq.CZ(named[1], named[2])],
+            """
+     None
+ --+-------
+q0 | @
+   | |
+q1 | |   @
+   | |   |
+q2 | |   @
+   | |
+q3 | @
+   |
+            """,
+        ),
+        case(
+            'grid_crossing_diagonals',
+            [cirq.CNOT(grid(0, 0), grid(1, 1)), cirq.CNOT(grid(0, 1), grid(1, 0))],
+            """
+  ╷ 0  1
+╶─┼───────
+0 │ @──┐
+  │  ┌─┼@
+  │  │ │
+1 │  │ X
+  │  X
+  │
+            """,
+        ),
+        case(
+            'grid_bend_avoids_later_symbol',
+            [cirq.ISWAP(grid(0, 0), grid(1, 1)), cirq.X(grid(0, 1))],
+            """
+  ╷ 0     1
+╶─┼─────────────
+0 │ iSwap X
+  │ │
+1 │ └─────iSwap
+  │
+            """,
+        ),
+        case(
+            'grid_bend_blocked_both_ways',
+            [cirq.ISWAP(grid(0, 0), grid(1, 1)), cirq.X(grid(0, 1)), cirq.Z(grid(1, 0))],
+            """
+  ╷ 0     1
+╶─┼──────────────
+0 │ iSwap─┐
+  │       │    X
+  │       │
+1 │ Z     iSwap
+  │
+            """,
+        ),
+        case(
+            'grid_one_4q_gate',
+            [cccx.on(grid(1, 0), grid(1, 2), grid(2, 1), grid(0, 2))],
+            """
+  ╷ 0 1 2
+╶─┼───────
+0 │ ┌───X
+  │ │
+1 │ @─┬─@
+  │   │
+2 │   @
+  │
+            """,
+        ),
+        case(
+            'grid_two_2q_gates',
+            [cirq.CZ(grid(1, 0), grid(1, 2)), cirq.CNOT(grid(2, 1), grid(0, 2))],
+            """
+  ╷ 0 1 2
+╶─┼───────
+0 │   ┌─X
+  │   │
+1 │ @─┼─@
+  │   │
+2 │   @
+  │
+            """,
+        ),
+        case(
+            'grid_symbol_beside_junction_ascii',
+            [cirq.X(grid(0, 1)), cirq.CCX(grid(0, 2), grid(0, 0), grid(1, 1))],
+            """
+    0 1  2
+ -+--------
+0 |   X
+  | @--+-@
+  |    |
+1 |    X
+  |
+            """,
+        ),
+        case(
+            'grid_symbol_beside_corner_ascii',
+            [
+                cirq.CZ(grid(0, 0), grid(1, 1)),
+                cirq.X(grid(0, 1)),
+                cirq.Y(grid(0, 2)),
+                cirq.Z(grid(1, 0)),
+                cirq.H(grid(1, 2)),
+            ],
+            r"""
+    0 1  2
+ -+--------
+0 | @-\  Y
+  |   |X
+  |   |
+1 | Z @  H
+  |
+            """,
+        ),
+        case(
+            'mixed_qubits_sharing_a_cell',
+            [cirq.CZ(grid(0, 0), grid(1, 0)), cirq.CNOT(line[0], line[1])],
+            """
+  ╷ 0  1
+╶─┼──────
+0 │ @
+  │ │@─X
+  │ │
+1 │ @
+  │
+            """,
+        ),
+        case(
+            'all_qubits_sharing_a_cell',
+            [cirq.X(line[0]), cirq.Y(line[1]), cirq.Z(line[2]), cirq.global_phase_operation(-1)],
+            """
+  ╷ 0
+╶─┼─────
+0 │ X
+  │  Y
+  │   Z
+  │
+            """,
+            xy_breakdown_func=lambda _: (0, 0),
+        ),
+    ]
+
+
+@pytest.mark.parametrize('ops, kwargs, expected', _overlapping_diagram_cases())
+def test_text_diagram_of_overlapping_operations(
+    ops: list[cirq.Operation], kwargs: dict[str, Any], expected: str
+) -> None:
+    kwargs = {'use_unicode_characters': not expected.isascii(), **kwargs}
+    cirq.testing.assert_has_diagram(cirq.Moment(ops), expected, **kwargs)
+    cirq.testing.assert_has_diagram(cirq.Moment(reversed(ops)), expected, **kwargs)
+
+
+def test_text_diagram_without_qubits() -> None:
+    assert str(cirq.Moment()) == '  ╷\n╶─┼─'
+    assert str(cirq.Moment(cirq.global_phase_operation(-1))) == '  ╷\n╶─┼─'
+
+
+def test_text_diagram_of_crossing_circuit_operations() -> None:
+    # Each of two overlapping CircuitOperations must get its own wire row.
+    a, b, c, d = cirq.LineQubit.range(4)
+    op = cirq.CircuitOperation(cirq.FrozenCircuit(cirq.CZ(a, b)))
+    for pairs in ([(a, c), (b, d)], [(a, d), (b, c)]):
+        diagram = str(cirq.Moment(op.with_qubits(*pair) for pair in pairs))
+        assert [line.count('#2') for line in diagram.splitlines() if '#2' in line] == [1, 1]
 
 
 def test_commutes_moment_and_operation() -> None:
@@ -1004,3 +1329,50 @@ def test_moment_with_tags() -> None:
     # Test that tags are retained if the Moment is unchanged.
     assert moment.with_operations().tags == (tag_obj,)
     assert moment.without_operations_touching([q1]).tags == (tag_obj,)
+
+
+def test_moment_with_same_measurement_keys() -> None:
+    """Moments may hold several measurements with the same key."""
+    q0, q1 = cirq.LineQubit.range(2)
+    mk0, mk1 = cirq.measure(q0, key="k"), cirq.measure(q1, key="k")
+
+    m = cirq.Moment(mk0, mk1)
+    assert len(m) == 2
+    assert cirq.measurement_key_names(m[q0]) == {"k"}
+    assert cirq.measurement_key_names(m[q1]) == {"k"}
+    assert cirq.measurement_key_names(m) == {"k"}
+
+
+def test_moment_from_ops_with_same_measurement_key() -> None:
+    """An operation added to a moment can have the same measurement key as an existing op."""
+    q0, q1 = cirq.LineQubit.range(2)
+    mk0, mk1 = cirq.measure(q0, key="k"), cirq.measure(q1, key="k")
+
+    m = cirq.Moment(mk0, mk1)
+    assert cirq.Moment.from_ops(mk0, mk1) == m
+    assert cirq.Moment(mk0).with_operation(mk1) == m
+    assert cirq.Moment(mk0).with_operations(mk1) == m
+
+
+def test_moment_with_same_measurement_control_keys() -> None:
+    """Moments may hold a measurement and an operation classically controlled by its key."""
+    q0, q1 = cirq.LineQubit.range(2)
+    mk0, cx1 = cirq.measure(q0, key="k"), cirq.X(q1).with_classical_controls("k")
+
+    m = cirq.Moment(mk0, cx1)
+    assert len(m) == 2
+    assert cirq.measurement_key_names(m[q0]) == {"k"}
+    assert cirq.control_keys(m[q1]) == {"k"}
+    assert cirq.measurement_key_names(m) == {"k"}
+    assert cirq.control_keys(m) == {"k"}
+
+
+def test_moment_from_ops_with_same_measurement_control_keys() -> None:
+    """An operation added to a moment can be controlled by a key measured in the moment."""
+    q0, q1 = cirq.LineQubit.range(2)
+    mk0, cx1 = cirq.measure(q0, key="k"), cirq.X(q1).with_classical_controls("k")
+
+    m = cirq.Moment(mk0, cx1)
+    assert cirq.Moment.from_ops(mk0, cx1) == m
+    assert cirq.Moment(mk0).with_operation(cx1) == m
+    assert cirq.Moment(mk0).with_operations(cx1) == m

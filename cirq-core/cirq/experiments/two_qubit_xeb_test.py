@@ -94,7 +94,7 @@ def test_parallel_two_qubit_xeb(
     res = cirq.experiments.parallel_two_qubit_xeb(
         sampler=sampler,
         qubits=qubits,
-        n_repetitions=100,
+        n_repetitions=2000,
         n_combinations=1,
         n_circuits=1,
         cycle_depths=[3, 4, 5],
@@ -132,16 +132,14 @@ def test_plotting(sampler, qubits, ax) -> None:
 
 _TEST_RESULT = cirq.experiments.TwoQubitXEBResult(
     pd.read_csv(
-        io.StringIO(
-            """layer_i,pair_i,pair,a,layer_fid,cycle_depths,fidelities,a_std,layer_fid_std
+        io.StringIO("""layer_i,pair_i,pair,a,layer_fid,cycle_depths,fidelities,a_std,layer_fid_std
 0,0,"(cirq.GridQubit(4, 4), cirq.GridQubit(5, 4))",,0.9,[],[],,
 0,1,"(cirq.GridQubit(5, 3), cirq.GridQubit(6, 3))",,0.8,[],[],,
 1,0,"(cirq.GridQubit(4, 3), cirq.GridQubit(5, 3))",,0.3,[],[],,
 1,1,"(cirq.GridQubit(5, 4), cirq.GridQubit(6, 4))",,0.2,[],[],,
 2,0,"(cirq.GridQubit(4, 3), cirq.GridQubit(4, 4))",,0.1,[],[],,
 2,1,"(cirq.GridQubit(6, 3), cirq.GridQubit(6, 4))",,0.5,[],[],,
-3,0,"(cirq.GridQubit(5, 3), cirq.GridQubit(5, 4))",,0.4,[],[],"""
-        ),
+3,0,"(cirq.GridQubit(5, 3), cirq.GridQubit(5, 4))",,0.4,[],[],"""),
         index_col=[0, 1, 2],
         converters={2: lambda s: eval(s)},
     )
@@ -301,7 +299,7 @@ def test_run_rb_and_xeb(
         sampler=sampler,
         qubits=qubits,
         pairs=pairs,
-        repetitions=100,
+        repetitions=2000,
         num_clifford_range=tuple(np.arange(3, 10, 1)),
         xeb_combinations=1,
         num_circuits=1,

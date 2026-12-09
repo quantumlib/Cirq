@@ -57,6 +57,8 @@ from cirq.ops.common_gates import (
     cphase as cphase,
     CX as CX,
     CXPowGate as CXPowGate,
+    CY as CY,
+    CYPowGate as CYPowGate,
     CZ as CZ,
     CZPowGate as CZPowGate,
     H as H,
@@ -84,6 +86,8 @@ from cirq.ops.classically_controlled_operation import (
     ClassicallyControlledOperation as ClassicallyControlledOperation,
 )
 
+from cirq.ops.set_variable_op import SetVariable as SetVariable
+
 from cirq.ops.controlled_gate import ControlledGate as ControlledGate
 
 from cirq.ops.diagonal_gate import DiagonalGate as DiagonalGate
@@ -106,6 +110,8 @@ from cirq.ops.gateset import GateFamily as GateFamily, Gateset as Gateset
 
 from cirq.ops.identity import I as I, identity_each as identity_each, IdentityGate as IdentityGate
 
+from cirq.ops.if_op import If as If
+
 from cirq.ops.global_phase_op import (
     GlobalPhaseGate as GlobalPhaseGate,
     global_phase_operation as global_phase_operation,
@@ -122,6 +128,8 @@ from cirq.ops.linear_combinations import (
 )
 
 from cirq.ops.mixed_unitary_channel import MixedUnitaryChannel as MixedUnitaryChannel
+
+from cirq.ops.pauli_rotation_gate import PauliRotationGate as PauliRotationGate
 
 from cirq.ops.pauli_sum_exponential import PauliSumExponential as PauliSumExponential
 
@@ -239,6 +247,8 @@ from cirq.ops.three_qubit_gates import (
     CCNotPowGate as CCNotPowGate,
     CCX as CCX,
     CCXPowGate as CCXPowGate,
+    CCY as CCY,
+    CCYPowGate as CCYPowGate,
     CCZ as CCZ,
     CCZPowGate as CCZPowGate,
     CSWAP as CSWAP,
@@ -261,3 +271,11 @@ from cirq.ops.control_values import (
 )
 
 from cirq.ops.uniform_superposition_gate import UniformSuperpositionGate as UniformSuperpositionGate
+
+from cirq.ops.variable_qid import (
+    VariableGridQid as VariableGridQid,
+    VariableLineQid as VariableLineQid,
+    VariableQid as VariableQid,
+)
+
+from cirq.ops.while_op import While as While

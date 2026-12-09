@@ -39,7 +39,7 @@ ARG_RETURN_LIKE: TypeAlias = (
 FLOAT_ARG_LIKE: TypeAlias = float | sympy.Expr
 
 # Types for comparing floats
-# Includes sympy types.  Needed for arg parsing.
+# Includes SymPy types.  Needed for arg parsing.
 FLOAT_TYPES = (
     float,
     int,
@@ -51,7 +51,7 @@ FLOAT_TYPES = (
     sympy.NumberSymbol,
 )
 
-# The sympy operations supported by the proto format
+# The SymPy operations supported by the proto format
 # and their corresponding operation types
 _SUPPORTED_SYMPY_TYPE_MAPPING = {
     sympy.Add: "add",
@@ -84,7 +84,7 @@ def float_arg_to_proto(
 
     Args:
         value: The value to encode.  This must be a float or compatible
-            sympy expression. Strings and repeated booleans are not allowed.
+            SymPy expression. Strings and repeated Booleans are not allowed.
         out: The proto to write the result into. Defaults to a new instance.
 
     Returns:
@@ -272,7 +272,7 @@ def _arg_func_to_proto(value: ARG_LIKE, msg: v2.program_pb2.Arg | v2.program_pb2
         for arg in value.args:
             arg_to_proto(arg, out=msg.func.args.add())
     elif isinstance(value, sympy.Indexed):
-        # Sympy version of M[a, b]
+        # SymPy version of M[a, b]
         msg.func.type = "[]"
         arg_to_proto(value.base.label, out=msg.func.args.add())
         for arg in value.indices:
@@ -288,7 +288,7 @@ def _arg_func_to_proto(value: ARG_LIKE, msg: v2.program_pb2.Arg | v2.program_pb2
 def float_arg_from_proto(
     arg_proto: v2.program_pb2.FloatArg, *, required_arg_name: str | None = None
 ) -> FLOAT_ARG_LIKE | None:
-    """Extracts a python value from an argument value proto.
+    """Extracts a Python value from an argument value proto.
 
     This function handles `FloatArg` protos, that are required
     to be floats or symbolic expressions.
@@ -333,7 +333,7 @@ def float_arg_from_proto(
 def arg_from_proto(
     arg_proto: v2.program_pb2.Arg, *, required_arg_name: str | None = None
 ) -> ARG_RETURN_LIKE | None:
-    """Extracts a python value from an argument value proto.
+    """Extracts a Python value from an argument value proto.
 
     Args:
         arg_proto: The proto containing a serialized value.
@@ -347,7 +347,7 @@ def arg_from_proto(
         `required_arg_name` was set to `None`.
 
     Raises:
-        ValueError: If the arg protohas a value of an unrecognized type or is
+        ValueError: If the arg proto has a value of an unrecognized type or is
             missing a required arg name.
     """
 
@@ -430,7 +430,7 @@ def arg_from_proto(
 def dict_from_arg_mapping_proto(
     arg_mapping_proto: v2.program_pb2.ArgMapping, *, required_arg_name: str | None = None
 ) -> dict[ARG_LIKE, ARG_LIKE] | None:
-    """Extracts a python dictionary from an arg_mapping proto."""
+    """Extracts a Python dictionary from an arg_mapping proto."""
     if not arg_mapping_proto.entries:
         return None
     return {
@@ -447,14 +447,29 @@ def _arg_func_from_proto(
 
     if (op_expr := _SYMPY_EXPR_PER_TYPE.get(func.type, None)) is not None:
         return op_expr(
-            *[arg_from_proto(a, required_arg_name=f'An {func.type} argument') for a in func.args]
+            *[
+                _check_sympy_arg(arg_from_proto(a, required_arg_name=f'An {func.type} argument'))
+                for a in func.args
+            ]
         )
     if func.type == "[]":
         # Handle sympy.Indexed i.e. M[a, b] as a special case.
-        base = sympy.IndexedBase(arg_from_proto(func.args[0]))
-        args = [arg_from_proto(a) for a in func.args[1:]]
+        base = sympy.IndexedBase(_check_sympy_arg(arg_from_proto(func.args[0])))
+        args = [_check_sympy_arg(arg_from_proto(a)) for a in func.args[1:]]
         return sympy.Indexed(base, *args)
     raise ValueError(f'Unrecognized sympy function {func}')
+
+
+def _check_sympy_arg(arg: ARG_RETURN_LIKE | None) -> ARG_RETURN_LIKE:
+    """Ensures the argument is safe to pass to SymPy class constructors.
+
+    The argument is returned as is if it is a SymPy object or a number.  Other argument types such
+    as strings raise `TypeError` as these can only arise from a manipulated proto and are unsafe to
+    pass to SymPy constructors, which may call the `sympy.parse_expr` on them.
+    """
+    if not isinstance(arg, (sympy.Basic, *FLOAT_TYPES)):
+        raise TypeError(f"Expected a serialized SymPy argument, got {type(arg)}.")
+    return arg
 
 
 def condition_to_proto(control: Condition, *, out: v2.program_pb2.Arg) -> v2.program_pb2.Arg:
@@ -495,13 +510,13 @@ def condition_from_proto(condition: v2.program_pb2.Arg) -> Condition:
         if condition.func.type == "bitmask==" or condition.func.type == "bitmask!=":
             key = condition.func.args[0].measurement_key
             if len(condition.func.args) > 2:
-                bitmask = int(arg_from_proto(condition.func.args[2]))  # type: ignore
+                bitmask = int(arg_from_proto(condition.func.args[2]))  # type: ignore[arg-type]
             else:
                 bitmask = None
             return BitMaskKeyCondition(
                 key=MeasurementKey(key.string_key, path=tuple(key.path)),
                 index=key.index,
-                target_value=int(arg_from_proto(condition.func.args[1])),  # type: ignore
+                target_value=int(arg_from_proto(condition.func.args[1])),  # type: ignore[arg-type]
                 equal_target=(condition.func.type == "bitmask=="),
                 bitmask=bitmask,
             )
@@ -526,7 +541,8 @@ def internal_gate_arg_to_proto(
     """
     msg = v2.program_pb2.InternalGate() if out is None else out
     msg.name = value.gate_name
-    msg.module = value.gate_module
+    if value.gate_module:
+        msg.module = value.gate_module
     msg.num_qubits = value.num_qubits()
 
     for k, v in value.gate_args.items():

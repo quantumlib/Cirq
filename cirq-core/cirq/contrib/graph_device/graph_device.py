@@ -77,7 +77,7 @@ def is_undirected_device_graph(graph: UndirectedHypergraph) -> bool:
         return False
     if not all(isinstance(v, ops.Qid) for v in graph.vertices):
         return False
-    for _, label in graph.labelled_edges.items():
+    for label in graph.labelled_edges.values():
         if not (label is None or isinstance(label, UndirectedGraphDeviceEdge)):
             return False
     return True
@@ -154,14 +154,17 @@ class UndirectedGraphDevice(devices.Device):
 
     @property
     def qubits(self) -> tuple[cirq.Qid, ...]:
+        """The qubits of the device graph, in sorted order."""
         return cast(tuple['cirq.Qid', ...], tuple(sorted(self.device_graph.vertices)))
 
     @property
     def edges(self) -> tuple[frozenset[Hashable], ...]:
+        """The edges of the device graph, as `frozenset`s of qubits."""
         return tuple(sorted(self.device_graph.edges))
 
     @property
     def labelled_edges(self) -> dict[frozenset, Any]:
+        """A shallow copy of the mapping from each device graph edge to its label."""
         return self.device_graph.labelled_edges
 
     def get_device_edge_from_op(self, operation: ops.Operation) -> UndirectedGraphDeviceEdge:

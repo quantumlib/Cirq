@@ -1,9 +1,5 @@
-# for testing packaging in isolation
-virtualenv
-
 # for creating packages
-setuptools>=70
-wheel
+setuptools>=78.1.1
 
 # for uploading packages to pypi
 twine

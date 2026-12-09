@@ -55,17 +55,6 @@ def test_ionq_client_invalid_api_version():
         )
 
 
-def test_ionq_client_invalid_target():
-    with pytest.raises(AssertionError, match='the store'):
-        _ = ionq.ionq_client._IonQClient(
-            remote_host='http://example.com', api_key='a', default_target='the store'
-        )
-    with pytest.raises(AssertionError, match='Target'):
-        _ = ionq.ionq_client._IonQClient(
-            remote_host='http://example.com', api_key='a', default_target='the store'
-        )
-
-
 def test_ionq_client_time_travel():
     with pytest.raises(AssertionError, match='time machine'):
         _ = ionq.ionq_client._IonQClient(
@@ -77,7 +66,7 @@ def test_ionq_client_attributes():
     client = ionq.ionq_client._IonQClient(
         remote_host='http://example.com',
         api_key='to_my_heart',
-        default_target='qpu',
+        default_target='qpu.forte-1',
         max_retry_seconds=10,
         verbose=True,
     )
@@ -88,7 +77,7 @@ def test_ionq_client_attributes():
         'User-Agent': client._user_agent(),
     }
     assert client.headers['User-Agent'].startswith('cirq/')
-    assert client.default_target == 'qpu'
+    assert client.default_target == 'qpu.forte-1'
     assert client.max_retry_seconds == 10
     assert client.verbose is True
 
@@ -116,7 +105,6 @@ def test_ionq_client_create_job(mock_post):
     expected_json = {
         'backend': 'qpu',
         'type': 'ionq.circuit.v1',
-        'lang': 'json',
         'input': {'job': 'mine'},
         'name': 'bacon',
         'metadata': {'shots': '200', 'a': '0,1'},
@@ -127,7 +115,7 @@ def test_ionq_client_create_job(mock_post):
         },
         'noise': {"model": "aria-1", "seed": 7},
         'dry_run': True,
-        'shots': '200',
+        'shots': 200,
     }
     expected_headers = {
         'Authorization': 'apiKey to_my_heart',
@@ -166,10 +154,9 @@ def test_ionq_client_create_job_error_mitigation_is_correctly_initialized(mock_p
     expected_json = {
         'backend': 'qpu',
         'type': 'ionq.circuit.v1',
-        'lang': 'json',
         'input': {'job': 'mine'},
         'name': 'bacon',
-        'shots': '200',
+        'shots': 200,
         'key': 'value',
         'metadata': {'shots': '200', 'a': '0,1'},
         'settings': {'error_mitigation': {'debiasing': True}},
@@ -211,10 +198,9 @@ def test_ionq_client_create_job_compilation_is_correctly_initialized(mock_post):
     expected_json = {
         'backend': 'qpu',
         'type': 'ionq.circuit.v1',
-        'lang': 'json',
         'input': {'job': 'mine'},
         'name': 'bacon',
-        'shots': '200',
+        'shots': 200,
         'key': 'value',
         'metadata': {'shots': '200', 'a': '0,1'},
         'settings': {'compilation': {"opt": 3, "precision": "1E-4"}},
@@ -256,10 +242,9 @@ def test_ionq_client_create_job_extra_params(mock_post):
     expected_json = {
         'backend': 'qpu',
         'type': 'ionq.circuit.v1',
-        'lang': 'json',
         'input': {'job': 'mine'},
         'name': 'bacon',
-        'shots': '200',
+        'shots': 200,
         'key': 'value',
         'metadata': {'shots': '200', 'a': '0,1'},
     }
@@ -600,7 +585,6 @@ def test_ionq_client_get_results(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.return_value = {'foo': 'bar'}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    client.batch_mode = False
     response = client.get_results(job_id='job_id', sharpen=False)
     assert response == {'foo': 'bar'}
 
@@ -621,8 +605,7 @@ def test_ionq_client_get_results_batch_mode(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.return_value = {'foo': 'bar'}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    client.batch_mode = True
-    response = client.get_results(job_id='job_id', sharpen=False)
+    response = client.get_results(job_id='job_id', sharpen=False, batch_mode=True)
     assert response == {'foo': 'bar'}
 
     expected_headers = {
@@ -642,7 +625,6 @@ def test_ionq_client_get_results_extra_params(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.return_value = {'foo': 'bar'}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    client.batch_mode = False
     response = client.get_results(job_id='job_id', extra_query_params={'sharpen': False})
     assert response == {'foo': 'bar'}
 
@@ -663,8 +645,9 @@ def test_ionq_client_get_results_extra_params_batch_mode(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.return_value = {'foo': 'bar'}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    client.batch_mode = True
-    response = client.get_results(job_id='job_id', extra_query_params={'sharpen': False})
+    response = client.get_results(
+        job_id='job_id', extra_query_params={'sharpen': False}, batch_mode=True
+    )
     assert response == {'foo': 'bar'}
 
     expected_headers = {
@@ -682,7 +665,7 @@ def test_ionq_client_get_results_extra_params_batch_mode(mock_get):
 @mock.patch('requests.get')
 def test_ionq_client_list_jobs(mock_get):
     mock_get.return_value.ok = True
-    mock_get.return_value.json.return_value = {'jobs': [{'id': '1'}, {'id': '2'}]}
+    mock_get.return_value.json.return_value = {'jobs': [{'id': '1'}, {'id': '2'}], 'next': None}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     response = client.list_jobs()
     assert response == [{'id': '1'}, {'id': '2'}]
@@ -693,14 +676,14 @@ def test_ionq_client_list_jobs(mock_get):
         'User-Agent': client._user_agent(),
     }
     mock_get.assert_called_with(
-        'http://example.com/v0.4/jobs', headers=expected_headers, json={'limit': 1000}, params={}
+        'http://example.com/v0.4/jobs', headers=expected_headers, params={'limit': 100}
     )
 
 
 @mock.patch('requests.get')
 def test_ionq_client_list_jobs_status(mock_get):
     mock_get.return_value.ok = True
-    mock_get.return_value.json.return_value = {'jobs': [{'id': '1'}, {'id': '2'}]}
+    mock_get.return_value.json.return_value = {'jobs': [{'id': '1'}, {'id': '2'}], 'next': None}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     response = client.list_jobs(status='canceled')
     assert response == [{'id': '1'}, {'id': '2'}]
@@ -713,15 +696,17 @@ def test_ionq_client_list_jobs_status(mock_get):
     mock_get.assert_called_with(
         'http://example.com/v0.4/jobs',
         headers=expected_headers,
-        json={'limit': 1000},
-        params={'status': 'canceled'},
+        params={'limit': 100, 'status': 'canceled'},
     )
 
 
 @mock.patch('requests.get')
 def test_ionq_client_list_jobs_limit(mock_get):
     mock_get.return_value.ok = True
-    mock_get.return_value.json.return_value = {'jobs': [{'id': '1'}, {'id': '2'}, {'id': 3}]}
+    mock_get.return_value.json.return_value = {
+        'jobs': [{'id': '1'}, {'id': '2'}, {'id': 3}],
+        'next': None,
+    }
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     response = client.list_jobs(limit=2)
     assert response == [{'id': '1'}, {'id': '2'}]
@@ -732,8 +717,17 @@ def test_ionq_client_list_jobs_limit(mock_get):
         'User-Agent': client._user_agent(),
     }
     mock_get.assert_called_with(
-        'http://example.com/v0.4/jobs', headers=expected_headers, json={'limit': 1000}, params={}
+        'http://example.com/v0.4/jobs', headers=expected_headers, params={'limit': 2}
     )
+
+
+@mock.patch('requests.get')
+def test_ionq_client_list_jobs_batch_size_capped(mock_get):
+    mock_get.return_value.ok = True
+    mock_get.return_value.json.return_value = {'jobs': [], 'next': None}
+    client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
+    client.list_jobs(limit=1000, batch_size=1000)
+    assert mock_get.call_args.kwargs['params'] == {'limit': 250}
 
 
 @mock.patch('requests.get')
@@ -742,7 +736,7 @@ def test_ionq_client_list_jobs_batches(mock_get):
     mock_get.return_value.json.side_effect = [
         {'jobs': [{'id': '1'}], 'next': 'a'},
         {'jobs': [{'id': '2'}], 'next': 'b'},
-        {'jobs': [{'id': '3'}]},
+        {'jobs': [{'id': '3'}], 'next': None},
     ]
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     response = client.list_jobs(batch_size=1)
@@ -756,11 +750,11 @@ def test_ionq_client_list_jobs_batches(mock_get):
     url = 'http://example.com/v0.4/jobs'
     mock_get.assert_has_calls(
         [
-            mock.call(url, headers=expected_headers, json={'limit': 1}, params={}),
+            mock.call(url, headers=expected_headers, params={'limit': 1}),
             mock.call().json(),
-            mock.call(url, headers=expected_headers, json={'limit': 1}, params={'next': 'a'}),
+            mock.call(url, headers=expected_headers, params={'limit': 1, 'next': 'a'}),
             mock.call().json(),
-            mock.call(url, headers=expected_headers, json={'limit': 1}, params={'next': 'b'}),
+            mock.call(url, headers=expected_headers, params={'limit': 1, 'next': 'b'}),
             mock.call().json(),
         ]
     )
@@ -774,7 +768,7 @@ def test_ionq_client_list_jobs_batches_does_not_divide_total(mock_get):
         {'jobs': [{'id': '3'}]},
     ]
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.list_jobs(batch_size=2)
+    response = client.list_jobs(limit=3, batch_size=2)
     assert response == [{'id': '1'}, {'id': '2'}, {'id': '3'}]
 
     expected_headers = {
@@ -785,9 +779,9 @@ def test_ionq_client_list_jobs_batches_does_not_divide_total(mock_get):
     url = 'http://example.com/v0.4/jobs'
     mock_get.assert_has_calls(
         [
-            mock.call(url, headers=expected_headers, json={'limit': 2}, params={}),
+            mock.call(url, headers=expected_headers, params={'limit': 2}),
             mock.call().json(),
-            mock.call(url, headers=expected_headers, json={'limit': 2}, params={'next': 'a'}),
+            mock.call(url, headers=expected_headers, params={'limit': 1, 'next': 'a'}),
             mock.call().json(),
         ]
     )
@@ -819,6 +813,7 @@ def test_ionq_client_list_jobs_retry(mock_get):
     response1.ok = False
     response1.status_code = requests.codes.service_unavailable
     response2.ok = True
+    response2.json.return_value = {'jobs': [], 'next': None}
     client = ionq.ionq_client._IonQClient(
         remote_host='http://example.com', api_key='to_my_heart', default_target='simulator'
     )
@@ -965,18 +960,20 @@ def test_ionq_client_delete_job_retry(mock_put):
 @mock.patch('requests.get')
 def test_ionq_client_get_current_calibrations(mock_get):
     mock_get.return_value.ok = True
-    mock_get.return_value.json.return_value = {'foo': 'bar'}
+    mock_get.return_value.json.return_value = {'characterizations': [{'id': '1'}], 'pages': 5}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.get_current_calibration()
-    assert response == {'foo': 'bar'}
+    response = client.get_current_calibration(target='qpu.forte-1')
+    assert response == {'id': '1'}
 
     expected_headers = {
         'Authorization': 'apiKey to_my_heart',
         'Content-Type': 'application/json',
         'User-Agent': client._user_agent(),
     }
-    mock_get.assert_called_with(
-        'http://example.com/v0.4/calibrations/current', headers=expected_headers
+    mock_get.assert_called_once_with(
+        'http://example.com/v0.4/backends/qpu.forte-1/characterizations',
+        headers=expected_headers,
+        params={'limit': 1, 'page': 1},
     )
 
 
@@ -987,16 +984,18 @@ def test_ionq_client_get_current_calibration_unauthorized(mock_get):
 
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     with pytest.raises(ionq.IonQException, match='Not authorized'):
-        _ = client.get_current_calibration()
+        _ = client.get_current_calibration(target='qpu.forte-1')
 
 
 @mock.patch('requests.get')
 def test_ionq_client_get_current_calibration_not_found(mock_get):
-    (mock_get.return_value).ok = False
-    (mock_get.return_value).status_code = requests.codes.not_found
+    mock_get.return_value.ok = True
+    mock_get.return_value.json.return_value = {'characterizations': None, 'pages': 0}
 
-    client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    with pytest.raises(ionq.IonQNotFoundException, match='not find'):
+    client = ionq.ionq_client._IonQClient(
+        remote_host='http://example.com', api_key='to_my_heart', default_target='simulator'
+    )
+    with pytest.raises(ionq.IonQNotFoundException, match='no calibrations for target simulator'):
         _ = client.get_current_calibration()
 
 
@@ -1007,7 +1006,7 @@ def test_ionq_client_get_current_calibration_not_retriable(mock_get):
 
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     with pytest.raises(ionq.IonQException, match='Status: 501'):
-        _ = client.get_current_calibration()
+        _ = client.get_current_calibration(target='qpu.forte-1')
 
 
 @mock.patch('requests.get')
@@ -1018,17 +1017,21 @@ def test_ionq_client_get_calibration_retry(mock_get):
     response1.ok = False
     response1.status_code = requests.codes.service_unavailable
     response2.ok = True
+    response2.json.return_value = {'characterizations': [{'id': '1'}], 'pages': 1}
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    _ = client.get_current_calibration()
+    _ = client.get_current_calibration(target='qpu.forte-1')
     assert mock_get.call_count == 2
 
 
 @mock.patch('requests.get')
 def test_ionq_client_list_calibrations(mock_get):
     mock_get.return_value.ok = True
-    mock_get.return_value.json.return_value = {'calibrations': [{'id': '1'}, {'id': '2'}]}
+    mock_get.return_value.json.return_value = {
+        'characterizations': [{'id': '1'}, {'id': '2'}],
+        'pages': 1,
+    }
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.list_calibrations()
+    response = client.list_calibrations(target='qpu.forte-1')
     assert response == [{'id': '1'}, {'id': '2'}]
 
     expected_headers = {
@@ -1037,21 +1040,24 @@ def test_ionq_client_list_calibrations(mock_get):
         'User-Agent': client._user_agent(),
     }
     mock_get.assert_called_with(
-        'http://example.com/v0.4/calibrations',
+        'http://example.com/v0.4/backends/qpu.forte-1/characterizations',
         headers=expected_headers,
-        json={'limit': 1000},
-        params={},
+        params={'limit': 10, 'page': 1},
     )
 
 
 @mock.patch('requests.get')
 def test_ionq_client_list_calibrations_dates(mock_get):
     mock_get.return_value.ok = True
-    mock_get.return_value.json.return_value = {'calibrations': [{'id': '1'}, {'id': '2'}]}
+    mock_get.return_value.json.return_value = {
+        'characterizations': [{'id': '1'}, {'id': '2'}],
+        'pages': 1,
+    }
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     response = client.list_calibrations(
         start=datetime.datetime.fromtimestamp(1284286794, datetime.UTC),
         end=datetime.datetime.fromtimestamp(1284286795, datetime.UTC),
+        target='qpu.forte-1',
     )
     assert response == [{'id': '1'}, {'id': '2'}]
 
@@ -1061,10 +1067,9 @@ def test_ionq_client_list_calibrations_dates(mock_get):
         'User-Agent': client._user_agent(),
     }
     mock_get.assert_called_with(
-        'http://example.com/v0.4/calibrations',
+        'http://example.com/v0.4/backends/qpu.forte-1/characterizations',
         headers=expected_headers,
-        json={'limit': 1000},
-        params={'start': 1284286794000, 'end': 1284286795000},
+        params={'limit': 10, 'page': 1, 'start': '2010-09-12', 'end': '2010-09-12'},
     )
 
 
@@ -1072,10 +1077,11 @@ def test_ionq_client_list_calibrations_dates(mock_get):
 def test_ionq_client_list_calibrations_limit(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.return_value = {
-        'calibrations': [{'id': '1'}, {'id': '2'}, {'id': 3}]
+        'characterizations': [{'id': '1'}, {'id': '2'}],
+        'pages': 3,
     }
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.list_calibrations(limit=2)
+    response = client.list_calibrations(limit=2, target='qpu.forte-1')
     assert response == [{'id': '1'}, {'id': '2'}]
 
     expected_headers = {
@@ -1083,24 +1089,23 @@ def test_ionq_client_list_calibrations_limit(mock_get):
         'Content-Type': 'application/json',
         'User-Agent': client._user_agent(),
     }
-    mock_get.assert_called_with(
-        'http://example.com/v0.4/calibrations',
+    mock_get.assert_called_once_with(
+        'http://example.com/v0.4/backends/qpu.forte-1/characterizations',
         headers=expected_headers,
-        json={'limit': 1000},
-        params={},
+        params={'limit': 2, 'page': 1},
     )
 
 
 @mock.patch('requests.get')
-def test_ionq_client_list_calibrations_batches(mock_get):
+def test_ionq_client_list_calibrations_pages(mock_get):
     mock_get.return_value.ok = True
     mock_get.return_value.json.side_effect = [
-        {'calibrations': [{'id': '1'}], 'next': 'a'},
-        {'calibrations': [{'id': '2'}], 'next': 'b'},
-        {'calibrations': [{'id': '3'}]},
+        {'characterizations': [{'id': '1'}], 'pages': 3},
+        {'characterizations': [{'id': '2'}], 'pages': 3},
+        {'characterizations': [{'id': '3'}], 'pages': 3},
     ]
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.list_calibrations(batch_size=1)
+    response = client.list_calibrations(target='qpu.forte-1')
     assert response == [{'id': '1'}, {'id': '2'}, {'id': '3'}]
 
     expected_headers = {
@@ -1108,41 +1113,14 @@ def test_ionq_client_list_calibrations_batches(mock_get):
         'Content-Type': 'application/json',
         'User-Agent': client._user_agent(),
     }
-    url = 'http://example.com/v0.4/calibrations'
+    url = 'http://example.com/v0.4/backends/qpu.forte-1/characterizations'
     mock_get.assert_has_calls(
         [
-            mock.call(url, headers=expected_headers, json={'limit': 1}, params={}),
+            mock.call(url, headers=expected_headers, params={'limit': 10, 'page': 1}),
             mock.call().json(),
-            mock.call(url, headers=expected_headers, json={'limit': 1}, params={'next': 'a'}),
+            mock.call(url, headers=expected_headers, params={'limit': 10, 'page': 2}),
             mock.call().json(),
-            mock.call(url, headers=expected_headers, json={'limit': 1}, params={'next': 'b'}),
-            mock.call().json(),
-        ]
-    )
-
-
-@mock.patch('requests.get')
-def test_ionq_client_list_calibrations_batches_does_not_divide_total(mock_get):
-    mock_get.return_value.ok = True
-    mock_get.return_value.json.side_effect = [
-        {'calibrations': [{'id': '1'}, {'id': '2'}], 'next': 'a'},
-        {'calibrations': [{'id': '3'}]},
-    ]
-    client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
-    response = client.list_calibrations(batch_size=2)
-    assert response == [{'id': '1'}, {'id': '2'}, {'id': '3'}]
-
-    expected_headers = {
-        'Authorization': 'apiKey to_my_heart',
-        'Content-Type': 'application/json',
-        'User-Agent': client._user_agent(),
-    }
-    url = 'http://example.com/v0.4/calibrations'
-    mock_get.assert_has_calls(
-        [
-            mock.call(url, headers=expected_headers, json={'limit': 2}, params={}),
-            mock.call().json(),
-            mock.call(url, headers=expected_headers, json={'limit': 2}, params={'next': 'a'}),
+            mock.call(url, headers=expected_headers, params={'limit': 10, 'page': 3}),
             mock.call().json(),
         ]
     )
@@ -1154,7 +1132,7 @@ def test_ionq_client_list_calibrations_unauthorized(mock_get):
     mock_get.return_value.status_code = requests.codes.unauthorized
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     with pytest.raises(ionq.IonQException, match='Not authorized'):
-        _ = client.list_calibrations()
+        _ = client.list_calibrations(target='qpu.forte-1')
 
 
 @mock.patch('requests.get')
@@ -1163,7 +1141,7 @@ def test_ionq_client_list_calibrations_not_retriable(mock_get):
     mock_get.return_value.status_code = requests.codes.not_implemented
     client = ionq.ionq_client._IonQClient(remote_host='http://example.com', api_key='to_my_heart')
     with pytest.raises(ionq.IonQException, match='Status: 501'):
-        _ = client.list_calibrations()
+        _ = client.list_calibrations(target='qpu.forte-1')
 
 
 @mock.patch('requests.get')
@@ -1174,6 +1152,7 @@ def test_ionq_client_list_calibrations_retry(mock_get):
     response1.ok = False
     response1.status_code = requests.codes.service_unavailable
     response2.ok = True
+    response2.json.return_value = {'characterizations': None, 'pages': 0}
     client = ionq.ionq_client._IonQClient(
         remote_host='http://example.com', api_key='to_my_heart', default_target='simulator'
     )
@@ -1189,6 +1168,7 @@ def test_ionq_client_list_calibrations_retry_nonstandard_error(mock_get):
     response1.ok = False
     response1.status_code = 524
     response2.ok = True
+    response2.json.return_value = {'characterizations': None, 'pages': 0}
     client = ionq.ionq_client._IonQClient(
         remote_host='http://example.com', api_key='to_my_heart', default_target='simulator'
     )

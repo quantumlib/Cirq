@@ -159,8 +159,8 @@ def test_circuits_with_readout_benchmarking_errors_no_noise(mode: str) -> None:
         assert all(isinstance(q, cirq.Qid) for q in qlist)
         assert isinstance(readout_calibration_result, SingleQubitReadoutCalibrationResult)
 
-        assert readout_calibration_result.zero_state_errors == {q: 0 for q in qubits}
-        assert readout_calibration_result.one_state_errors == {q: 0 for q in qubits}
+        assert readout_calibration_result.zero_state_errors == dict.fromkeys(qubits, 0)
+        assert readout_calibration_result.one_state_errors == dict.fromkeys(qubits, 0)
         assert readout_calibration_result.repetitions == readout_repetitions
         assert isinstance(readout_calibration_result.timestamp, float)
 
@@ -380,7 +380,7 @@ def test_circuits_with_readout_benchmarking_no_qubits_arg_empty_rng(mode: str) -
 
     # When qubits is None, all qubits from input circuits are benchmarked as one group.
     assert len(readout_calibration_results) == 1
-    qlist, result = list(readout_calibration_results.items())[0]
+    qlist, result = next(iter(readout_calibration_results.items()))
     assert isinstance(qlist, tuple)
     assert set(qlist) == set(qubits)
     assert isinstance(result, SingleQubitReadoutCalibrationResult)
@@ -389,87 +389,6 @@ def test_circuits_with_readout_benchmarking_no_qubits_arg_empty_rng(mode: str) -
     for error in result.one_state_errors.values():
         assert 0.18 < error < 0.22
     assert result.repetitions == readout_repetitions
-
-
-def test_deprecated_run_shuffled_with_readout_benchmarking() -> None:
-    """Test that the deprecated function works correctly and is covered."""
-    qubits = cirq.LineQubit.range(3)
-    input_circuits = _create_test_circuits(qubits, 3)
-    sampler = NoisySingleQubitReadoutSampler(p0=0.1, p1=0.2, seed=1234)
-    circuit_repetitions = 1
-    readout_repetitions = 1000
-    num_random_bitstrings = 100
-
-    # Test with an integer seed.
-    with cirq.testing.assert_deprecated(deadline='v1.8', count=1):
-        measurements_seed, results_seed = sc_readout.run_shuffled_with_readout_benchmarking(
-            input_circuits=input_circuits,
-            sampler=sampler,
-            circuit_repetitions=circuit_repetitions,
-            rng_or_seed=123,
-            num_random_bitstrings=num_random_bitstrings,
-            readout_repetitions=readout_repetitions,
-            qubits=qubits,
-        )
-    assert len(measurements_seed) == len(input_circuits)
-    qlist, result = list(results_seed.items())[0]
-    assert tuple(qubits) == qlist
-    for error in result.zero_state_errors.values():
-        assert 0.08 < error < 0.12
-    for error in result.one_state_errors.values():
-        assert 0.18 < error < 0.22
-
-    # Test with qubits=None to cover the auto-detection branch.
-    with cirq.testing.assert_deprecated(deadline='v1.8', count=1):
-        _, results_none = sc_readout.run_shuffled_with_readout_benchmarking(
-            input_circuits=input_circuits,
-            sampler=sampler,
-            circuit_repetitions=circuit_repetitions,
-            rng_or_seed=123,
-            num_random_bitstrings=num_random_bitstrings,
-            readout_repetitions=readout_repetitions,
-            qubits=None,
-        )
-    qlist_none, _ = list(results_none.items())[0]
-    assert set(qlist_none) == set(qubits)
-
-    # Test circuit_repetitions must be > 0
-    with cirq.testing.assert_deprecated(deadline="v1.8", count=1):
-        with pytest.raises(ValueError, match="Must provide non-zero circuit_repetitions."):
-            sc_readout.run_shuffled_with_readout_benchmarking(
-                input_circuits,
-                sampler,
-                circuit_repetitions=0,
-                num_random_bitstrings=5,
-                readout_repetitions=100,
-                rng_or_seed=123,
-            )
-
-    # Test num_random_bitstrings must be >= 0
-    with cirq.testing.assert_deprecated(deadline="v1.8", count=1):
-        with pytest.raises(ValueError, match="Must provide zero or more num_random_bitstrings."):
-            sc_readout.run_shuffled_with_readout_benchmarking(
-                input_circuits,
-                sampler,
-                circuit_repetitions=10,
-                num_random_bitstrings=-1,
-                readout_repetitions=100,
-                rng_or_seed=123,
-            )
-
-    # Test readout_repetitions must be > 0
-    with cirq.testing.assert_deprecated(deadline="v1.8", count=1):
-        with pytest.raises(
-            ValueError, match="Must provide non-zero readout_repetitions for readout calibration."
-        ):
-            sc_readout.run_shuffled_with_readout_benchmarking(
-                input_circuits,
-                sampler,
-                circuit_repetitions=10,
-                num_random_bitstrings=1,
-                readout_repetitions=0,
-                rng_or_seed=123,
-            )
 
 
 def test_empty_input_circuits() -> None:
@@ -533,8 +452,7 @@ def test_mismatch_circuit_repetitions() -> None:
         circuit_repetitions=[10, 20], num_random_bitstrings=5, readout_repetitions=100
     )
     with pytest.raises(
-        ValueError,
-        match="Number of circuit_repetitions must match the number of" + " input circuits.",
+        ValueError, match="Number of circuit_repetitions must match the number of input circuits."
     ):
         sc_readout.run_shuffled_circuits_with_readout_benchmarking(
             cirq.ZerosSampler(),
@@ -555,7 +473,7 @@ def test_zero_num_random_bitstrings() -> None:
 def test_zero_readout_repetitions() -> None:
     """Test that the readout repetitions is zero."""
     with pytest.raises(
-        ValueError, match="Must provide non-zero readout_repetitions for readout" + " calibration."
+        ValueError, match="Must provide non-zero readout_repetitions for readout calibration."
     ):
         sc_readout.ReadoutBenchmarkingParams(
             circuit_repetitions=10, num_random_bitstrings=5, readout_repetitions=0

@@ -84,7 +84,7 @@ class SqrtIswapTargetGateset(compilation_target_gateset.TwoQubitCompilationTarge
             g if isinstance(g, ops.GateFamily) else ops.GateFamily(gate=g) for g in additional_gates
         )
         self._additional_gates_repr_str = ", ".join(
-            [ops.gateset._gate_str(g, repr) for g in additional_gates]
+            ops.gateset._gate_str(g, repr) for g in additional_gates
         )
         self.atol = atol
         self.required_sqrt_iswap_count = required_sqrt_iswap_count
