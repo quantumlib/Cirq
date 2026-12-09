@@ -5,7 +5,7 @@ from __future__ import annotations
 import collections
 import functools
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
@@ -40,6 +40,28 @@ _CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5
+_METER_REF_BOX_SIZE = 40.0
+_METER_KEY_FONTSIZE = 12
+# Match plain ('M') and non-whitespace keyed ("M('key')") measurement labels,
+# leaving annotated variants (!M, ?M, M(''), M(X), M[tag]) as boxed text.
+_MEASUREMENT_RE = re.compile(
+    r"""
+    \A                 # Start of string (unlike ^/$, \A/\Z reject trailing newlines).
+    M                  # Literal measurement gate symbol.
+    (?:                # Optional keyed suffix "('key')":
+        \('            #   Opening delimiter "('".
+        (?!.*'\).)     #   Reject interior "')" followed by text, e.g. "M('a')(While=k')".
+        (              #   Capture the key (single-line, at least one non-whitespace char):
+            [^\S\n]*   #     Optional leading horizontal whitespace.
+            \S         #     At least one non-whitespace character.
+            .*         #     Remainder of the key (does not cross newlines).
+        )
+        '\)            #   Closing delimiter "')".
+    )?
+    \Z                 # End of string.
+    """,
+    re.VERBOSE,
+)
 
 
 def _strip_virtual_tags(text: str) -> str:
@@ -100,6 +122,11 @@ def _controlled_x_targets(tdd: cirq.TextDiagramDrawer) -> set[tuple[float, float
     return targets
 
 
+def _fontname(font: matplotlib.font_manager.FontProperties) -> str:
+    """Return the SVG `font-family` string for `font`."""
+    return ', '.join(font.get_family()) or font.get_name()
+
+
 def _fontsize(text: str) -> int:
     """Return the font size in px used to draw a boxed gate label."""
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
@@ -133,13 +160,12 @@ def _get_text_width(
 def _is_boxed_gate(
     xi: int,
     yi: float,
-    text: str,
+    clean_text: str,
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float],
     classical_rows: Collection[float] = (),
 ) -> bool:
-    """Return True if the entry at `(xi, yi)` is drawn as text inside a gate box."""
-    clean_text = _strip_virtual_tags(text)
+    """Return True if the entry at `(xi, yi)` is drawn inside a gate box."""
     return not (
         xi == 0
         or clean_text == ''
@@ -151,17 +177,19 @@ def _is_boxed_gate(
 
 
 def _derive_box_height(
-    tdd: cirq.TextDiagramDrawer,
+    clean_texts: Mapping[tuple[int, int], str],
     controlled_x_targets: set[tuple[float, float]],
     qudit_rows: Collection[float] = (),
+    measurements: Collection[tuple[int, int]] = (),
     classical_rows: Collection[float] = (),
 ) -> float:
-    """Derive a uniform gate box height in px for `tdd` using `_BOX_PADDING`."""
+    """Derive a uniform gate box height in px using `_BOX_PADDING`."""
     max_text_h = max(
         (
-            _get_text_extents(v.text, _fontsize(v.text))[1]
-            for (xi, yi), v in tdd.entries.items()
-            if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows, classical_rows)
+            _get_text_extents(text, _fontsize(text))[1]
+            for (xi, yi), text in clean_texts.items()
+            if (xi, yi) not in measurements
+            and _is_boxed_gate(xi, yi, text, controlled_x_targets, qudit_rows, classical_rows)
         ),
         default=0.0,
     )
@@ -212,6 +240,33 @@ def _rect(
     )
 
 
+def _meter(x: float, y: float, scale: float = 1.0, strokewidth: float = 1) -> str:
+    """Draw an SVG meter symbol (arc and needle) relative to center (x, y).
+
+    Coordinates are calibrated to a 40x40 gate box at `scale=1.0` and scale
+    proportionally for other box sizes.
+    """
+    r = 16 * scale
+    return (
+        f'<path d="M {x - 14 * scale} {y + 1.5 * scale} A {r} {r} 0 0 1 {x + 14 * scale} '
+        f'{y + 1.5 * scale} M {x} {y + 9.5 * scale} L {x + 12 * scale} {y - 9.5 * scale}" '
+        f'fill="none" stroke="black" stroke-width="{strokewidth}" />'
+    )
+
+
+def _render_measurement(
+    x: float, y: float, key: str | None, scale: float, key_fontsize: int
+) -> str:
+    """Render a meter icon and optional key label centered in a gate box at (x, y)."""
+    if key is None:
+        return _meter(x, y, scale)
+    # Shift the meter upward and place the key below it so both fit within the
+    # 40x40 reference box (needle spans [-9.5, +9.5] relative to meter center).
+    return _meter(x, y - 6.0 * scale, scale) + _text(
+        x, y + 12.5 * scale, key, fontsize=key_fontsize
+    )
+
+
 def _text(
     x: float, y: float, text: str, fontsize: int = _MULTI_CHAR_FONTSIZE, baseline: str = 'middle'
 ):
@@ -219,7 +274,7 @@ def _text(
     return (
         f'<text x="{x}" y="{y}" dominant-baseline="{baseline}" '
         f'text-anchor="middle" font-size="{fontsize}px" '
-        f'font-family="{FONT}">{fixup_text(text)}</text>'
+        f'font-family="{_fontname(FONT)}">{fixup_text(text)}</text>'
     )
 
 
@@ -244,6 +299,9 @@ def _fit_horizontal(
     ref_boxwidth: float,
     col_padding: float,
     controlled_x_targets: set[tuple[float, float]],
+    clean_texts: Mapping[tuple[int, int], str],
+    measurements: Mapping[tuple[int, int], str | None],
+    key_fontsize: int,
     qudit_rows: Collection[float] = (),
     classical_rows: Collection[float] = (),
 ) -> tuple[list[float], list[float]]:
@@ -253,15 +311,18 @@ def _fit_horizontal(
         col_starts: a list of where (in pixels) each column starts.
         col_widths: a list of each column's width in pixels
     """
-    max_xi = max(xi for xi, _ in tdd.entries.keys())
+    max_xi = max(xi for xi, _ in clean_texts.keys())
     max_xi = max(max_xi, max(cast(int, xi2) for _, _, xi2, _, _ in tdd.horizontal_lines))
     col_widths = [0.0] * (max_xi + 2)
-    for (xi, yi), v in tdd.entries.items():
-        if _is_boxed_gate(xi, yi, v.text, controlled_x_targets, qudit_rows, classical_rows):
-            tw = _get_text_width(v.text, fontsize=_fontsize(v.text), stroke_width=1)
-        elif xi == 0 or _strip_virtual_tags(v.text) == '':
+    for (xi, yi), text in clean_texts.items():
+        if (xi, yi) in measurements:
+            key = measurements[(xi, yi)]
+            tw = 0.0 if key is None else _get_text_width(key, fontsize=key_fontsize, stroke_width=1)
+        elif _is_boxed_gate(xi, yi, text, controlled_x_targets, qudit_rows, classical_rows):
+            tw = _get_text_width(text, fontsize=_fontsize(text), stroke_width=1)
+        elif xi == 0 or text == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
-            tw = _get_text_width(v.text)
+            tw = _get_text_width(text)
         else:
             tw = 0.0
         col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
@@ -387,16 +448,28 @@ def tdd_to_svg(
     # Doubled lines mark classical rows, where '@' is a measurement output
     # (drawn as an arrowhead) and '^' is a classical control (drawn as a dot).
     classical_rows = {h.y for h in tdd.horizontal_lines if h.doubled}
+    clean_texts = {pos: _strip_virtual_tags(v.text) for pos, v in tdd.entries.items()}
+    measurements = {
+        pos: m.group(1)
+        for pos, text in clean_texts.items()
+        if pos[0] != 0 and (m := _MEASUREMENT_RE.match(text))
+    }
     symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
     control_radius = symbol_scale / 8
     resolved_boxheight = (
         _derive_box_height(
-            tdd, controlled_x_targets, qudit_rows=qudit_rows, classical_rows=classical_rows
+            clean_texts,
+            controlled_x_targets,
+            qudit_rows=qudit_rows,
+            measurements=measurements,
+            classical_rows=classical_rows,
         )
         if ref_boxheight is None
         else ref_boxheight
     )
     resolved_boxwidth = resolved_boxheight if ref_boxwidth is None else ref_boxwidth
+    meter_scale = min(resolved_boxwidth, resolved_boxheight) / _METER_REF_BOX_SIZE
+    meter_key_fontsize = max(1, round(_METER_KEY_FONTSIZE * meter_scale))
 
     row_starts, row_heights, yi_map = _fit_vertical(
         tdd=tdd, ref_boxheight=resolved_boxheight, row_padding=row_padding
@@ -406,13 +479,16 @@ def tdd_to_svg(
         ref_boxwidth=resolved_boxwidth,
         col_padding=col_padding,
         controlled_x_targets=controlled_x_targets,
+        clean_texts=clean_texts,
+        measurements=measurements,
+        key_fontsize=meter_key_fontsize,
         qudit_rows=qudit_rows,
         classical_rows=classical_rows,
     )
     classical_arrows = {
         (xi, yi)
-        for (xi, yi), v in tdd.entries.items()
-        if xi != 0 and yi in classical_rows and _strip_virtual_tags(v.text) == '@'
+        for (xi, yi), text in clean_texts.items()
+        if xi != 0 and yi in classical_rows and text == '@'
     }
     # Calibrated to 14x12 px at 40x40 gate boxes, scaling proportionally with box size.
     arrow_scale = min(resolved_boxwidth, resolved_boxheight) / _DEFAULT_SYMBOL_SCALE
@@ -452,7 +528,7 @@ def tdd_to_svg(
         # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
         t += _line(x, y1, x, y2, strokewidth=1 if doubled else 3, doubled=doubled)
 
-    for (xi, yi), v in tdd.entries.items():
+    for (xi, yi), text in clean_texts.items():
         y_idx = yi_map[yi]
 
         x = col_starts[xi] + col_widths[xi] / 2
@@ -466,20 +542,19 @@ def tdd_to_svg(
         if xi == 0:
             # Qubits
             t += _rect(boxx, boxy, boxwidth, boxheight, strokewidth=0)
-            t += _text(x, y, v.text)
+            t += _text(x, y, text)
             continue
 
-        clean_text = _strip_virtual_tags(v.text)
         if (xi, yi) in classical_arrows:
             t += (
                 f'<polygon points="{x - arrow_hw},{y - arrow_h} '
                 f'{x + arrow_hw},{y - arrow_h} {x},{y}" fill="black" />'
             )
             continue
-        if clean_text == '@' or (clean_text == '^' and yi in classical_rows):
+        if text == '@' or (text == '^' and yi in classical_rows):
             t += f'<circle cx="{x}" cy="{y}" r="{control_radius}" />'
             continue
-        if clean_text == '(0)' and yi not in qudit_rows:
+        if text == '(0)' and yi not in qudit_rows:
             stroke_width = 1.5
             r = control_radius - stroke_width / 2
             t += (
@@ -487,10 +562,10 @@ def tdd_to_svg(
                 f'stroke="black" fill="white" stroke-width="{stroke_width}" />'
             )
             continue
-        if clean_text == '×':
+        if text == '×':
             t += _text(x, y + 1.5, '×', fontsize=20)
             continue
-        if clean_text == '':
+        if text == '':
             continue
         if (xi, yi) in controlled_x_targets:
             cp_w = (
@@ -502,12 +577,15 @@ def tdd_to_svg(
             continue
 
         t += _rect(boxx, boxy, boxwidth, boxheight)
-        fontsize = _fontsize(v.text)
-        # Single-character uppercase labels sit visibly high under 'middle' once
-        # boxes are compact, so center them with 'central'; multi-character
-        # labels with parentheses/descenders stay balanced under 'middle'.
-        baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
-        t += _text(x, y, v.text, fontsize=fontsize, baseline=baseline)
+        if (xi, yi) in measurements:
+            t += _render_measurement(x, y, measurements[(xi, yi)], meter_scale, meter_key_fontsize)
+        else:
+            fontsize = _fontsize(text)
+            # Single-character uppercase labels sit visibly high under 'middle' once
+            # boxes are compact, so center them with 'central'; multi-character
+            # labels with parentheses/descenders stay balanced under 'middle'.
+            baseline = 'central' if fontsize == _SINGLE_CHAR_FONTSIZE else 'middle'
+            t += _text(x, y, text, fontsize=fontsize, baseline=baseline)
 
     t += '</svg>'
     return t

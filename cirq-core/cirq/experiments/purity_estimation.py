@@ -22,7 +22,7 @@ import numpy as np
 def purity_from_probabilities(
     hilbert_space_dimension: int, probabilities: np.ndarray | Sequence[float]
 ) -> float:
-    """Purity estimator from speckle purity benchmarking.
+    r"""Purity estimator from speckle purity benchmarking.
 
     Estimates purity from empirical probabilities of observed bitstrings.
 
@@ -34,20 +34,24 @@ def purity_from_probabilities(
     The state resulting from the experimental implementation of the circuit
     is modeled as
 
-        ρ = p |𝜓⟩⟨𝜓|  + (1 - p) I / D
+    $$
+    \rho = p |\psi\rangle\langle\psi| + (1 - p) I / D
+    $$
 
-    where |𝜓⟩ is a pure state, I / D is the maximally mixed state, and p is
-    between 0 and 1. The purity of this state is given by p**2. If p = 1, then
+    where $|\psi\rangle$ is a pure state, $I / D$ is the maximally mixed state, and $p$ is
+    between 0 and 1. The purity of this state is given by $p^2$. If $p = 1$, then
     the bitstring probabilities are modeled as being drawn from the
     Porter-Thomas distribution, with probability density function given by
 
-        f(x) = (D - 1) (1 - x)**(D - 2).
+    $$
+    f(x) = (D - 1) (1 - x)^{D - 2}
+    $$
 
-    The mean of this distribution is 1 / D and its variance is
-    (D - 1) / [D**2 (D + 1)]. In general, the variance of the distribution
-    is multiplied by p**2. Therefore, the purity can be computed by dividing
+    The mean of this distribution is $1 / D$ and its variance is
+    $(D - 1) / [D^2 (D + 1)]$. In general, the variance of the distribution
+    is multiplied by $p^2$. Therefore, the purity can be computed by dividing
     the variance of the empirical probabilities by the Porter-Thomas
-    variance (D - 1) / [D**2 (D + 1)].
+    variance $(D - 1) / [D^2 (D + 1)]$.
 
     Args:
         hilbert_space_dimension: Dimension of the Hilbert space on which the

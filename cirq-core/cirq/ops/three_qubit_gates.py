@@ -848,7 +848,7 @@ CCNotPowGate = CCXPowGate
 CCX = TOFFOLI = CCNOT = CCXPowGate()
 document(
     CCX,
-    r"""The Tofolli gate, also known as the Controlled-Controlled-X gate.
+    r"""The Toffoli gate, also known as the Controlled-Controlled-X gate.
 
     If the first two qubits are in the |11⟩ state, this flips the third qubit
     in the computational basis, otherwise this applies identity to the third qubit.
