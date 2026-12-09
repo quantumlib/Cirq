@@ -298,7 +298,8 @@ class If(raw_types.Operation):
             # it happens to contain another conditional.
             if subop_has_conditional:
                 raise ValueError(
-                    'QASM 2.0 does not support multiple conditions. Consider exporting with QASM 3.0.'
+                    'QASM 2.0 does not support multiple conditions. '
+                    'Consider exporting with QASM 3.0.'
                 )
             return ''.join(
                 f'if ({condition_qasm}) {stmt.strip()};\n'
