@@ -29,12 +29,14 @@ import ast
 import os
 import textwrap
 import types
+from typing import Any
 
 import networkx
 from absl import app, flags
 from tensorflow_docs.api_generator import doc_controls, generate_lib, public_api, signature
 
 import cirq
+import cirq.contrib.quantikz
 import cirq_aqt
 import cirq_google
 import cirq_ionq
@@ -55,6 +57,10 @@ flags.DEFINE_bool("search_hints", True, "Include metadata search hints in the ge
 flags.DEFINE_string("site_path", "reference/python", "Path prefix in the _toc.yaml")
 
 FLAGS = flags.FLAGS
+
+# cirq.contrib submodules that should be documented, but
+# are not imported from cirq.contrib.__init__
+EXTRA_CONTRIB_SUBMODULES = (cirq.contrib.quantikz,)
 
 
 def filter_unwanted_inherited_methods(path, parent, children):
@@ -80,6 +86,29 @@ def filter_type_checking(path, parent, children):
         if name != 'TYPE_CHECKING':
             filtered_children.append((name, obj))
     return filtered_children
+
+
+def add_cirq_contrib_submodules(
+    path: tuple[str, ...], parent: Any, children: public_api.Children
+) -> public_api.Children:
+    """Extend `cirq.contrib` with `EXTRA_CONTRIB_SUBMODULES` so they get documented.
+
+    path: A tuple of name parts forming the attribute-lookup path to this object.
+        For `cirq.contrib.json` the path is ``("cirq", "contrib", "json")``.
+    parent: The parent object.
+    children: A list of (name, value) pairs.  The attributes of the patent.
+
+    Returns:
+        The adjusted list of children.  For the `cirq.contrib` parent this is
+        extended with `EXTRA_CONTRIB_SUBMODULES`.  Otherwise return the `children`
+        argument as is.
+    """
+    if path == ("cirq", "contrib"):
+        extra_names = [mod.__name__.rpartition(".")[-1] for mod in EXTRA_CONTRIB_SUBMODULES]
+        duplicate_names = frozenset(extra_names).intersection(n for n, _ in children)
+        assert not duplicate_names, "Please adjust EXTRA_CONTRIB_SUBMODULES"
+        children = [*children, *zip(extra_names, EXTRA_CONTRIB_SUBMODULES)]
+    return children
 
 
 def _cirq_visit_function_def(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
@@ -173,6 +202,7 @@ def generate_cirq():
         search_hints=FLAGS.search_hints,
         site_path=FLAGS.site_path,
         callbacks=[
+            add_cirq_contrib_submodules,
             public_api.local_definitions_filter,
             filter_unwanted_inherited_methods,
             filter_type_checking,
