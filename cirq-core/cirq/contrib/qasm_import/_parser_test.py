@@ -1224,6 +1224,22 @@ def test_two_qubit_param_gates(
     cq.assert_qiskit_parsed_qasm_consistent_with_unitary(qasm, cirq.unitary(expected_circuit))
 
 
+def test_cu3_theta_minus_two_pi_keeps_controlled_phase() -> None:
+    qasm = """
+    OPENQASM 2.0;
+    include "qelib1.inc";
+    qreg q[2];
+    cu3(-2*pi, 0, 0) q[0], q[1];
+    """
+    parsed_qasm = QasmParser().parse(qasm)
+
+    # u3(-2*pi, 0, 0) is -I, so the controlled version applies a -1 phase
+    # when the control qubit is |1>.
+    expected_unitary = np.diag([1, 1, -1, -1])
+    np.testing.assert_allclose(cirq.unitary(parsed_qasm.circuit), expected_unitary, atol=1e-8)
+    cq.assert_qiskit_parsed_qasm_consistent_with_unitary(qasm, expected_unitary)
+
+
 @pytest.mark.parametrize(
     'qasm_gate', [g[0] for g in two_qubit_gates] + [g[0] for g in two_qubit_param_gates.keys()]
 )

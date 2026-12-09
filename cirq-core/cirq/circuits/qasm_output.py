@@ -36,14 +36,17 @@ class QasmUGate(ops.Gate):
         """A QASM gate representing any single qubit unitary with a series of
         three rotations, Z, Y, and Z.
 
-        The angles are normalized to the range [0, 2) half_turns.
+        The angles phi and lmda are normalized to the range [0, 2) half_turns.
+        The angle theta is normalized to the range [0, 4) half_turns, because
+        shifting theta by 2 half_turns changes the unitary by a global phase
+        of -1, which is observable when the gate is controlled.
 
         Args:
             theta: Half turns to rotate about Y (applied second).
             phi: Half turns to rotate about Z (applied last).
             lmda: Half turns to rotate about Z (applied first).
         """
-        self.theta = theta % 2
+        self.theta = theta % 4
         self.phi = phi % 2
         self.lmda = lmda % 2
 
