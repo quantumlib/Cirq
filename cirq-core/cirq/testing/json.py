@@ -81,12 +81,12 @@ class ModuleJsonTestSpec:
                 if name in self.should_not_be_serialized:
                     continue
 
+                if name.startswith('_') or name == 'TYPE_CHECKING':
+                    continue
+
                 if not inspect.isclass(obj):
                     # singletons, for instance
                     obj = obj.__class__
-
-                if name.startswith('_'):
-                    continue
 
                 if inspect.isclass(obj) and inspect.isabstract(obj):
                     continue
