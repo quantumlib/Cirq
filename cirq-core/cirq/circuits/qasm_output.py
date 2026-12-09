@@ -25,9 +25,22 @@ import sympy
 
 from cirq import linalg, ops, protocols, value
 from cirq._compat import proper_repr
+from cirq.circuits import circuit_operation
 
 if TYPE_CHECKING:
     import cirq
+
+_OPS_WITH_SUBOPS_ALLOWING_MEASUREMENT = (ops.While,)
+
+
+def _find_measurements(op_tree: cirq.OP_TREE) -> Iterator[ops.Operation]:
+    for op in ops.flatten_to_ops(op_tree):
+        if isinstance(op, circuit_operation.CircuitOperation):
+            yield from _find_measurements(op.circuit)
+        elif isinstance(op, _OPS_WITH_SUBOPS_ALLOWING_MEASUREMENT):
+            yield from _find_measurements(op.sub_operation)
+        elif isinstance(op.gate, ops.MeasurementGate):
+            yield op
 
 
 @value.value_equality(approximate=True)
@@ -222,9 +235,7 @@ class QasmOutput:
         self.operations = tuple(ops.flatten_to_ops(operations))
         self.qubits = qubits
         self.header = header
-        self.measurements = tuple(
-            op for op in self.operations if isinstance(op.gate, ops.MeasurementGate)
-        )
+        self.measurements = tuple(_find_measurements(self.operations))
         meas_key_id_map, meas_comments = self._generate_measurement_ids()
         self.meas_comments = meas_comments
         qubit_id_map = self._generate_qubit_ids()

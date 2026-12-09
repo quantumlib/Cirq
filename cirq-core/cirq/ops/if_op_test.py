@@ -383,12 +383,104 @@ def test_qasm_multi_statement_sub_operation() -> None:
     assert 'if (m_a!=0) {\n    h q[3];\n    ccx q[1],q[2],q[3];\n    h q[3];\n}\n' in qasm_3
 
 
-def test_qasm_sub_op_no_qasm() -> None:
-    q0, q1 = cirq.LineQubit.range(2)
-    op_circuit_op = cirq.If('a', cirq.X(q0), cirq.Y(q1))
-    assert isinstance(op_circuit_op.sub_operation, cirq.CircuitOperation)
-    assert cirq.qasm(op_circuit_op, args=cirq.QasmArgs(version='3.0'), default=None) is None
+def test_qasm_circuit_operation_sub_operation() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    op = cirq.If('a', cirq.X(q1), cirq.Y(q2))
+    assert isinstance(op.sub_operation, cirq.CircuitOperation)
+    circuit = cirq.Circuit(cirq.measure(q0, key='a'), op)
 
+    qasm_2 = cirq.qasm(circuit)
+    assert 'if (m_a==1) x q[1];\nif (m_a==1) y q[2];\n' in qasm_2
+
+    qasm_3 = cirq.qasm(circuit, args=cirq.QasmArgs(version='3.0'))
+    assert 'if (m_a!=0) {\n    x q[1];\n    y q[2];\n}\n' in qasm_3
+
+
+def test_qasm_single_statement_circuit_operation() -> None:
+    q0, q1 = cirq.LineQubit.range(2)
+    op = cirq.If('a', cirq.CircuitOperation(cirq.FrozenCircuit(cirq.X(q1))))
+    circuit = cirq.Circuit(cirq.measure(q0, key='a'), op)
+
+    assert 'if (m_a==1) x q[1];\n' in cirq.qasm(circuit)
+    qasm_3 = cirq.qasm(circuit, args=cirq.QasmArgs(version='3.0'))
+    assert 'if (m_a!=0) x q[1];\n' in qasm_3
+
+
+def test_qasm_nested_circuit_operation_sub_operation() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    inner = cirq.CircuitOperation(cirq.FrozenCircuit(cirq.X(q1), cirq.Y(q2)))
+    op = cirq.If('a', cirq.CircuitOperation(cirq.FrozenCircuit(inner, cirq.Z(q1))))
+    circuit = cirq.Circuit(cirq.measure(q0, key='a'), op)
+
+    qasm_2 = cirq.qasm(circuit)
+    assert 'if (m_a==1) x q[1];\nif (m_a==1) y q[2];\nif (m_a==1) z q[1];\n' in qasm_2
+
+    qasm_3 = cirq.qasm(circuit, args=cirq.QasmArgs(version='3.0'))
+    assert 'if (m_a!=0) {\n    x q[1];\n    y q[2];\n    z q[1];\n}\n' in qasm_3
+
+
+@pytest.mark.parametrize(
+    'sub_operation',
+    [
+        # A circuit operation containing another If alongside an unconditioned gate.
+        cirq.CircuitOperation(
+            cirq.FrozenCircuit(cirq.X(cirq.q(1)), cirq.If('b', cirq.Y(cirq.q(2))))
+        ),
+        # A circuit operation containing a ClassicallyControlledOperation.
+        cirq.CircuitOperation(
+            cirq.FrozenCircuit(cirq.X(cirq.q(1)), cirq.Y(cirq.q(2)).with_classical_controls('b'))
+        ),
+        # A circuit operation whose only statement is conditional.
+        cirq.CircuitOperation(cirq.FrozenCircuit(cirq.If('b', cirq.Y(cirq.q(2))))),
+        cirq.CircuitOperation(cirq.FrozenCircuit(cirq.Y(cirq.q(2)).with_classical_controls('b'))),
+        # A conditional buried inside nested circuit operations.
+        cirq.CircuitOperation(
+            cirq.FrozenCircuit(
+                cirq.X(cirq.q(1)),
+                cirq.CircuitOperation(cirq.FrozenCircuit(cirq.If('b', cirq.Y(cirq.q(2))))),
+            )
+        ),
+    ],
+)
+def test_qasm_2_nested_conditional_raises(sub_operation: cirq.Operation) -> None:
+    q0 = cirq.LineQubit(0)
+    op = cirq.If('a', sub_operation)
+    assert isinstance(op.sub_operation, cirq.CircuitOperation)
+    circuit = cirq.Circuit(cirq.measure(q0, key='a'), cirq.measure(q0, key='b'), op)
+
+    with pytest.raises(ValueError, match='QASM 2.0 does not support multiple conditions'):
+        _ = cirq.qasm(circuit)
+
+
+def test_qasm_3_nested_conditional_in_block() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    measurements = [cirq.measure(q0, key='a'), cirq.measure(q0, key='b')]
+    args = cirq.QasmArgs(version='3.0')
+
+    op_if = cirq.If('a', cirq.X(q1), cirq.If('b', cirq.Y(q2)))
+    qasm_if = cirq.qasm(cirq.Circuit(measurements, op_if), args=args)
+    assert 'if (m_a!=0) {\n    x q[1];\n    if (m_b!=0) y q[2];\n}\n' in qasm_if
+
+    op_cco = cirq.If('a', cirq.X(q1), cirq.Y(q2).with_classical_controls('b'))
+    qasm_cco = cirq.qasm(cirq.Circuit(measurements, op_cco), args=args)
+    assert 'if (m_a!=0) {\n    x q[1];\n    if (m_b!=0) y q[2];\n}\n' in qasm_cco
+
+
+def test_qasm_3_single_nested_conditional_in_block() -> None:
+    # Even when the sub-operation produces a single statement, a nested conditional
+    # must be wrapped in a block rather than emitted as `if (x) if (y) ...`.
+    q0, q1 = cirq.LineQubit.range(2)
+    measurements = [cirq.measure(q0, key='a'), cirq.measure(q0, key='b')]
+    args = cirq.QasmArgs(version='3.0')
+
+    for inner in [cirq.If('b', cirq.X(q1)), cirq.X(q1).with_classical_controls('b')]:
+        op = cirq.If('a', cirq.CircuitOperation(cirq.FrozenCircuit(inner)))
+        qasm_3 = cirq.qasm(cirq.Circuit(measurements, op), args=args)
+        assert 'if (m_a!=0) {\n    if (m_b!=0) x q[1];\n}\n' in qasm_3
+        assert 'if (m_a!=0) if' not in qasm_3
+
+
+def test_qasm_sub_op_no_qasm() -> None:
     class NoQasmOp(cirq.Operation):
         @property
         def qubits(self):
@@ -399,3 +491,8 @@ def test_qasm_sub_op_no_qasm() -> None:
 
     op = cirq.If('a', NoQasmOp())
     assert cirq.qasm(op, default=None) is None
+
+    # A circuit operation containing an op with no QASM also yields no QASM.
+    op_circuit_op = cirq.If('a', NoQasmOp(), cirq.X(cirq.LineQubit(1)))
+    assert isinstance(op_circuit_op.sub_operation, cirq.CircuitOperation)
+    assert cirq.qasm(op_circuit_op, args=cirq.QasmArgs(version='3.0'), default=None) is None

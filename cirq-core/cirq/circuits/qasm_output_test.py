@@ -664,3 +664,21 @@ m_c[0] = measure q[0];
 m_c[0] = measure q[0];
 m_c[1] = measure q[1];
 """
+
+
+def test_measurement_with_sub_operations() -> None:
+    qubits = cirq.LineQubit.range(2)
+    op1 = cirq.While('a', cirq.measure(qubits[0], key='b'))
+    op2 = cirq.While('a', cirq.measure(qubits[0], key='b'), cirq.measure(qubits[1], key='c'))
+    op3 = cirq.CircuitOperation(
+        cirq.FrozenCircuit(cirq.measure(qubits[0], key='b'), cirq.measure(qubits[1], key='c'))
+    )
+
+    circuit1 = cirq.Circuit(op1)
+    output1 = cirq.QasmOutput(
+        circuit1.all_operations(),
+        tuple(sorted(circuit1.all_qubits())),
+        header='Generated from Cirq!',
+        version='3.0',
+    )
+    assert {'b'}.issubset(set(output1.args.meas_key_id_map.keys()))

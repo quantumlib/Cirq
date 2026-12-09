@@ -1466,6 +1466,7 @@ cx q0,q1;
 def test_to_qasm_returns_none_for_unsupported_operation():
     class NoQasmGate(cirq.testing.SingleQubitGate):
         """A gate with no `_qasm_` method and no decomposition."""
+
         pass
 
     q0, q1 = cirq.LineQubit.range(2)

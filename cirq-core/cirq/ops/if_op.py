@@ -28,6 +28,18 @@ if TYPE_CHECKING:
     import cirq
 
 
+def _has_conditional(op: raw_types.Operation) -> bool:
+    """Checks if any conditionals exist recursively down an operator."""
+    from cirq.circuits import CircuitOperation
+
+    if isinstance(op, CircuitOperation):
+        for sub_op in op.circuit.all_operations():
+            if _has_conditional(sub_op):
+                return True
+        return False
+    return isinstance(op, (classically_controlled_operation.ClassicallyControlledOperation, If))
+
+
 @value.value_equality
 class If(raw_types.Operation):
     """An operation that conditionally executes a sub-operation based on classical conditions.
@@ -273,13 +285,21 @@ class If(raw_types.Operation):
         if subop_qasm is None:
             return None
         condition_qasm = " && ".join(protocols.qasm(c, args=args) for c in self._conditions)
-        if subop_qasm.count(';') == 1:
+        subop_has_conditional = _has_conditional(self._sub_operation)
+        if subop_qasm.count(';') == 1 and not subop_has_conditional:
+            # Any version of QASM will run `if (x) y` if `y` is not another `if`` statement.
             return f'if ({condition_qasm}) {subop_qasm}'
         if args.version == "2.0":
             # QASM 2.0 does not support scoped blocks, so condition every statement
             # of the sub-operation individually.  This is equivalent to a block,
             # because the sub-operation cannot contain measurements that could
             # change the condition.
+            # However, we cannot attempt to break down the sub operation to work with QASM 2.0 if
+            # it happens to contain another conditional.
+            if subop_has_conditional:
+                raise ValueError(
+                    'QASM 2.0 does not support multiple conditions. Consider exporting with QASM 3.0.'
+                )
             return ''.join(
                 f'if ({condition_qasm}) {stmt.strip()};\n'
                 for stmt in subop_qasm.split(';')
