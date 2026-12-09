@@ -167,8 +167,8 @@ def test_sampler():
     assert sampler.run_name == run.id
     assert sampler.snapshot_id == _SNAPSHOT_ID
     assert sampler.device_config_name == _CONFIG_NAME
-    assert sampler._circuits_per_job == 1
-    assert sampler.circuits_per_job == 1
+    assert sampler._circuits_per_job == 100
+    assert sampler.circuits_per_job == 100
 
 
 def test_sampler_initializes_circuits_per_job():
