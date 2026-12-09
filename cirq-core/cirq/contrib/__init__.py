@@ -22,7 +22,7 @@ Contrib modules do not carry guarantees of stability or backwards compatibility
 between releases of Cirq.
 """
 
-from typing import TYPE_CHECKING
+import typing as _typing
 
 from cirq import _compat, _import
 from cirq.contrib import acquaintance  # noqa: F401
@@ -32,11 +32,10 @@ from cirq.contrib.qcircuit import circuit_to_latex_using_qcircuit as circuit_to_
 from cirq.contrib import json  # noqa: F401
 from cirq.contrib.circuitdag import CircuitDag as CircuitDag, Unique as Unique
 
-if TYPE_CHECKING:
+if _typing.TYPE_CHECKING:
     from cirq.contrib import quantikz as quantikz
 else:
     quantikz = _import.LazyLoader("quantikz", globals(), "cirq.contrib.quantikz")
-del TYPE_CHECKING
 
 _compat.deprecate_attributes(
     __name__,

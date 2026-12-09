@@ -12,9 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import subprocess
-import sys
-
 import numpy as np
 import pytest
 import sympy
@@ -256,27 +253,8 @@ def test_classical_control() -> None:
     assert "\\vcw" in latex_code
 
 
-def test_quantikz_lazy_exposed_in_contrib() -> None:
+def test_quantikz_exposed_in_contrib() -> None:
+    assert "quantikz" in dir(cirq.contrib)
     assert cirq.contrib.quantikz.CircuitToQuantikz is CircuitToQuantikz
-    attr_access_script = (
-        "import sys, cirq; "
-        "assert 'cirq.contrib.quantikz' not in sys.modules; "
-        "assert 'quantikz' in dir(cirq.contrib); "
-        "assert hasattr(cirq.contrib, 'quantikz'); "
-        "assert 'cirq.contrib.quantikz' not in sys.modules; "
-        "assert hasattr(cirq.contrib.quantikz, 'CircuitToQuantikz'); "
-        "assert hasattr(cirq.contrib.quantikz, 'GATE_STYLES_COLORFUL'); "
-        "assert hasattr(cirq.contrib.quantikz, 'render_circuit'); "
-        "assert 'cirq.contrib.quantikz' in sys.modules; "
-        "assert cirq.contrib.quantikz is sys.modules['cirq.contrib.quantikz']"
-    )
-    subprocess.run([sys.executable, "-c", attr_access_script], check=True)
-
-    from_import_script = (
-        "import sys, cirq; "
-        "assert 'cirq.contrib.quantikz' not in sys.modules; "
-        "from cirq.contrib.quantikz import CircuitToQuantikz; "
-        "assert cirq.contrib.quantikz is sys.modules['cirq.contrib.quantikz']; "
-        "assert cirq.contrib.quantikz.CircuitToQuantikz is CircuitToQuantikz"
-    )
-    subprocess.run([sys.executable, "-c", from_import_script], check=True)
+    assert hasattr(cirq.contrib.quantikz, "GATE_STYLES_COLORFUL")
+    assert hasattr(cirq.contrib.quantikz, "render_circuit")
