@@ -33,10 +33,7 @@ def _has_conditional(op: raw_types.Operation) -> bool:
     from cirq.circuits import CircuitOperation
 
     if isinstance(op, CircuitOperation):
-        for sub_op in op.circuit.all_operations():
-            if _has_conditional(sub_op):
-                return True
-        return False
+        return any(_has_conditional(sub_op) for sub_op in op.circuit.all_operations())
     return isinstance(op, (classically_controlled_operation.ClassicallyControlledOperation, If))
 
 

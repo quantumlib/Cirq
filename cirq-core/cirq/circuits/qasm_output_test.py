@@ -682,3 +682,22 @@ def test_measurement_with_sub_operations() -> None:
         version='3.0',
     )
     assert {'b'}.issubset(set(output1.args.meas_key_id_map.keys()))
+
+    circuit2 = cirq.Circuit(op2)
+    output2 = cirq.QasmOutput(
+        circuit2.all_operations(),
+        tuple(sorted(circuit2.all_qubits())),
+        header='Generated from Cirq!',
+        version='3.0',
+    )
+    assert {'b', 'c'}.issubset(set(output2.args.meas_key_id_map.keys()))
+    assert isinstance(op2.sub_operation, cirq.CircuitOperation)
+
+    circuit3 = cirq.Circuit(op3)
+    output3 = cirq.QasmOutput(
+        circuit3.all_operations(),
+        tuple(sorted(circuit3.all_qubits())),
+        header='Generated from Cirq!',
+        version='3.0',
+    )
+    assert {'b', 'c'}.issubset(set(output3.args.meas_key_id_map.keys()))
