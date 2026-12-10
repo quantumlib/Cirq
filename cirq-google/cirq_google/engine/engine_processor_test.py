@@ -390,8 +390,8 @@ def test_get_sampler_initializes_circuits_per_job() -> None:
         ),
     )
     sampler_default = processor.get_sampler()
-    assert sampler_default._circuits_per_job == 1
-    assert sampler_default.circuits_per_job == 1
+    assert sampler_default._circuits_per_job == 100
+    assert sampler_default.circuits_per_job == 100
 
     circuits_per_job = 5
     sampler = processor.get_sampler(circuits_per_job=circuits_per_job)

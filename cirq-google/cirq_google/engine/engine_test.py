@@ -934,8 +934,8 @@ def test_get_sampler_initializes_max_concurrent_jobs():
 def test_get_sampler_initializes_circuits_per_job():
     engine = cg.Engine(project_id='proj')
     sampler_default = engine.get_sampler(processor_id='tmp')
-    assert sampler_default._circuits_per_job == 1
-    assert sampler_default.circuits_per_job == 1
+    assert sampler_default._circuits_per_job == 100
+    assert sampler_default.circuits_per_job == 100
 
     circuits_per_job = 5
     sampler = engine.get_sampler(processor_id='tmp', circuits_per_job=circuits_per_job)
