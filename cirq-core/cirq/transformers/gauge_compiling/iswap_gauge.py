@@ -67,7 +67,7 @@ class RZRotation(Gauge):
 
 
 class XYRotation(Gauge):
-    """Represents an ISWAP Gauge composed of XY rotations.
+    r"""Represents an ISWAP Gauge composed of XY rotations.
 
     The gauge replaces an ISWAP gate with either
 
@@ -75,8 +75,12 @@ class XYRotation(Gauge):
                         │
         1: ───XY(b)───iSwap───XY(a)───
 
-    where a and b are uniformly sampled from [0, 2π) and XY is a single-qubit rotation defined as
-        XY(theta) = cos(theta) X + sin(theta) Y
+    where $a$ and $b$ are uniformly sampled from $[0, 2\pi)$ and XY is a single-qubit rotation
+    defined as
+
+    $$
+    \mathrm{XY}(\theta) = \cos(\theta) X + \sin(\theta) Y
+    $$
     """
 
     def weight(self) -> float:

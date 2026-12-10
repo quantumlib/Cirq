@@ -51,7 +51,7 @@ EigenComponent = NamedTuple(
 
 @value.value_equality(distinct_child_types=True, approximate=True)
 class EigenGate(raw_types.Gate):
-    """A gate with a known eigendecomposition.
+    r"""A gate with a known eigendecomposition.
 
     EigenGate is particularly useful when one wishes for different parts of
     the same eigenspace to be extrapolated differently. For example, if a gate
@@ -66,19 +66,27 @@ class EigenGate(raw_types.Gate):
     1. Starting with an angle in half turns as returned by the gate's
         `_eigen_components` method:
 
-                θ
+        $$
+        \theta
+        $$
 
     2. Shifting the angle by `global_shift`:
 
-                θ + s
+        $$
+        \theta + s
+        $$
 
     3. Scaling the angle by `exponent`:
 
-                (θ + s) * e
+        $$
+        (\theta + s) \cdot e
+        $$
 
     4. Converting from half turns to a complex number on the unit circle:
 
-                exp(i * pi * (θ + s) * e)
+        $$
+        \exp(i \pi (\theta + s) e)
+        $$
 
     """
 

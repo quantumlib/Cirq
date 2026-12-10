@@ -286,16 +286,20 @@ class ZZPowGate(gate_features.InterchangeableQubitsGate, eigen_gate.EigenGate):
 
 
 class MSGate(XXPowGate):
-    """The Mølmer–Sørensen gate, a native two-qubit operation in ion traps.
+    r"""The Mølmer–Sørensen gate, a native two-qubit operation in ion traps.
 
     A rotation around the XX axis in the two-qubit Bloch sphere.
 
     The gate implements the following unitary:
 
-        exp(-i t XX) = [ cos(t)   0        0       -isin(t)]
-                       [ 0        cos(t)  -isin(t)  0      ]
-                       [ 0       -isin(t)  cos(t)   0      ]
-                       [-isin(t)  0        0        cos(t) ]
+    $$
+    \exp(-i t \, XX) = \begin{bmatrix}
+        \cos(t) & 0 & 0 & -i \sin(t) \\
+        0 & \cos(t) & -i \sin(t) & 0 \\
+        0 & -i \sin(t) & \cos(t) & 0 \\
+        -i \sin(t) & 0 & 0 & \cos(t)
+    \end{bmatrix}
+    $$
     """
 
     def __init__(self, *, rads: float):  # Forces keyword args.
