@@ -577,3 +577,34 @@ def test_trial_result_initializer() -> None:
     assert x._final_simulator_state == 3
     x = SimulationTrialResult(resolver, {}, final_simulator_state=state)
     assert x._final_simulator_state == 3
+
+
+def test_zero_repetitions_circuit_operation_matches_positive_shots() -> None:
+    import sympy
+
+    q0, q1 = cirq.LineQubit.range(2)
+    body = cirq.FrozenCircuit(cirq.X(q1), cirq.measure(q0, key='m'))
+
+    for use_ids in (False, True):
+        c = cirq.Circuit(cirq.CircuitOperation(body, repetitions=3, use_repetition_ids=use_ids))
+        r0 = cirq.Simulator(seed=1).run(c, repetitions=0)
+        r1 = cirq.Simulator(seed=1).run(c, repetitions=1)
+        assert set(r0.records) == set(r1.records)
+        for k, v in r1.records.items():
+            assert r0.records[k].shape == (0, v.shape[1], v.shape[2])
+
+    n = sympy.Symbol('n')
+    c_param = cirq.Circuit(cirq.CircuitOperation(body, repetitions=n, use_repetition_ids=False))
+    r0_sweep = cirq.Simulator(seed=1).run_sweep(
+        c_param, params=[{'n': 2}, {'n': 4}], repetitions=0
+    )
+    assert [r.records['m'].shape for r in r0_sweep] == [(0, 2, 1), (0, 4, 1)]
+
+    c_repeat_until = cirq.Circuit(
+        cirq.CircuitOperation(
+            cirq.FrozenCircuit(cirq.X(q0), cirq.measure(q0, key='m')),
+            repeat_until=cirq.KeyCondition(cirq.MeasurementKey('m')),
+        )
+    )
+    with pytest.raises(ValueError, match='nondeterministic'):
+        cirq.Simulator(seed=1).run(c_repeat_until, repetitions=0)

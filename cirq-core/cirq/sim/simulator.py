@@ -83,19 +83,24 @@ class SimulatesSamples(work.Sampler, metaclass=abc.ABCMeta):
         if not program.has_measurements():
             raise ValueError("Circuit has no measurements to sample.")
 
+        is_parameterized = protocols.is_parameterized(program)
+
         @functools.cache
-        def _zero_repetition_records() -> dict[str, np.ndarray]:
-            """Returns records dictionary for a zero-repetition simulation."""
-            shapes = self._get_measurement_shapes(program)
-            return {
-                k: np.empty((0, num_instances, len(qid_shape)), dtype=np.uint8)
-                for k, (num_instances, qid_shape) in shapes.items()
-            }
+        def _zero_repetition_shapes() -> dict[str, tuple[int, tuple[int, ...]]]:
+            return self._get_measurement_shapes(program)
 
         for param_resolver in study.to_resolvers(params):
             records = {}
             if repetitions == 0:
-                records = _zero_repetition_records()
+                if is_parameterized:
+                    resolved = protocols.resolve_parameters(program, param_resolver)
+                    shapes = self._get_measurement_shapes(resolved)
+                else:
+                    shapes = _zero_repetition_shapes()
+                records = {
+                    k: np.empty((0, num_instances, len(qid_shape)), dtype=np.uint8)
+                    for k, (num_instances, qid_shape) in shapes.items()
+                }
             else:
                 records = self._run(
                     circuit=program, param_resolver=param_resolver, repetitions=repetitions
