@@ -330,9 +330,8 @@ class CallFunctionOperation(ops.Operation):
     def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> cirq.CircuitDiagramInfo:
         formatted_args = ", ".join(str(p) for p in self.function_args)
         label = f"{self._circuit_function.name}({formatted_args})"
-        wire_symbols: tuple[str, ...] = ()
-        if self.qubits:
-            wire_symbols = (label,) + ("",) * (len(self.qubits) - 1)
+        wire_symbols = tuple(f"#{i + 1}" for i in range(len(self.qubits)))
         if args.label_map is not None:
-            wire_symbols += ("^",) * len(protocols.control_keys(self))
-        return protocols.CircuitDiagramInfo(wire_symbols=wire_symbols)
+            cbits = protocols.measurement_keys_touched(self) & args.label_map.keys()
+            wire_symbols += ("^",) * len(cbits)
+        return protocols.CircuitDiagramInfo(wire_symbols=(label, *wire_symbols[1:]))

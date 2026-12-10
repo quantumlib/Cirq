@@ -209,6 +209,11 @@ def test_with_qubits() -> None:
     op = cirq.CallFunctionOperation(cf, [0.5], qubit_map={qx: q1})
     assert cirq.decompose_once(op) == [cirq.X(q1) ** 0.5]
 
+    cf = cirq.CircuitFunction("test_function", cirq.Circuit(cirq.X(qx)), function_params=[x])
+    op = cirq.CallFunctionOperation(cf, [sympy.Symbol('y')]).with_qubits(q7)
+    assert cirq.decompose_once(op) == [cirq.X(q7)]
+    assert not cirq.is_parameterized(op)
+
 
 def test_repr() -> None:
     x = sympy.Symbol('x')
@@ -317,7 +322,7 @@ def test_circuit_diagram() -> None:
     op = cirq.CallFunctionOperation(cf, [])
     circuit = cirq.Circuit(op)
     diagram = circuit.to_text_diagram()
-    assert diagram.strip() == "test_function"
+    assert diagram.strip() == "test_function()"
 
     c = cirq.Circuit(
         cirq.measure(cirq.q(0), key='m'), cirq.X(cirq.q(1)).with_classical_controls('m')
@@ -328,9 +333,11 @@ def test_circuit_diagram() -> None:
         """
 0: ───f()───
       │
-1: ───┴─────
+1: ───#2────
         """,
     )
+    diagram = cirq.Circuit(op, cirq.Z(cirq.q(2)).with_classical_controls('m')).to_text_diagram()
+    assert "m: ═══^═════^═══" in diagram
 
     c = cirq.Circuit(cirq.X(cirq.q(1)).with_classical_controls('ext'))
     op = cirq.CallFunctionOperation(cirq.CircuitFunction("g", c), [])
@@ -342,6 +349,18 @@ def test_circuit_diagram() -> None:
 1: ─────╫───g()───
         ║   ║
 ext: ═══@═══^═════
+        """,
+    )
+
+    c = cirq.Circuit(cirq.global_phase_operation(1j).with_classical_controls('m'))
+    op = cirq.CallFunctionOperation(cirq.CircuitFunction("p", c), [])
+    cirq.testing.assert_has_diagram(
+        cirq.Circuit(cirq.measure(cirq.q(0), key='m'), op),
+        """
+0: ───M─────────
+      ║
+m: ═══@═════════
+          p()
         """,
     )
 

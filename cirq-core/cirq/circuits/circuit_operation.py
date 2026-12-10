@@ -288,11 +288,10 @@ class CircuitOperation(ops.Operation):
         """Returns the qubits operated on by this object."""
         ordered_qubits = ops.QubitOrder.DEFAULT.order_for(self.circuit.all_qubits())
         if self._are_qubits_parameterized() and self.param_resolver:
-            resolved = protocols.resolve_parameters(
+            ordered_qubits = protocols.resolve_parameters(
                 ordered_qubits, self.param_resolver, recursive=False
             )
-            ordered_qubits = tuple(dict.fromkeys(resolved))
-        return tuple(self.qubit_map.get(q, q) for q in ordered_qubits)
+        return tuple(dict.fromkeys(self.qubit_map.get(q, q) for q in ordered_qubits))
 
     def _default_repetition_ids(self) -> list[str] | None:
         return default_repetition_ids(self.repetitions) if self.use_repetition_ids else None
@@ -400,9 +399,14 @@ class CircuitOperation(ops.Operation):
             yield protocols.parameter_names(self.circuit)
         else:
             yield protocols.parameter_names(self._mapped_any_loop)
-        # get variable qubits that are in the map but not circuit
-        mapped_qubits = self.qubit_map.keys() - self.circuit.all_qubits()
-        for k in mapped_qubits:
+        # get variable qubits that are in the map but do not match a qubit of the circuit
+        circuit_qubits = self.circuit.all_qubits()
+        if self._are_qubits_parameterized() and self.param_resolver:
+            circuit_qubits = frozenset(
+                protocols.resolve_parameters(q, self.param_resolver, recursive=False)
+                for q in circuit_qubits
+            )
+        for k in self.qubit_map.keys() - circuit_qubits:
             yield protocols.parameter_names((k, self.qubit_map[k]))
 
     def _mapping_preserves_parameter_names(self) -> bool:
