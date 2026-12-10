@@ -192,8 +192,8 @@ def test_fidelity_bad_shape() -> None:
 def test_fidelity_numerical_stability_high_dim():
     init_qubits = 10
     final_qubits = init_qubits - 1
-    rng = np.random.RandomState(42)
-    psi = rng.randn(2**init_qubits) + 1j * rng.randn(2**init_qubits)
+    rng = np.random.default_rng(42)
+    psi = rng.standard_normal(2**init_qubits) + 1j * rng.standard_normal(2**init_qubits)
     psi /= np.linalg.norm(psi)
     rho = np.outer(psi, np.conjugate(psi))
     rho_reshaped = rho.reshape((2,) * (init_qubits * 2))

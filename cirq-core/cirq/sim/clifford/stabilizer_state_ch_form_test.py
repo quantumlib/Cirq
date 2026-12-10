@@ -69,7 +69,7 @@ def test_run() -> None:
         for op in circuit.all_operations():
             args = cirq.StabilizerChFormSimulationState(
                 qubits=list(circuit.all_qubits()),
-                prng=np.random.RandomState(),
+                prng=np.random.default_rng(),
                 classical_data=classical_data,
                 initial_state=state,
             )

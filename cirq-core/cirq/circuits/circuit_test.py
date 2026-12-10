@@ -1528,7 +1528,7 @@ def test_findall_operations_until_blocked(circuit_cls) -> None:
 @pytest.mark.parametrize('seed', [randint(0, 2**31)])
 @pytest.mark.parametrize('circuit_cls', [cirq.Circuit, cirq.FrozenCircuit])
 def test_findall_operations_until_blocked_docstring_examples(seed, circuit_cls) -> None:
-    prng = np.random.RandomState(seed)
+    prng = np.random.default_rng(seed)
 
     class ExampleGate(cirq.Gate):
         def __init__(self, n_qubits, label):
@@ -1546,7 +1546,7 @@ def test_findall_operations_until_blocked_docstring_examples(seed, circuit_cls) 
             return False
         if op.gate.label == 'T':
             return True
-        return prng.rand() < 0.5
+        return prng.random() < 0.5
 
     F2 = ExampleGate(2, 'F')
     T2 = ExampleGate(2, 'T')

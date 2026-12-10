@@ -31,7 +31,7 @@ def test_cannot_act() -> None:
     class NoDetails(cirq.testing.SingleQubitGate):
         pass
 
-    args = cirq.StabilizerChFormSimulationState(qubits=[], prng=np.random.RandomState())
+    args = cirq.StabilizerChFormSimulationState(qubits=[], prng=np.random.default_rng())
 
     with pytest.raises(TypeError, match="Failed to act"):
         cirq.act_on(NoDetails(), args, qubits=())
@@ -47,7 +47,7 @@ def test_gate_with_act_on() -> None:
 
     state = cirq.StabilizerStateChForm(num_qubits=3)
     args = cirq.StabilizerChFormSimulationState(
-        qubits=cirq.LineQubit.range(3), prng=np.random.RandomState(), initial_state=state
+        qubits=cirq.LineQubit.range(3), prng=np.random.default_rng(), initial_state=state
     )
 
     cirq.act_on(CustomGate(), args, [cirq.LineQubit(1)])
@@ -64,11 +64,11 @@ def test_unitary_fallback_y() -> None:
             return np.array([[0, -1j], [1j, 0]])
 
     args = cirq.StabilizerChFormSimulationState(
-        qubits=cirq.LineQubit.range(3), prng=np.random.RandomState()
+        qubits=cirq.LineQubit.range(3), prng=np.random.default_rng()
     )
     cirq.act_on(UnitaryYGate(), args, [cirq.LineQubit(1)])
     expected_args = cirq.StabilizerChFormSimulationState(
-        qubits=cirq.LineQubit.range(3), prng=np.random.RandomState()
+        qubits=cirq.LineQubit.range(3), prng=np.random.default_rng()
     )
     cirq.act_on(cirq.Y, expected_args, [cirq.LineQubit(1)])
     np.testing.assert_allclose(args.state.state_vector(), expected_args.state.state_vector())
@@ -83,11 +83,11 @@ def test_unitary_fallback_h() -> None:
             return np.array([[1, 1], [1, -1]]) / (2**0.5)
 
     args = cirq.StabilizerChFormSimulationState(
-        qubits=cirq.LineQubit.range(3), prng=np.random.RandomState()
+        qubits=cirq.LineQubit.range(3), prng=np.random.default_rng()
     )
     cirq.act_on(UnitaryHGate(), args, [cirq.LineQubit(1)])
     expected_args = cirq.StabilizerChFormSimulationState(
-        qubits=cirq.LineQubit.range(3), prng=np.random.RandomState()
+        qubits=cirq.LineQubit.range(3), prng=np.random.default_rng()
     )
     cirq.act_on(cirq.H, expected_args, [cirq.LineQubit(1)])
     np.testing.assert_allclose(args.state.state_vector(), expected_args.state.state_vector())
@@ -95,7 +95,7 @@ def test_unitary_fallback_h() -> None:
 
 def test_copy() -> None:
     args = cirq.StabilizerChFormSimulationState(
-        qubits=cirq.LineQubit.range(3), prng=np.random.RandomState()
+        qubits=cirq.LineQubit.range(3), prng=np.random.default_rng()
     )
     args1 = args.copy()
     assert isinstance(args1, cirq.StabilizerChFormSimulationState)
