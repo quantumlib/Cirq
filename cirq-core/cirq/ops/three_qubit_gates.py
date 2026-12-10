@@ -297,11 +297,14 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
         """
 
         a, b, c = qubits
+        diag_angles = self._diag_angles_radians
         if hasattr(b, 'is_adjacent'):
             if not b.is_adjacent(a):
                 b, c = c, b
+                diag_angles = tuple(diag_angles[i] for i in (0, 2, 1, 3, 4, 6, 5, 7))
             elif not b.is_adjacent(c):
                 a, b = b, a
+                diag_angles = tuple(diag_angles[i] for i in (0, 1, 4, 5, 2, 3, 6, 7))
         sweep_abc = [common_gates.CNOT(a, b), common_gates.CNOT(b, c)]
         phase_matrix_inverse = 0.25 * np.array(
             [
@@ -314,9 +317,7 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
                 [1, 1, -1, -1, 1, 1, -1],
             ]
         )
-        shifted_angles_tail = [
-            angle - self._diag_angles_radians[0] for angle in self._diag_angles_radians[1:]
-        ]
+        shifted_angles_tail = [angle - diag_angles[0] for angle in diag_angles[1:]]
         phase_solutions = phase_matrix_inverse.dot(shifted_angles_tail)
         p_gates = [pauli_gates.Z ** (solution / np.pi) for solution in phase_solutions]
         global_phase = 1j ** (2 * self._diag_angles_radians[0] / np.pi)
