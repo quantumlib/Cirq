@@ -578,8 +578,7 @@ def parallel_xeb_workflow(
     Raises:
         ValueError: If qubits are not specified and the sampler has no device.
     """
-    seed = np.random.randint(0, 10**9) if rng is None else rng.integers(0, 10**9)
-    rs = np.random.RandomState(seed)
+    rs = value.parse_random_generator(rng)
 
     pairs = _extract_pairs(sampler, target, qubits, pairs)
     graph = nx.Graph(pairs)

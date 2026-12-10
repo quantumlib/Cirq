@@ -32,7 +32,7 @@ def test_clifford_decompose_one_qubit() -> None:
     """Two random instance for one qubit decomposition."""
     qubits = cirq.LineQubit.range(1)
     args = cirq.CliffordTableauSimulationState(
-        tableau=cirq.CliffordTableau(num_qubits=1), qubits=qubits, prng=np.random.RandomState()
+        tableau=cirq.CliffordTableau(num_qubits=1), qubits=qubits, prng=np.random.default_rng()
     )
     cirq.act_on(cirq.X, args, qubits=[qubits[0]], allow_decompose=False)
     cirq.act_on(cirq.H, args, qubits=[qubits[0]], allow_decompose=False)
@@ -44,7 +44,7 @@ def test_clifford_decompose_one_qubit() -> None:
 
     qubits = cirq.LineQubit.range(1)
     args = cirq.CliffordTableauSimulationState(
-        tableau=cirq.CliffordTableau(num_qubits=1), qubits=qubits, prng=np.random.RandomState()
+        tableau=cirq.CliffordTableau(num_qubits=1), qubits=qubits, prng=np.random.default_rng()
     )
     cirq.act_on(cirq.Z, args, qubits=[qubits[0]], allow_decompose=False)
     cirq.act_on(cirq.H, args, qubits=[qubits[0]], allow_decompose=False)
@@ -67,7 +67,7 @@ def test_clifford_decompose_two_qubits() -> None:
     """Two random instance for two qubits decomposition."""
     qubits = cirq.LineQubit.range(2)
     args = cirq.CliffordTableauSimulationState(
-        tableau=cirq.CliffordTableau(num_qubits=2), qubits=qubits, prng=np.random.RandomState()
+        tableau=cirq.CliffordTableau(num_qubits=2), qubits=qubits, prng=np.random.default_rng()
     )
     cirq.act_on(cirq.H, args, qubits=[qubits[0]], allow_decompose=False)
     cirq.act_on(cirq.CNOT, args, qubits=[qubits[0], qubits[1]], allow_decompose=False)
@@ -78,7 +78,7 @@ def test_clifford_decompose_two_qubits() -> None:
 
     qubits = cirq.LineQubit.range(2)
     args = cirq.CliffordTableauSimulationState(
-        tableau=cirq.CliffordTableau(num_qubits=2), qubits=qubits, prng=np.random.RandomState()
+        tableau=cirq.CliffordTableau(num_qubits=2), qubits=qubits, prng=np.random.default_rng()
     )
     cirq.act_on(cirq.H, args, qubits=[qubits[0]], allow_decompose=False)
     cirq.act_on(cirq.CNOT, args, qubits=[qubits[0], qubits[1]], allow_decompose=False)
@@ -106,14 +106,14 @@ def test_clifford_decompose_by_unitary() -> None:
     n, num_ops = 5, 20
     gate_candidate = [cirq.X, cirq.Y, cirq.Z, cirq.H, cirq.S, cirq.CNOT, cirq.CZ]
     for seed in range(100):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         t = cirq.CliffordTableau(num_qubits=n)
         qubits = cirq.LineQubit.range(n)
         expect_circ = cirq.Circuit()
         args = cirq.CliffordTableauSimulationState(tableau=t, qubits=qubits, prng=prng)
         for _ in range(num_ops):
-            g = prng.randint(len(gate_candidate))
-            indices = (prng.randint(n),) if g < 5 else prng.choice(n, 2, replace=False)
+            g = prng.integers(len(gate_candidate))
+            indices = (prng.integers(n),) if g < 5 else prng.choice(n, 2, replace=False)
             cirq.act_on(
                 gate_candidate[g], args, qubits=[qubits[i] for i in indices], allow_decompose=False
             )
@@ -133,14 +133,14 @@ def test_clifford_decompose_by_reconstruction() -> None:
     n, num_ops = 100, 500
     gate_candidate = [cirq.X, cirq.Y, cirq.Z, cirq.H, cirq.S, cirq.CNOT, cirq.CZ]
     for seed in range(10):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         t = cirq.CliffordTableau(num_qubits=n)
         qubits = cirq.LineQubit.range(n)
         expect_circ = cirq.Circuit()
         args = cirq.CliffordTableauSimulationState(tableau=t, qubits=qubits, prng=prng)
         for _ in range(num_ops):
-            g = prng.randint(len(gate_candidate))
-            indices = (prng.randint(n),) if g < 5 else prng.choice(n, 2, replace=False)
+            g = prng.integers(len(gate_candidate))
+            indices = (prng.integers(n),) if g < 5 else prng.choice(n, 2, replace=False)
             cirq.act_on(
                 gate_candidate[g], args, qubits=[qubits[i] for i in indices], allow_decompose=False
             )
