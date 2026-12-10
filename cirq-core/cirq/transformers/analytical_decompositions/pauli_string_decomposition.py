@@ -63,19 +63,20 @@ def _conjugate_with_hadamard(U: npt.NDArray) -> npt.NDArray:
 
 
 def unitary_to_pauli_string(U: npt.NDArray, eps: float = 1e-15) -> DensePauliString | None:
-    """Attempts to find a Pauli string (with possible phase) equivalent to U up to eps.
+    r"""Attempts to find a Pauli string (with possible phase) equivalent to $U$ up to `eps`.
 
-        Based on this answer https://shorturl.at/aA079.
-        Let x_mask be the index of the maximum number of the first column of U
-        and z_mask be the index of the maximum number of the first column of H†UH
-        each of these indices is n-bits long where U is 2^n x 2^n.
+    Based on [this answer](https://quantumcomputing.stackexchange.com/questions/13157#comment17495_13158).
+    Let `x_mask` be the index of the maximum number of the first column of $U$
+    and `z_mask` be the index of the maximum number of the first column of $H^\dagger U H$;
+    each of these indices is $n$ bits long where $U$ is $2^n \times 2^n$.
 
-        These two indices/masks encode in binary the indices of the qubits that
-        have I, X, Y, Z acting on them as follows:
-        x_mask[i] == 1 and z_mask[i] == 0: X acts on the ith qubit
-        x_mask[i] == 0 and z_mask[i] == 1: Z acts on the ith qubit
-        x_mask[i] == 1 and z_mask[i] == 1: Y acts on the ith qubit
-        x_mask[i] == 0 and z_mask[i] == 0: I acts on the ith qubit
+    These two indices/masks encode in binary the indices of the qubits that
+    have $I, X, Y, Z$ acting on them as follows:
+
+    - `x_mask[i] == 1` and `z_mask[i] == 0`: $X$ acts on the $i$-th qubit
+    - `x_mask[i] == 0` and `z_mask[i] == 1`: $Z$ acts on the $i$-th qubit
+    - `x_mask[i] == 1` and `z_mask[i] == 1`: $Y$ acts on the $i$-th qubit
+    - `x_mask[i] == 0` and `z_mask[i] == 0`: $I$ acts on the $i$-th qubit
 
     Args:
         U: A square array whose dimension is a power of 2.

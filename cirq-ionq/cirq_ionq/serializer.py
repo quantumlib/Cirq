@@ -388,7 +388,7 @@ class Serializer:
         key = cirq.measurement_key_name(gate)
         if chr(31) in key or chr(30) in key:
             raise ValueError(
-                'Measurement gates for IonQ API cannot have a key with a ascii unit'
+                'Measurement gates for IonQ API cannot have a key with an ascii unit '
                 f'or record separator in it. Key was {key}'
             )
         return {'gate': 'meas', 'key': key, 'targets': ','.join(str(t) for t in targets)}

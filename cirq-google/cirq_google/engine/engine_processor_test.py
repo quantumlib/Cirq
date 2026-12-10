@@ -390,8 +390,8 @@ def test_get_sampler_initializes_circuits_per_job() -> None:
         ),
     )
     sampler_default = processor.get_sampler()
-    assert sampler_default._circuits_per_job == 1
-    assert sampler_default.circuits_per_job == 1
+    assert sampler_default._circuits_per_job == 100
+    assert sampler_default.circuits_per_job == 100
 
     circuits_per_job = 5
     sampler = processor.get_sampler(circuits_per_job=circuits_per_job)
@@ -1014,7 +1014,7 @@ def test_get_config_from_run(client):
         valid_qubits=["0_0", "1_1", "2_2"],
         valid_targets=[
             v2.device_pb2.TargetSet(
-                name="2_quibit_targets",
+                name="2_qubit_targets",
                 target_ordering=v2.device_pb2.TargetSet.SYMMETRIC,
                 targets=[v2.device_pb2.Target(ids=["0_0", "1_1"])],
             )
@@ -1106,7 +1106,7 @@ def test_get_config_from_snapshot(client):
         valid_qubits=["0_0", "1_1", "2_2"],
         valid_targets=[
             v2.device_pb2.TargetSet(
-                name="2_quibit_targets",
+                name="2_qubit_targets",
                 target_ordering=v2.device_pb2.TargetSet.SYMMETRIC,
                 targets=[v2.device_pb2.Target(ids=["0_0", "1_1"])],
             )

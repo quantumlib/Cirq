@@ -93,17 +93,21 @@ def pow_pauli_combination(
 ) -> tuple[
     cirq.TParamValComplex, cirq.TParamValComplex, cirq.TParamValComplex, cirq.TParamValComplex
 ]:
-    """Computes non-negative integer power of single-qubit Pauli combination.
+    r"""Computes non-negative integer power of single-qubit Pauli combination.
 
-    Returns scalar coefficients bi, bx, by, bz such that
+    Returns scalar coefficients $b_i, b_x, b_y, b_z$ such that
 
-        bi I + bx X + by Y + bz Z = (ai I + ax X + ay Y + az Z)^exponent
+    $$
+    b_i I + b_x X + b_y Y + b_z Z = (a_i I + a_x X + a_y Y + a_z Z)^{\mathrm{exponent}}
+    $$
 
     Correctness of the formulas below follows from the binomial expansion
-    and the fact that for any real or complex vector (ax, ay, az) and any
-    non-negative integer k:
+    and the fact that for any real or complex vector $(a_x, a_y, a_z)$ and any
+    non-negative integer $k$:
 
-         [ax X + ay Y + az Z]^(2k) = (ax^2 + ay^2 + az^2)^k I
+    $$
+    [a_x X + a_y Y + a_z Z]^{2k} = (a_x^2 + a_y^2 + a_z^2)^k I
+    $$
 
     """
     if exponent == 0:

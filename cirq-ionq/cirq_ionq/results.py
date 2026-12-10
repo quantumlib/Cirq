@@ -62,7 +62,7 @@ class QPUResult:
 
         if key is not None and not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         targets = self._measurement_dict[key] if key is not None else range(self.num_qubits())
@@ -97,7 +97,7 @@ class QPUResult:
             return collections.Counter(self._counts)
         if not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         result: collections.Counter[int] = collections.Counter()
@@ -210,7 +210,7 @@ class SimulatorResult:
             return self._probabilities
         if not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         targets = self._measurement_dict[key]

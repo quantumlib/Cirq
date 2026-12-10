@@ -107,7 +107,7 @@ working for your object.
 These are to ensure that the class remains deserializable in future versions.
 There should be two files: `your_class_name.repr` and `your_class_name.json`.
 `your_class_name.repr` should contain a Python expression that evaluates to an
-instances of your class, or a list of instances of your class.
+instance of your class, or a list of instances of your class.
 The expression must eval correctly when only `cirq`, `pandas as pd`,
 `numpy as np` and `sympy` have been imported.
 Ideally, the contents of the `.repr` file are exactly the output of

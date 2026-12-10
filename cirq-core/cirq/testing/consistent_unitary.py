@@ -70,7 +70,7 @@ def assert_unitary_is_consistent(val: Any, ignoring_global_phase: bool = False) 
     vol = np.prod(cirq.qid_shape(borrowable_qubits + qubits), dtype=np.int64)
 
     # Extract the submatrix acting on the |0..0> subspace of clean qubits.
-    # This submatirx must be a unitary.
+    # This submatrix must be a unitary.
     clean_qubits_zero_subspace = full_unitary[:vol, :vol]
 
     # If the borrowable qubits are restored to their initial state, then

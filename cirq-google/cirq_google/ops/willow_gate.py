@@ -25,14 +25,18 @@ from cirq._doc import document
 
 
 class WillowGate(cirq.FSimGate):
-    """The Willow gate is a two-qubit gate equivalent to FSimGate(π/2, π/9).
+    r"""The Willow gate is a two-qubit gate equivalent to FSimGate(π/2, π/9).
 
     The unitary of this gate is simulated as:
 
-        [[1, 0, 0, 0],
-         [0, 0, -1j, 0],
-         [0, -1j, 0, 0],
-         [0, 0, 0, exp(- 1j * π/9)]]
+    $$
+    \begin{bmatrix}
+        1 & 0 & 0 & 0 \\
+        0 & 0 & -i & 0 \\
+        0 & -i & 0 & 0 \\
+        0 & 0 & 0 & e^{-i \pi / 9}
+    \end{bmatrix}
+    $$
 
     This gate can be performed on the Google's Willow chip.  Note that
     this gate will be transformed to a "ISWAP-like" gate on hardware
@@ -60,14 +64,18 @@ class WillowGate(cirq.FSimGate):
 WILLOW = WillowGate()
 document(
     WILLOW,
-    """The Willow gate is a two-qubit gate equivalent to FSimGate(π/2, π/9).
+    r"""The Willow gate is a two-qubit gate equivalent to FSimGate(π/2, π/9).
 
     The unitary of this gate is simulated as:
 
-        [[1, 0, 0, 0],
-         [0, 0, -1j, 0],
-         [0, -1j, 0, 0],
-         [0, 0, 0, exp(- 1j * π/9)]]
+    $$
+    \begin{bmatrix}
+        1 & 0 & 0 & 0 \\
+        0 & 0 & -i & 0 \\
+        0 & -i & 0 & 0 \\
+        0 & 0 & 0 & e^{-i \pi / 9}
+    \end{bmatrix}
+    $$
 
     This gate can be performed on the Google's Willow chip.  Note that
     this gate will be transformed to a "ISWAP-like" gate on hardware
