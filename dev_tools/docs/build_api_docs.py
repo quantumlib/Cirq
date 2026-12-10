@@ -108,6 +108,7 @@ def add_cirq_contrib_submodules(
         duplicate_names = frozenset(extra_names).intersection(n for n, _ in children)
         assert not duplicate_names, "Please adjust EXTRA_CONTRIB_SUBMODULES"
         children = [*children, *zip(extra_names, EXTRA_CONTRIB_SUBMODULES)]
+        children.sort()
     return children
 
 
