@@ -73,7 +73,7 @@ def test_decomposed_fallback() -> None:
     args = cirq.StateVectorSimulationState(
         available_buffer=np.empty((2, 2, 2), dtype=np.complex64),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
         initial_state=cirq.one_hot(shape=(2, 2, 2), dtype=np.complex64),
         dtype=np.complex64,
     )
@@ -91,7 +91,7 @@ def test_cannot_act() -> None:
     args = cirq.StateVectorSimulationState(
         available_buffer=np.empty((2, 2, 2), dtype=np.complex64),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
         initial_state=cirq.one_hot(shape=(2, 2, 2), dtype=np.complex64),
         dtype=np.complex64,
     )

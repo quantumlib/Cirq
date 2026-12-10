@@ -50,7 +50,7 @@ def test_decomposed_fallback() -> None:
 
     args = cirq.DensityMatrixSimulationState(
         qubits=cirq.LineQubit.range(1),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
         initial_state=0,
         dtype=np.complex64,
     )
@@ -67,7 +67,7 @@ def test_cannot_act() -> None:
 
     args = cirq.DensityMatrixSimulationState(
         qubits=cirq.LineQubit.range(1),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
         initial_state=0,
         dtype=np.complex64,
     )

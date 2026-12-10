@@ -31,7 +31,7 @@ class GaugeTester:
 
     @pytest.mark.parametrize(
         ['generation_seed', 'transformation_seed'],
-        np.random.RandomState(0).randint(2**31, size=(5, 2)).tolist(),
+        np.random.default_rng(0).integers(2**31, size=(5, 2)).tolist(),
     )
     def test_gauge_transformer(self, generation_seed, transformation_seed) -> None:
         c = cirq.Circuit()

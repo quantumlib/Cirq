@@ -24,7 +24,7 @@ def test_state_vector_trial_result_repr() -> None:
     q0 = cirq.NamedQubit('a')
     final_simulator_state = cirq.StateVectorSimulationState(
         available_buffer=np.array([0, 1], dtype=np.complex64),
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[q0],
         initial_state=np.array([0, 1], dtype=np.complex64),
         dtype=np.complex64,
@@ -152,7 +152,7 @@ def test_state_vector_trial_result_no_qubits() -> None:
 def test_str_big() -> None:
     qs = cirq.LineQubit.range(10)
     final_simulator_state = cirq.StateVectorSimulationState(
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=qs,
         initial_state=np.array([1] * 2**10, dtype=np.complex64) * 0.03125,
         dtype=np.complex64,
@@ -164,7 +164,7 @@ def test_str_big() -> None:
 def test_str_qudit() -> None:
     qutrit = cirq.LineQid(0, dimension=3)
     final_simulator_state = cirq.StateVectorSimulationState(
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[qutrit],
         initial_state=np.array([0, 0, 1]),
         dtype=np.complex64,
@@ -174,7 +174,7 @@ def test_str_qudit() -> None:
 
     ququart = cirq.LineQid(0, dimension=4)
     final_simulator_state = cirq.StateVectorSimulationState(
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[ququart],
         initial_state=np.array([0, 1, 0, 0]),
         dtype=np.complex64,
@@ -186,7 +186,7 @@ def test_str_qudit() -> None:
 def test_pretty_print() -> None:
     final_simulator_state = cirq.StateVectorSimulationState(
         available_buffer=np.array([1]),
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[],
         initial_state=np.array([1], dtype=np.complex64),
         dtype=np.complex64,
