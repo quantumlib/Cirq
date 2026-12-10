@@ -228,7 +228,7 @@ def _add_noise_and_mitigate_ghz(
         - The mitigated expectation value of ⟨ZZZ...⟩
         - The statistical uncertainty of the previous output
         - The unmitigated expectation value of ⟨ZZZ...⟩
-        - The statstical uncertainty of the previous output
+        - The statistical uncertainty of the previous output
     """
     if rng is None:
         rng = np.random.default_rng(0)

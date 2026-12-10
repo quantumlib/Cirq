@@ -95,15 +95,15 @@ class FSimGate(gate_features.InterchangeableQubitsGate, raw_types.Gate):
     """
 
     def __init__(self, theta: cirq.TParamVal, phi: cirq.TParamVal) -> None:
-        """Inits FSimGate.
+        r"""Inits FSimGate.
 
         Args:
-            theta: Swap angle on the ``|01⟩`` ``|10⟩`` subspace, in radians.
+            theta: Swap angle on the $|01\rangle$ $|10\rangle$ subspace, in radians.
                 Determined by the strength and duration of the XX+YY
                 interaction. Note: uses opposite sign convention to the
                 iSWAP gate. Maximum strength (full iSWAP) is at pi/2.
             phi: Controlled phase angle, in radians. Determines how much the
-                ``|11⟩`` state is phased. Note: uses opposite sign convention to
+                $|11\rangle$ state is phased. Note: uses opposite sign convention to
                 the CZPowGate. Maximum strength (full cz) is at pi.
         """
         self._theta = _canonicalize(theta)
@@ -283,10 +283,10 @@ class PhasedFSimGate(gate_features.InterchangeableQubitsGate, raw_types.Gate):
         gamma: cirq.TParamVal = 0.0,
         phi: cirq.TParamVal = 0.0,
     ) -> None:
-        """Inits PhasedFSimGate.
+        r"""Inits PhasedFSimGate.
 
         Args:
-            theta: Swap angle on the ``|01⟩`` ``|10⟩`` subspace, in radians.
+            theta: Swap angle on the $|01\rangle$ $|10\rangle$ subspace, in radians.
                 See class docstring above for details.
             zeta: One of the phase angles, in radians. See class
                 docstring above for details.
@@ -330,10 +330,10 @@ class PhasedFSimGate(gate_features.InterchangeableQubitsGate, raw_types.Gate):
         rz_angles_before: tuple[cirq.TParamVal, cirq.TParamVal],
         rz_angles_after: tuple[cirq.TParamVal, cirq.TParamVal],
     ) -> PhasedFSimGate:
-        """Creates PhasedFSimGate using an alternate parametrization.
+        r"""Creates PhasedFSimGate using an alternate parametrization.
 
         Args:
-            theta: Swap angle on the ``|01⟩`` ``|10⟩`` subspace, in radians.
+            theta: Swap angle on the $|01\rangle$ $|10\rangle$ subspace, in radians.
                 See class docstring above for details.
             phi: Controlled phase angle, in radians. See class docstring
                 above for details.

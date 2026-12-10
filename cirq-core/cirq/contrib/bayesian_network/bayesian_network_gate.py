@@ -102,8 +102,8 @@ class BayesianNetworkGate(raw_types.Gate):
     ):
         """Builds a BayesianNetworkGate.
 
-        The network is specified by the two types of probabilitites: The probabilitites for the
-        independent variables, and the probabilitites for the dependent ones.
+        The network is specified by the two types of probabilities: The probabilities for the
+        independent variables, and the probabilities for the dependent ones.
 
         For example, we could have two independent variables, q0 and q1, and one dependent variable,
         q2. The independent variables could be defined as p(q0 = 1) and p(q1 = 1). The dependence

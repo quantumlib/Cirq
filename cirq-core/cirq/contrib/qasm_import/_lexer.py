@@ -35,6 +35,7 @@ class QasmLexer:
         'measure': 'MEASURE',
         'reset': 'RESET',
         'gate': 'GATE',
+        'gphase': 'GPHASE',
         'if': 'IF',
         'pi': 'PI',
         'input': 'INPUT',

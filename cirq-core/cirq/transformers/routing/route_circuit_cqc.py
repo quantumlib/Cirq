@@ -59,7 +59,7 @@ def _disjoint_nc2_combinations(
 
 @transformer_api.transformer
 class RouteCQC:
-    """Transformer class that implements a circuit routing algorithm.
+    r"""Transformer class that implements a circuit routing algorithm.
 
     The algorithm proceeds as follows:
 
@@ -83,12 +83,18 @@ class RouteCQC:
 
     Handling Directed Graphs:
 
-        When the device_graph is directed (e.g., edges represent unidirectional CNOT constraints),
-        the routing logic still operates as if the graph were undirected. This is because SWAP
-        gates are logically symmetric regardless of underlying gate direction constraints.
-        After routing completes, any inserted SWAP gates are decomposed into a directional-aware
-        sequence using the Hadamard trick:
-        ``SWAP = CNOT(ctrl, tgt) - H⊗H - CNOT(ctrl, tgt) - H⊗H - CNOT(ctrl, tgt)``
+    When `device_graph` is directed (e.g., edges represent unidirectional CNOT constraints),
+    the routing logic still operates as if the graph were undirected. This is because SWAP
+    gates are logically symmetric regardless of underlying gate direction constraints.
+    After routing completes, any inserted SWAP gates are decomposed into a directional-aware
+    sequence using the Hadamard trick:
+
+    $$
+    \mathrm{SWAP} = \mathrm{CNOT} \cdot (H \otimes H) \cdot \mathrm{CNOT}
+        \cdot (H \otimes H) \cdot \mathrm{CNOT}
+    $$
+
+    where each CNOT is `CNOT(ctrl, tgt)`.
 
     For example:
 

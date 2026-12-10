@@ -41,7 +41,7 @@ _DEVICE_SPEC = v2.device_pb2.DeviceSpecification(
     valid_qubits=["0_0", "1_1", "2_2"],
     valid_targets=[
         v2.device_pb2.TargetSet(
-            name="2_quibit_targets",
+            name="2_qubit_targets",
             target_ordering=v2.device_pb2.TargetSet.SYMMETRIC,
             targets=[v2.device_pb2.Target(ids=["0_0", "1_1"])],
         )
@@ -167,8 +167,8 @@ def test_sampler():
     assert sampler.run_name == run.id
     assert sampler.snapshot_id == _SNAPSHOT_ID
     assert sampler.device_config_name == _CONFIG_NAME
-    assert sampler._circuits_per_job == 1
-    assert sampler.circuits_per_job == 1
+    assert sampler._circuits_per_job == 100
+    assert sampler.circuits_per_job == 100
 
 
 def test_sampler_initializes_circuits_per_job():

@@ -79,7 +79,7 @@ def test_sample_state_partial_indices() -> None:
             )
 
 
-def test_sample_state_partial_indices_oder() -> None:
+def test_sample_state_partial_indices_order() -> None:
     for x in range(8):
         state = cirq.to_valid_state_vector(x, 3)
         expected = [[bool(1 & (x >> 0)), bool(1 & (x >> 1))]]
