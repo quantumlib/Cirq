@@ -335,7 +335,7 @@ class QuantumEngineServiceClient(metaclass=QuantumEngineServiceClientMeta):
 
     @staticmethod
     def parse_common_organization_path(path: str) -> Dict[str, str]:
-        """Parse a organization path into its component segments."""
+        """Parse an organization path into its component segments."""
         m = re.match(r"^organizations/(?P<organization>.+?)$", path)
         return m.groupdict() if m else {}
 

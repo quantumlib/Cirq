@@ -134,9 +134,10 @@ def unitary_eig(
 def map_eigenvalues(
     matrix: np.ndarray, func: Callable[[complex], complex], *, atol: float = 1e-8
 ) -> np.ndarray:
-    """Applies a function to the eigenvalues of a matrix.
+    r"""Applies a function to the eigenvalues of a matrix.
 
-    Given M = sum_k a_k |v_k><v_k|, returns f(M) = sum_k f(a_k) |v_k><v_k|.
+    Given $M = \sum_k a_k |v_k\rangle\langle v_k|$, returns
+    $f(M) = \sum_k f(a_k) |v_k\rangle\langle v_k|$.
 
     Args:
         matrix: The matrix to modify with the function.
@@ -381,13 +382,16 @@ def axis_angle(single_qubit_unitary: np.ndarray) -> AxisAngleDecomposition:
 
 @value.value_equality
 class KakDecomposition:
-    """A convenient description of an arbitrary two-qubit operation.
+    r"""A convenient description of an arbitrary two-qubit operation.
 
-    Any two qubit operation U can be decomposed into the form
+    Any two qubit operation $U$ can be decomposed into the form
 
-        U = g · (a1 ⊗ a0) · exp(i·(x·XX + y·YY + z·ZZ)) · (b1 ⊗ b0)
+    $$
+    U = g \cdot (a_1 \otimes a_0) \cdot \exp(i (x \, XX + y \, YY + z \, ZZ))
+        \cdot (b_1 \otimes b_0)
+    $$
 
-    This class stores g, (b0, b1), (x, y, z), and (a0, a1).
+    This class stores $g$, $(b_0, b_1)$, $(x, y, z)$, and $(a_0, a_1)$.
 
     Attributes:
         global_phase: g from the above equation.

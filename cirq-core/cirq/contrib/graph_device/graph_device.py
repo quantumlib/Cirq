@@ -154,14 +154,17 @@ class UndirectedGraphDevice(devices.Device):
 
     @property
     def qubits(self) -> tuple[cirq.Qid, ...]:
+        """The qubits of the device graph, in sorted order."""
         return cast(tuple['cirq.Qid', ...], tuple(sorted(self.device_graph.vertices)))
 
     @property
     def edges(self) -> tuple[frozenset[Hashable], ...]:
+        """The edges of the device graph, as `frozenset`s of qubits."""
         return tuple(sorted(self.device_graph.edges))
 
     @property
     def labelled_edges(self) -> dict[frozenset, Any]:
+        """A shallow copy of the mapping from each device graph edge to its label."""
         return self.device_graph.labelled_edges
 
     def get_device_edge_from_op(self, operation: ops.Operation) -> UndirectedGraphDeviceEdge:

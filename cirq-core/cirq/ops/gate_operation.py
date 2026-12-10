@@ -336,7 +336,7 @@ class GateOperation(raw_types.Operation):
     def _qasm_(self, args: protocols.QasmArgs) -> str | None:
         if isinstance(self.gate, ops.GlobalPhaseGate):
             warnings.warn(
-                "OpenQASM 2.0 does not support global phase."
+                "OpenQASM 2.0 does not support global phase. "
                 "Since the global phase does not affect the measurement results, "
                 "the conversion to QASM is disregarded."
             )
