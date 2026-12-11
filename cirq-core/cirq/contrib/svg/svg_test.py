@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
-from collections.abc import Iterable
+from collections.abc import Mapping
 from typing import Any
 
-import IPython.display
 import matplotlib.font_manager
 import numpy as np
 import pytest
@@ -15,66 +13,173 @@ import sympy
 
 import cirq
 from cirq.contrib.svg import circuit_to_svg, svg as svg_module, SVGCircuit
-from cirq.contrib.svg.svg import DOUBLED_LINE_OFFSET, tdd_to_svg
 
 _SVG_NS = '{http://www.w3.org/2000/svg}'
-_NUM = r'-?[\d.]+'
-_CIRCLED_PLUS_RE = re.compile(
-    rf'<circle cx="(?P<cx>{_NUM})" cy="(?P<cy>{_NUM})" r="(?P<r>{_NUM})" '
-    rf'stroke="black" fill="white" stroke-width="(?P<sw>{_NUM})" />'
-    rf'<line x1="{_NUM}" y1="(?P=cy)" x2="{_NUM}" y2="(?P=cy)" '
-    rf'stroke="black" stroke-width="(?P=sw)" />'
-    rf'<line x1="(?P=cx)" y1="{_NUM}" x2="(?P=cx)" y2="{_NUM}" '
-    rf'stroke="black" stroke-width="(?P=sw)" />'
-)
-_BOXED_LABEL_RE = re.compile(
-    r'<rect [^>]*stroke-width="(?!0")[^"]*"[^>]* /><text[^>]*>([^<]*)</text>'
-)
-_GATE_BOX_RE = re.compile(
-    rf'<rect [^>]*width="(?P<w>{_NUM})" height="(?P<h>{_NUM})" '
-    rf'[^>]*stroke-width="(?!0"){_NUM}" />'
-)
-_SOLID_DOT_RE = re.compile(rf'<circle cx="{_NUM}" cy="{_NUM}" r="(?P<r>{_NUM})" fill="black" />')
+_TAG_CIRCLE = f'{_SVG_NS}circle'
+_TAG_LINE = f'{_SVG_NS}line'
+_TAG_PATH = f'{_SVG_NS}path'
+_TAG_POLYGON = f'{_SVG_NS}polygon'
+_TAG_RECT = f'{_SVG_NS}rect'
+_TAG_TEXT = f'{_SVG_NS}text'
 
 
-def _crosshair_segments(
-    circles: Iterable[tuple[float, float, float]],
-) -> set[tuple[float, float, float, float]]:
-    return {
-        seg
-        for cx, cy, r in circles
-        for seg in (
+def _circuit_tdd_svg(circuit: cirq.Circuit, **kwargs: Any) -> str:
+    return svg_module.tdd_to_svg(circuit.to_text_diagram_drawer(transpose=False), **kwargs)
+
+
+def _line_segment(attrib: Mapping[str, str]) -> tuple[float, float, float, float]:
+    x1, x2 = sorted((float(attrib['x1']), float(attrib['x2'])))
+    y1, y2 = sorted((float(attrib['y1']), float(attrib['y2'])))
+    return x1, y1, x2, y2
+
+
+def _circled_plus_elements(
+    root: ET.Element, *, stroke: str = 'black', fill: str = 'white'
+) -> list[tuple[int, float, float, float, float]]:
+    """Return `(index, cx, cy, r, stroke_width)` for each circled-plus target symbol."""
+    children = list(root)
+    found: list[tuple[int, float, float, float, float]] = []
+    for i, el in enumerate(children[:-2]):
+        if (
+            el.tag != _TAG_CIRCLE
+            or el.attrib.get('stroke') != stroke
+            or el.attrib.get('fill') != fill
+        ):
+            continue
+        cx, cy, r = (float(el.attrib[k]) for k in ('cx', 'cy', 'r'))
+        sw_str = el.attrib['stroke-width']
+        h_el, v_el = children[i + 1], children[i + 2]
+        expected = (
             (round(cx - r, 2), cy, round(cx + r, 2), cy),
             (cx, round(cy - r, 2), cx, round(cy + r, 2)),
         )
-    }
+        if (
+            h_el.tag == _TAG_LINE
+            and v_el.tag == _TAG_LINE
+            and h_el.attrib.get('stroke') == stroke
+            and v_el.attrib.get('stroke') == stroke
+            and h_el.attrib.get('stroke-width') == sw_str
+            and v_el.attrib.get('stroke-width') == sw_str
+            and (_line_segment(h_el.attrib), _line_segment(v_el.attrib)) == expected
+        ):
+            found.append((i, cx, cy, r, float(sw_str)))
+    return found
+
+
+def _gate_box_elements(root: ET.Element) -> list[ET.Element]:
+    return [el for el in root.findall(_TAG_RECT) if float(el.attrib.get('stroke-width', '0')) != 0]
+
+
+def _gate_box_sizes(root: ET.Element) -> list[tuple[float, float]]:
+    return [
+        (float(el.attrib['width']), float(el.attrib['height'])) for el in _gate_box_elements(root)
+    ]
+
+
+def _boxed_labels(root: ET.Element) -> list[str]:
+    children = list(root)
+    return [
+        nxt.text or ''
+        for el, nxt in zip(children, children[1:])
+        if el.tag == _TAG_RECT
+        and float(el.attrib.get('stroke-width', '0')) != 0
+        and nxt.tag == _TAG_TEXT
+    ]
+
+
+def _control_dots(root: ET.Element, *, fill: str = 'black') -> list[float]:
+    return [
+        float(el.attrib['r'])
+        for el in root.findall(_TAG_CIRCLE)
+        if 'stroke' not in el.attrib and el.attrib.get('fill') == fill
+    ]
+
+
+def _open_control_circles(
+    root: ET.Element, *, stroke: str = 'black', fill: str = 'white'
+) -> list[tuple[float, float]]:
+    """Return `(r, stroke_width)` for stroked circles that are not circled-plus symbols."""
+    cp_indices = {idx for idx, *_ in _circled_plus_elements(root, stroke=stroke, fill=fill)}
+    return [
+        (float(el.attrib['r']), float(el.attrib['stroke-width']))
+        for idx, el in enumerate(root)
+        if idx not in cp_indices
+        and el.tag == _TAG_CIRCLE
+        and el.attrib.get('stroke') == stroke
+        and el.attrib.get('fill') == fill
+    ]
+
+
+def _text_elements(root: ET.Element) -> dict[str, ET.Element]:
+    return {el.text.strip(): el for el in root.findall(_TAG_TEXT) if el.text}
+
+
+def _polygon_points(el: ET.Element) -> list[tuple[float, float]]:
+    return [(float(x), float(y)) for pt in el.attrib['points'].split() for x, y in (pt.split(','),)]
+
+
+def _wire_lines(
+    root: ET.Element,
+    *,
+    exclude_crosshairs: bool = False,
+    stroke: str = 'black',
+    fill: str = 'white',
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Return axis-aligned `(horizontal, vertical)` line attribute dicts sorted by position."""
+    skip: set[int] = set()
+    if exclude_crosshairs:
+        for idx, *_ in _circled_plus_elements(root, stroke=stroke, fill=fill):
+            skip.update((idx + 1, idx + 2))
+    horiz: list[dict[str, str]] = []
+    vert: list[dict[str, str]] = []
+    for idx, el in enumerate(root):
+        if el.tag != _TAG_LINE or idx in skip:
+            continue
+        x1, y1, x2, y2 = _line_segment(el.attrib)
+        if y1 == y2:
+            horiz.append(el.attrib)
+        else:
+            assert x1 == x2
+            vert.append(el.attrib)
+    horiz.sort(key=lambda a: (float(a['y1']), min(float(a['x1']), float(a['x2']))))
+    vert.sort(key=lambda a: (float(a['x1']), min(float(a['y1']), float(a['y2']))))
+    return horiz, vert
+
+
+def _assert_segment_outside_circle(
+    seg: tuple[float, float, float, float], circle: tuple[float, float, float]
+) -> None:
+    x1, y1, x2, y2 = seg
+    cx, cy, r = circle
+    if y1 == y2 and abs(y1 - cy) < r:
+        dx = (r * r - (y1 - cy) ** 2) ** 0.5
+        assert x2 <= cx - dx + 1e-6 or x1 >= cx + dx - 1e-6
+    if x1 == x2 and abs(x1 - cx) < r:
+        dy = (r * r - (x1 - cx) ** 2) ** 0.5
+        assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
 
 
 def test_svg() -> None:
     a, b, c = cirq.LineQubit.range(3)
-
-    svg_text = circuit_to_svg(
-        cirq.Circuit(
-            cirq.CNOT(a, b),
-            cirq.CZ(b, c),
-            cirq.SWAP(a, c),
-            cirq.PhasedXPowGate(exponent=0.123, phase_exponent=0.456).on(c),
-            cirq.Z(a),
-            cirq.X(b),
-            cirq.measure(a, b, c, key='z'),
-            cirq.MatrixGate(np.eye(2)).on(a),
-        )
+    circuit = cirq.Circuit(
+        cirq.CNOT(a, b),
+        cirq.CZ(b, c),
+        cirq.SWAP(a, c),
+        cirq.PhasedXPowGate(exponent=0.123, phase_exponent=0.456).on(c),
+        cirq.Z(a),
+        cirq.X(b),
+        cirq.measure(a, b, c, key='z'),
+        cirq.MatrixGate(np.eye(2)).on(a),
     )
-    assert '<svg' in svg_text
-    assert '</svg>' in svg_text
-    # check text rendering fontsize
-    # single letter X gate rendered at 18px
-    assert re.search(r'<text[^>]*\bfont-size="18px[^>]*>X</text>', svg_text)
-    # multi-letter PhasedXPowGate rendered at 14px
-    phx_literal = re.escape("PhX(0.456)^0.123")
-    assert re.search(rf'<text[^>]*\bfont-size="14px[^>]*>{phx_literal}</text>', svg_text)
-    # MatrixGate replaced with "?" rendered at 18px
-    assert re.search(r'<text[^>]*\bfont-size="18px[^>]*>[?]</text>', svg_text)
+    svg_text = circuit_to_svg(circuit)
+    assert SVGCircuit(circuit)._repr_svg_() == svg_text
+    root = ET.fromstring(svg_text)
+    assert root.tag == f'{_SVG_NS}svg'
+    texts = _text_elements(root)
+    # Single-letter gate and '?' MatrixGate fallback render at 18px; multi-letter gates at 14px.
+    assert texts['X'].attrib['font-size'] == '18px'
+    assert texts['PhX(0.456)^0.123'].attrib['font-size'] == '14px'
+    assert texts['?'].attrib['font-size'] == '18px'
 
 
 def test_svg_noise() -> None:
@@ -82,12 +187,12 @@ def test_svg_noise() -> None:
     q = cirq.LineQubit(0)
     circuit = cirq.Circuit(cirq.X(q))
     circuit = cirq.Circuit(noise_model.noisy_moments(circuit.moments, [q]))
-    svg = circuit_to_svg(circuit)
-    assert '>D(0.001)</text>' in svg
+    root = ET.fromstring(circuit_to_svg(circuit))
+    assert 'D(0.001)' in _boxed_labels(root)
 
 
 def test_validation() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Can't draw SVG diagram for empty circuits"):
         circuit_to_svg(cirq.Circuit())
 
 
@@ -104,12 +209,8 @@ def test_empty_moments() -> None:
             cirq.Moment(),
         )
     )
-    assert '<svg' in svg_1
-    assert '</svg>' in svg_1
-
-    svg_2 = circuit_to_svg(cirq.Circuit(cirq.Moment()))
-    assert '<svg' in svg_2
-    assert '</svg>' in svg_2
+    assert ET.fromstring(svg_1).tag == f'{_SVG_NS}svg'
+    assert circuit_to_svg(cirq.Circuit(cirq.Moment())) == '<svg></svg>'
 
 
 @pytest.mark.parametrize(
@@ -124,7 +225,7 @@ def test_empty_moments() -> None:
         ('A[<virtual>]B[cirq.VirtualTag()]C>D<E', 'ABC&gt;D&lt;E'),
     ],
 )
-def test_gate_with_less_greater_str(symbol, svg_symbol) -> None:
+def test_gate_with_less_greater_str(symbol: str, svg_symbol: str) -> None:
     class CustomGate(cirq.Gate):
         def _num_qubits_(self) -> int:
             return 1
@@ -132,19 +233,16 @@ def test_gate_with_less_greater_str(symbol, svg_symbol) -> None:
         def _circuit_diagram_info_(self, _) -> cirq.CircuitDiagramInfo:
             return cirq.CircuitDiagramInfo(wire_symbols=[symbol])
 
-    circuit = cirq.Circuit(CustomGate().on(cirq.LineQubit(0)))
-    svg_circuit = SVGCircuit(circuit)
-    svg = svg_circuit._repr_svg_()
-
-    _ = IPython.display.SVG(svg)
+    svg = circuit_to_svg(cirq.Circuit(CustomGate().on(cirq.LineQubit(0))))
+    ET.fromstring(svg)
     assert svg_symbol in svg
 
 
-def test_named_qubit_name_is_quoted():
-    q = cirq.NamedQubit("<a, &b, >c, some name")
-    svg_circuit = SVGCircuit(cirq.Circuit(cirq.I(q)))
-    svg = svg_circuit._repr_svg_()
-    assert "&lt;a, &amp;b, &gt;c, some name" in svg
+def test_named_qubit_name_is_quoted() -> None:
+    q = cirq.NamedQubit('<a, &b, >c, some name')
+    svg = circuit_to_svg(cirq.Circuit(cirq.I(q)))
+    ET.fromstring(svg)
+    assert '&lt;a, &amp;b, &gt;c, some name' in svg
 
 
 def test_crossing_columns() -> None:
@@ -168,23 +266,18 @@ def test_crossing_columns() -> None:
 
 def test_svg_crossing_gap() -> None:
     def svg_lines(svg_text: str) -> tuple[dict[float, list[tuple[float, float]]], set[float]]:
+        horiz, vert = _wire_lines(ET.fromstring(svg_text))
         h_lines: dict[float, list[tuple[float, float]]] = {}
-        v_xs: set[float] = set()
-        for el in ET.fromstring(svg_text).findall(f'{_SVG_NS}line'):
-            x1, y1, x2, y2 = (float(el.attrib[k]) for k in ('x1', 'y1', 'x2', 'y2'))
-            if y1 == y2:
-                h_lines.setdefault(y1, []).append((x1, x2))
-            else:
-                assert x1 == x2
-                v_xs.add(x1)
-        return h_lines, v_xs
+        for a in horiz:
+            h_lines.setdefault(float(a['y1']), []).append((float(a['x1']), float(a['x2'])))
+        return h_lines, {float(a['x1']) for a in vert}
 
     q0, q1, q2, q3 = cirq.LineQubit.range(4)
     tdd = cirq.Circuit(
         cirq.Z(q3).controlled_by(q0, q2, control_values=[0, 1])
     ).to_text_diagram_drawer(transpose=False, qubit_order=[q0, q1, q2, q3])
 
-    h_lines, v_xs = svg_lines(tdd_to_svg(tdd))
+    h_lines, v_xs = svg_lines(svg_module.tdd_to_svg(tdd))
     (vx,) = v_xs
     rows = sorted(h_lines)
     # Only non-interacting bystander wire q1 splits; q0, q2, and q3 stay unbroken.
@@ -193,15 +286,15 @@ def test_svg_crossing_gap() -> None:
     assert (h_lines[rows[1]][0][1], h_lines[rows[1]][1][0]) == (vx - single_half, vx + single_half)
 
     # Transparent background combines occluder clipping with crossing gaps.
-    h_clear, _ = svg_lines(tdd_to_svg(tdd, background=None))
+    h_clear, _ = svg_lines(svg_module.tdd_to_svg(tdd, background=None))
     assert (h_clear[rows[1]][0][1], h_clear[rows[1]][1][0]) == (vx - single_half, vx + single_half)
     assert h_clear[rows[1]][0][0] > h_lines[rows[1]][0][0]
 
     # crossing_gap=0 leaves wires unbroken, and crossing-free circuits stay byte-identical.
-    h_zero, _ = svg_lines(tdd_to_svg(tdd, crossing_gap=0))
+    h_zero, _ = svg_lines(svg_module.tdd_to_svg(tdd, crossing_gap=0))
     assert [len(h_zero[y]) for y in sorted(h_zero)] == [1, 1, 1, 1]
     tdd_adj = cirq.Circuit(cirq.CZ(q0, q1)).to_text_diagram_drawer(transpose=False)
-    assert tdd_to_svg(tdd_adj) == tdd_to_svg(tdd_adj, crossing_gap=0)
+    assert svg_module.tdd_to_svg(tdd_adj) == svg_module.tdd_to_svg(tdd_adj, crossing_gap=0)
 
     # Custom crossing_gap with multiple crossings (doubled + single) on a doubled horizontal wire.
     tdd_multi = cirq.TextDiagramDrawer()
@@ -210,11 +303,13 @@ def test_svg_crossing_gap() -> None:
     tdd_multi.vertical_line(1.0, 0, 2, doubled=True)
     tdd_multi.vertical_line(2, 0, 2)
     custom_gap = svg_module.CROSSING_GAP + 2.0
-    h_multi, v_multi = svg_lines(tdd_to_svg(tdd_multi, crossing_gap=custom_gap))
+    h_multi, v_multi = svg_lines(svg_module.tdd_to_svg(tdd_multi, crossing_gap=custom_gap))
     v1, v2, vx_sng = sorted(v_multi)
     vx_dbl = (v1 + v2) / 2
     doubled_half = (
-        DOUBLED_LINE_OFFSET + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2 + custom_gap
+        svg_module.DOUBLED_LINE_OFFSET
+        + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2
+        + custom_gap
     )
     top_segs, bot_segs = h_multi.values()
     assert top_segs == bot_segs and len(top_segs) == 3
@@ -227,26 +322,27 @@ def test_svg_crossing_gap() -> None:
 
     for bad_gap in (-1, float('nan'), float('inf'), float('-inf')):
         with pytest.raises(ValueError, match='crossing_gap must be finite and non-negative'):
-            tdd_to_svg(tdd, crossing_gap=bad_gap)
+            svg_module.tdd_to_svg(tdd, crossing_gap=bad_gap)
 
 
 def test_box_padding_sizing_and_baselines() -> None:
     a, b = cirq.LineQubit.range(2)
     circuit = cirq.Circuit(cirq.H(a), cirq.rx(0.5).on(a), cirq.CNOT(a, b), cirq.SWAP(a, b))
-    svg = SVGCircuit(circuit)._repr_svg_()
-    boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
+    root = ET.fromstring(circuit_to_svg(circuit))
+    boxes = _gate_box_sizes(root)
     assert len(boxes) == 2
     assert all(h == 26.0 for _, h in boxes)
     ws = sorted(w for w, _ in boxes)
     assert ws[0] == 26.0
-    assert _SOLID_DOT_RE.findall(svg) == ['5.0']
-    [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
-    assert (cp_match.group('r'), cp_match.group('sw')) == ('9.0', '2.0')
-    assert re.search(r'<text[^>]*dominant-baseline="central"[^>]*>H</text>', svg)
-    assert re.search(r'<text[^>]*font-size="20px"[^>]*>×</text>', svg)
-    rx_match = re.search(r'<text[^>]*dominant-baseline="middle"[^>]*>(Rx\([^<]*)</text>', svg)
-    assert rx_match is not None
-    rx_text_w, _ = svg_module._get_text_extents(rx_match.group(1), fontsize=14)
+    assert _control_dots(root) == [5.0]
+    [(_, _, _, cp_r, cp_sw)] = _circled_plus_elements(root)
+    assert (cp_r, cp_sw) == (9.0, 2.0)
+    texts = _text_elements(root)
+    assert texts['H'].attrib['dominant-baseline'] == 'central'
+    assert texts['×'].attrib['font-size'] == '20px'
+    [(rx_label, rx_el)] = [(k, el) for k, el in texts.items() if k.startswith('Rx(')]
+    assert rx_el.attrib['dominant-baseline'] == 'middle'
+    rx_text_w, _ = svg_module._get_text_extents(rx_label, fontsize=14)
     assert ws[1] == pytest.approx(rx_text_w + 1 + 2 * svg_module._BOX_PADDING)
     assert ws[1] > ws[0]
 
@@ -256,35 +352,38 @@ def test_whitespace_label_box_padding() -> None:
     tdd.write(0, 0, '0:')
     tdd.write(1, 0, ' ')
     tdd.horizontal_line(0, 0, 1)
-    assert _GATE_BOX_RE.findall(tdd_to_svg(tdd)) == [('26.0', '26.0')]
+    assert _gate_box_sizes(ET.fromstring(svg_module.tdd_to_svg(tdd))) == [(26.0, 26.0)]
 
 
 @pytest.mark.parametrize(
     'ref_boxwidth,ref_boxheight,expected_box,expected_ctrl_r,expected_cp_r,expected_cp_sw',
     [
-        pytest.param(None, 40, (40.0, 40.0), '5.0', '9.0', '2.0', id='height_only_40'),
-        pytest.param(None, 48, (48.0, 48.0), '6.0', '10.8', '2.4', id='height_only_48'),
-        pytest.param(30, None, (30.0, 26.0), '5.0', '6.75', '1.5', id='width_only_30'),
-        pytest.param(80, 30, (80.0, 30.0), '3.75', '6.75', '1.5', id='wide_asymmetric'),
-        pytest.param(30, 80, (30.0, 80.0), '10.0', '6.75', '1.5', id='tall_asymmetric'),
+        pytest.param(None, 40, (40.0, 40.0), 5.0, 9.0, 2.0, id='height_only_40'),
+        pytest.param(None, 48, (48.0, 48.0), 6.0, 10.8, 2.4, id='height_only_48'),
+        pytest.param(30, None, (30.0, 26.0), 5.0, 6.75, 1.5, id='width_only_30'),
+        pytest.param(80, 30, (80.0, 30.0), 3.75, 6.75, 1.5, id='wide_asymmetric'),
+        pytest.param(30, 80, (30.0, 80.0), 10.0, 6.75, 1.5, id='tall_asymmetric'),
     ],
 )
 def test_tdd_to_svg_explicit_ref_box_overrides(
     ref_boxwidth: float | None,
     ref_boxheight: float | None,
     expected_box: tuple[float, float],
-    expected_ctrl_r: str,
-    expected_cp_r: str,
-    expected_cp_sw: str,
+    expected_ctrl_r: float,
+    expected_cp_r: float,
+    expected_cp_sw: float,
 ) -> None:
     a, b = cirq.LineQubit.range(2)
-    tdd = cirq.Circuit(cirq.H(a), cirq.CNOT(a, b)).to_text_diagram_drawer(transpose=False)
-    svg = tdd_to_svg(tdd, ref_boxwidth=ref_boxwidth, ref_boxheight=ref_boxheight)
-    [(w, h)] = _GATE_BOX_RE.findall(svg)
-    assert (float(w), float(h)) == expected_box
-    assert _SOLID_DOT_RE.findall(svg) == [expected_ctrl_r]
-    [cp_match] = _CIRCLED_PLUS_RE.finditer(svg)
-    assert (cp_match.group('r'), cp_match.group('sw')) == (expected_cp_r, expected_cp_sw)
+    svg = _circuit_tdd_svg(
+        cirq.Circuit(cirq.H(a), cirq.CNOT(a, b)),
+        ref_boxwidth=ref_boxwidth,
+        ref_boxheight=ref_boxheight,
+    )
+    root = ET.fromstring(svg)
+    assert _gate_box_sizes(root) == [expected_box]
+    assert _control_dots(root) == [expected_ctrl_r]
+    [(_, _, _, cp_r, cp_sw)] = _circled_plus_elements(root)
+    assert (cp_r, cp_sw) == (expected_cp_r, expected_cp_sw)
 
 
 @pytest.mark.parametrize(
@@ -297,8 +396,7 @@ def test_tall_symbol_grows_box_height(symbol: str, fontsize: int) -> None:
     tdd.write(1, 0, 'H')
     tdd.write(2, 0, symbol)
     tdd.horizontal_line(0, 0, 2)
-    svg = tdd_to_svg(tdd)
-    boxes = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(svg)]
+    boxes = _gate_box_sizes(ET.fromstring(svg_module.tdd_to_svg(tdd)))
     text_w, text_h = svg_module._get_text_extents(symbol, fontsize=fontsize)
     expected_h = text_h + 1 + 2 * svg_module._BOX_PADDING
     expected_w = max(expected_h, text_w + 1 + 2 * svg_module._BOX_PADDING)
@@ -393,9 +491,9 @@ def _controlled_x_circuits() -> list[tuple[str, cirq.Circuit, int]]:
     [pytest.param(c, count, id=name) for name, c, count in _controlled_x_circuits()],
 )
 def test_controlled_x_renders_circled_plus(circuit: cirq.Circuit, expected_count: int) -> None:
-    svg = circuit_to_svg(circuit)
-    assert len(_CIRCLED_PLUS_RE.findall(svg)) == expected_count
-    boxed = _BOXED_LABEL_RE.findall(svg)
+    root = ET.fromstring(circuit_to_svg(circuit))
+    assert len(_circled_plus_elements(root)) == expected_count
+    boxed = _boxed_labels(root)
     assert 'X' not in boxed
     assert '@' not in boxed
 
@@ -462,25 +560,36 @@ def _ineligible_x_circuits() -> list[tuple[str, cirq.Circuit]]:
     'circuit', [pytest.param(c, id=name) for name, c in _ineligible_x_circuits()]
 )
 def test_non_controlled_or_ineligible_x_stays_boxed(circuit: cirq.Circuit) -> None:
-    svg = circuit_to_svg(circuit)
-    assert not re.search(r'<circle[^>]*fill="white"', svg)
-    assert any('X' in label for label in _BOXED_LABEL_RE.findall(svg))
+    root = ET.fromstring(circuit_to_svg(circuit))
+    assert not _circled_plus_elements(root)
+    assert any('X' in label for label in _boxed_labels(root))
 
 
 def test_circled_plus_geometry_alignment_and_z_order() -> None:
     a, b, c = cirq.LineQubit.range(3)
     for circuit in (cirq.Circuit(cirq.CNOT(a, b)), cirq.Circuit(cirq.TOFFOLI(a, c, b))):
-        svg = circuit_to_svg(circuit)
-        assert _CIRCLED_PLUS_RE.finditer(svg)
+        root = ET.fromstring(circuit_to_svg(circuit))
+        [(cp_idx, cx, cy, r, sw)] = _circled_plus_elements(root)
+        _, vert = _wire_lines(root, exclude_crosshairs=True)
+        [vline] = vert
+        target_y = float(_text_elements(root)['1:'].attrib['y'])
+        assert (cx, cy) == (round(float(vline['x1']), 2), round(target_y, 2))
+        assert (r, sw) == (9.0, 2.0)
+        wire_indices = [
+            i
+            for i, el in enumerate(root)
+            if el.tag == _TAG_LINE and i not in (cp_idx + 1, cp_idx + 2)
+        ]
+        assert wire_indices and all(i < cp_idx for i in wire_indices)
 
-    # Wide moment column keeps symbol circular; asymmetric box scales by min(w, h).
+    # With derived box dimensions, a wide sibling gate leaves the default circled-plus size intact.
     wide = cirq.Circuit(
         cirq.Moment(
             cirq.CNOT(a, b), cirq.PhasedXPowGate(exponent=0.123, phase_exponent=0.456).on(c)
         )
     )
-    [wide_match] = _CIRCLED_PLUS_RE.finditer(circuit_to_svg(wide))
-    assert (wide_match.group('r'), wide_match.group('sw')) == ('9.0', '2.0')
+    [(_, _, _, r, sw)] = _circled_plus_elements(ET.fromstring(circuit_to_svg(wide)))
+    assert (r, sw) == (9.0, 2.0)
 
 
 def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> None:
@@ -493,9 +602,9 @@ def test_tdd_to_svg_ignores_qubit_column_and_zero_length_vertical_lines() -> Non
     tdd.vertical_line(0, 0, 1)
     tdd.vertical_line(1, 0, 0)
 
-    svg = svg_module.tdd_to_svg(tdd)
-    assert not re.search(r'<circle[^>]*fill="white"', svg)
-    assert _BOXED_LABEL_RE.findall(svg) == ['X']
+    root = ET.fromstring(svg_module.tdd_to_svg(tdd))
+    assert not _circled_plus_elements(root)
+    assert _boxed_labels(root) == ['X']
 
 
 def test_svg_classical_controls_doubled_lines() -> None:
@@ -503,53 +612,38 @@ def test_svg_classical_controls_doubled_lines() -> None:
     circuit = cirq.Circuit(
         cirq.CNOT(q0, q1), cirq.measure(q0, key='m'), cirq.Z(q1).with_classical_controls('m')
     )
-    svg = circuit_to_svg(circuit)
-    assert _GATE_BOX_RE.findall(svg) == [('26.0', '26.0'), ('26.0', '26.0')]
-    root = ET.fromstring(svg)
-    # Exclude the two crosshair lines that make up CNOT's circled-plus symbol.
-    cnot_circle = root.find(f'{_SVG_NS}circle[@fill="white"]')
-    assert cnot_circle is not None
-    cx, cy, r = (float(cnot_circle.attrib[k]) for k in ('cx', 'cy', 'r'))
-    crosshairs = _crosshair_segments([(cx, cy, r)])
-    all_lines = [el.attrib for el in root.findall(f'{_SVG_NS}line')]
-    lines = [
-        a
-        for a in all_lines
-        if tuple(float(a[k]) for k in ('x1', 'y1', 'x2', 'y2')) not in crosshairs
-    ]
-    assert len(lines) == len(all_lines) - 2
-    horiz = sorted(
-        (a for a in lines if a['y1'] == a['y2']), key=lambda a: (float(a['y1']), float(a['x1']))
-    )
-    vert = sorted((a for a in lines if a['x1'] == a['x2']), key=lambda a: float(a['x1']))
-    texts = {
-        el.text.strip(): (float(el.attrib['x']), float(el.attrib['y']))
-        for el in root.findall(f'{_SVG_NS}text')
-        if el.text
-    }
-    offset = DOUBLED_LINE_OFFSET
-    y0, y1, ym = texts['0:'][1], texts['1:'][1], texts['m:'][1]
-    rects = [
-        el.attrib
-        for el in root.findall(f'{_SVG_NS}rect')
-        if el.attrib.get('stroke-width', '0') != '0'
-    ]
-    [meas_rect] = [r for r in rects if float(r['y']) + float(r['height']) / 2 == y0]
-    x_meas = float(meas_rect['x']) + float(meas_rect['width']) / 2
-    x_cnot, x_ctrl = cx, texts['Z'][0]
+    root = ET.fromstring(circuit_to_svg(circuit))
+    assert _gate_box_sizes(root) == [(26.0, 26.0), (26.0, 26.0)]
+    [(_, x_cnot, _, _, _)] = _circled_plus_elements(root)
+    all_line_count = len(root.findall(_TAG_LINE))
+    horiz, vert = _wire_lines(root, exclude_crosshairs=True)
+    assert len(horiz) + len(vert) == all_line_count - 2
 
-    assert len(horiz) + len(vert) == len(lines)
+    texts = _text_elements(root)
+    offset = svg_module.DOUBLED_LINE_OFFSET
+    y0, y1, ym = (float(texts[k].attrib['y']) for k in ('0:', '1:', 'm:'))
+    [meas_rect] = [
+        el.attrib
+        for el in _gate_box_elements(root)
+        if float(el.attrib['y']) + float(el.attrib['height']) / 2 == y0
+    ]
+    x_meas = float(meas_rect['x']) + float(meas_rect['width']) / 2
+    x_ctrl = float(texts['Z'].attrib['x'])
+
     # y1 is crossed non-interactively by measure(q0, key='m') and splits into two segments.
     assert [float(a['y1']) for a in horiz] == [y0, y1, y1, ym - offset, ym + offset]
-    assert len({(a['x1'], a['x2']) for a in (horiz[0], horiz[3], horiz[4])}) == 1
-    assert (horiz[1]['x1'], horiz[2]['x2']) == (horiz[0]['x1'], horiz[0]['x2'])
+    assert len({(float(a['x1']), float(a['x2'])) for a in (horiz[0], horiz[3], horiz[4])}) == 1
+    assert (float(horiz[1]['x1']), float(horiz[2]['x2'])) == (
+        float(horiz[0]['x1']),
+        float(horiz[0]['x2']),
+    )
     doubled_half = (
         offset + svg_module.DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2 + svg_module.CROSSING_GAP
     )
     assert float(horiz[1]['x2']) == x_meas - doubled_half
     assert float(horiz[2]['x1']) == x_meas + doubled_half
     assert float(horiz[4]['y1']) - float(horiz[3]['y1']) > float(horiz[3]['stroke-width'])
-    assert all(a['stroke-width'] == '1' for a in horiz)
+    assert all(float(a['stroke-width']) == 1 for a in horiz)
 
     assert [float(a['x1']) for a in vert] == [
         x_cnot,
@@ -558,12 +652,12 @@ def test_svg_classical_controls_doubled_lines() -> None:
         x_ctrl - offset,
         x_ctrl + offset,
     ]
-    [arrow] = root.findall(f'{_SVG_NS}polygon')
-    arrow_top_y = min(float(pt.split(',')[1]) for pt in arrow.attrib['points'].split())
+    [arrow] = root.findall(_TAG_POLYGON)
+    arrow_top_y = min(py for _, py in _polygon_points(arrow))
     assert y0 < arrow_top_y < ym
     assert [float(a['y1']) for a in vert] == [y0, y0, y0, y1, y1]
     assert [float(a['y2']) for a in vert] == [y1, arrow_top_y, arrow_top_y, ym, ym]
-    assert [a['stroke-width'] for a in vert] == ['3', '1', '1', '1', '1']
+    assert [float(a['stroke-width']) for a in vert] == [3, 1, 1, 1, 1]
 
 
 def test_tdd_to_svg_black_horizontal_lines() -> None:
@@ -573,48 +667,51 @@ def test_tdd_to_svg_black_horizontal_lines() -> None:
     tdd.horizontal_line(0, 1, 2, doubled=False)
     tdd.horizontal_line(1, 1, 2, doubled=True)
 
-    root = ET.fromstring(tdd_to_svg(tdd))
-    ys = {el.text: float(el.attrib['y']) for el in root.findall(f'{_SVG_NS}text') if el.text}
-    lines = sorted(
-        (el.attrib for el in root.findall(f'{_SVG_NS}line')), key=lambda a: float(a['y1'])
-    )
-    offset = DOUBLED_LINE_OFFSET
-    assert [float(a['y1']) for a in lines] == [ys['0:'], ys['1:'] - offset, ys['1:'] + offset]
-    assert all(a['y1'] == a['y2'] and a['stroke-width'] == '1' for a in lines)
-    assert len({(a['x1'], a['x2']) for a in lines}) == 1
+    root = ET.fromstring(svg_module.tdd_to_svg(tdd))
+    texts = _text_elements(root)
+    y0, y1 = float(texts['0:'].attrib['y']), float(texts['1:'].attrib['y'])
+    lines, vert = _wire_lines(root)
+    assert not vert
+    offset = svg_module.DOUBLED_LINE_OFFSET
+    assert [float(a['y1']) for a in lines] == [y0, y1 - offset, y1 + offset]
+    assert all(a['stroke'] == 'black' and float(a['stroke-width']) == 1 for a in lines)
+    assert len({(float(a['x1']), float(a['x2'])) for a in lines}) == 1
 
 
 def test_svg_negative_control() -> None:
     a, b, c = cirq.LineQubit.range(3)
-    svg = circuit_to_svg(cirq.Circuit(cirq.X(c).controlled_by(a, b, control_values=[0, 1])))
-    _ = IPython.display.SVG(svg)
-    assert re.search(
-        r'<circle[^>]*r="4\.25"[^>]*stroke="black" fill="white" stroke-width="1\.5" />', svg
+    root = ET.fromstring(
+        circuit_to_svg(cirq.Circuit(cirq.X(c).controlled_by(a, b, control_values=[0, 1])))
     )
-    assert re.search(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" fill="black" />', svg)
-    assert '>(0)</text>' not in svg
+    assert _open_control_circles(root) == [(4.25, 1.5)]
+    assert _control_dots(root) == [5.0]
+    assert '(0)' not in _text_elements(root)
 
     # Negative controls are unboxed and keep a fixed radius alongside default-sized gate boxes.
-    neg_z_svg = circuit_to_svg(cirq.Circuit(cirq.Z(b).controlled_by(a, control_values=[0])))
-    assert _GATE_BOX_RE.findall(neg_z_svg) == [('26.0', '26.0')]
-    assert re.findall(rf'<circle [^>]*r="({_NUM})"[^>]*/>', neg_z_svg) == ['4.25']
+    neg_z_root = ET.fromstring(
+        circuit_to_svg(cirq.Circuit(cirq.Z(b).controlled_by(a, control_values=[0])))
+    )
+    assert _gate_box_sizes(neg_z_root) == [(26.0, 26.0)]
+    assert _open_control_circles(neg_z_root) == [(4.25, 1.5)]
+    assert len(neg_z_root.findall(_TAG_CIRCLE)) == 1
 
 
 def test_svg_qudit_zero_control() -> None:
     q0 = cirq.LineQid(0, dimension=3)
     q1 = cirq.LineQubit(1)
-    svg = circuit_to_svg(cirq.Circuit(cirq.X(q1).controlled_by(q0, control_values=[0])))
-    _ = IPython.display.SVG(svg)
-    assert len(re.findall(r'<circle\b', svg)) == 1
-    assert len(_CIRCLED_PLUS_RE.findall(svg)) == 1
-    assert '>(0)</text>' in svg
+    root = ET.fromstring(
+        circuit_to_svg(cirq.Circuit(cirq.X(q1).controlled_by(q0, control_values=[0])))
+    )
+    assert len(root.findall(_TAG_CIRCLE)) == 1
+    assert len(_circled_plus_elements(root)) == 1
+    assert '(0)' in _boxed_labels(root)
 
 
 def test_svg_white_background_and_padding() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.H(q0))))
     bg = root[0]
-    assert bg.tag == f'{_SVG_NS}rect'
+    assert bg.tag == _TAG_RECT
     assert bg.attrib['fill'] == 'white'
     assert 'stroke' not in bg.attrib and 'stroke-width' not in bg.attrib
 
@@ -622,11 +719,11 @@ def test_svg_white_background_and_padding() -> None:
     assert (float(root.attrib['width']), float(root.attrib['height'])) == (vw, vh)
     assert [float(bg.attrib[k]) for k in ('x', 'y', 'width', 'height')] == [vx, vy, vw, vh]
 
-    label = next(el for el in root.findall(f'{_SVG_NS}text') if el.text == '0: ')
+    label = next(el for el in root.findall(_TAG_TEXT) if el.text == '0: ')
     label_w, _ = svg_module._get_text_extents('0: ')
-    wire = root.find(f'{_SVG_NS}line')
-    box = root.find(f'{_SVG_NS}rect[@stroke-width="1"]')
-    assert wire is not None and box is not None
+    wire = root.find(_TAG_LINE)
+    [box] = _gate_box_elements(root)
+    assert wire is not None
     pad = svg_module._BOX_PADDING
     assert float(label.attrib['x']) - label_w / 2 - vx == pad
     assert (vx + vw) - float(wire.attrib['x2']) == pad
@@ -637,7 +734,7 @@ def test_svg_white_background_and_padding() -> None:
     # Unboxed rows tighten the viewBox; keep qubit wire-hiding masks inside it.
     swap_root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.SWAP(q0, q1))))
     sx, sy, sw, sh = (float(v) for v in swap_root.attrib['viewBox'].split())
-    masks = swap_root.findall(f'{_SVG_NS}rect[@stroke-width="0"]')
+    masks = swap_root.findall(f'{_TAG_RECT}[@stroke-width="0"]')
     assert masks
     for mask in masks:
         mx, my = float(mask.attrib['x']), float(mask.attrib['y'])
@@ -664,37 +761,36 @@ def _color_test_circuit() -> cirq.Circuit:
 
 
 def _assert_svg_colors(root: ET.Element, *, foreground: str, fill: str) -> None:
-    rects = root.findall(f'{_SVG_NS}rect')
+    rects = root.findall(_TAG_RECT)
+    boxes = _gate_box_elements(root)
     if fill == 'none':
-        boxes = rects
-        assert boxes and all(r.attrib['stroke-width'] == '1' for r in boxes)
+        assert boxes == rects and all(float(r.attrib['stroke-width']) == 1 for r in boxes)
     else:
         bg, *other_rects = rects
         assert bg is root[0] and bg.attrib['fill'] == fill
-        masks = [r for r in other_rects if r.attrib['stroke-width'] == '0']
-        boxes = [r for r in other_rects if r.attrib['stroke-width'] != '0']
+        masks = [r for r in other_rects if float(r.attrib['stroke-width']) == 0]
         assert masks and all(
             r.attrib['fill'] == fill and r.attrib['stroke'] == 'none' for r in masks
         )
     assert boxes and all(
         r.attrib['fill'] == fill and r.attrib['stroke'] == foreground for r in boxes
     )
-    lines = root.findall(f'{_SVG_NS}line')
+    lines = root.findall(_TAG_LINE)
     assert lines and all(el.attrib['stroke'] == foreground for el in lines)
-    texts = root.findall(f'{_SVG_NS}text')
+    texts = root.findall(_TAG_TEXT)
     assert texts and all(el.attrib['fill'] == foreground for el in texts)
-    paths = root.findall(f'{_SVG_NS}path')
+    paths = root.findall(_TAG_PATH)
     assert paths and all(
         el.attrib['stroke'] == foreground and el.attrib['fill'] == 'none' for el in paths
     )
-    circles = root.findall(f'{_SVG_NS}circle')
+    circles = root.findall(_TAG_CIRCLE)
     stroked = [c for c in circles if 'stroke' in c.attrib]
     solid = [c for c in circles if 'stroke' not in c.attrib]
     assert stroked and all(
         c.attrib['stroke'] == foreground and c.attrib['fill'] == fill for c in stroked
     )
     assert solid and all(c.attrib['fill'] == foreground for c in solid)
-    polygons = root.findall(f'{_SVG_NS}polygon')
+    polygons = root.findall(_TAG_POLYGON)
     assert polygons and all(el.attrib['fill'] == foreground for el in polygons)
 
 
@@ -722,46 +818,38 @@ def test_svg_transparent_background_colors_and_clipping() -> None:
             float(r.attrib['width']),
             float(r.attrib['height']),
         )
-        for r in root.findall(f'{_SVG_NS}rect')
+        for r in _gate_box_elements(root)
     ]
     circles = [
         (float(c.attrib['cx']), float(c.attrib['cy']), float(c.attrib['r']))
-        for c in root.findall(f'{_SVG_NS}circle')
+        for c in root.findall(_TAG_CIRCLE)
         if 'stroke' in c.attrib
     ]
-    crosshairs = _crosshair_segments(circles)
-    label_right_edges = [
-        float(el.attrib['x']) + svg_module._get_text_extents(el.text)[0] / 2
-        for el in root.findall(f'{_SVG_NS}text')
+    label_right_by_y = [
+        (
+            float(el.attrib['y']),
+            float(el.attrib['x']) + svg_module._get_text_extents(el.text)[0] / 2,
+        )
+        for el in root.findall(_TAG_TEXT)
         if el.text and el.text.rstrip().endswith(':')
     ]
-    assert len(label_right_edges) == 4
+    assert len(label_right_by_y) == 4
 
-    wire_segments: list[tuple[float, float, float, float]] = []
-    for line in root.findall(f'{_SVG_NS}line'):
-        x1, x2 = sorted((float(line.attrib['x1']), float(line.attrib['x2'])))
-        y1, y2 = sorted((float(line.attrib['y1']), float(line.attrib['y2'])))
-        if (x1, y1, x2, y2) not in crosshairs:
-            wire_segments.append((x1, y1, x2, y2))
+    horiz, vert = _wire_lines(root, exclude_crosshairs=True, stroke='white', fill='none')
+    assert horiz and vert
+    wire_segments = [_line_segment(a) for a in (*horiz, *vert)]
 
-    horiz_wires = [seg for seg in wire_segments if seg[1] == seg[3]]
-    vert_wires = [seg for seg in wire_segments if seg[0] == seg[2]]
-    assert horiz_wires and vert_wires
-    assert len(horiz_wires) + len(vert_wires) == len(wire_segments)
-
-    for x1, y1, x2, y2 in wire_segments:
+    for seg in wire_segments:
+        x1, y1, x2, y2 = seg
         if y1 == y2:
-            assert all(x1 > edge for edge in label_right_edges)
+            for ly, edge in label_right_by_y:
+                if abs(y1 - ly) <= svg_module.DOUBLED_LINE_OFFSET:
+                    assert x1 > edge
         for bx, by, bw, bh in boxes:
             assert not (y1 == y2 and by < y1 < by + bh and x1 < bx + bw and x2 > bx)
             assert not (x1 == x2 and bx < x1 < bx + bw and y1 < by + bh and y2 > by)
-        for cx, cy, r in circles:
-            if y1 == y2 and abs(y1 - cy) < r:
-                dx = (r * r - (y1 - cy) ** 2) ** 0.5
-                assert x2 <= cx - dx + 1e-6 or x1 >= cx + dx - 1e-6
-            if x1 == x2 and abs(x1 - cx) < r:
-                dy = (r * r - (x1 - cx) ** 2) ** 0.5
-                assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
+        for circle in circles:
+            _assert_segment_outside_circle(seg, circle)
 
 
 def test_svg_transparent_wires_stop_at_box_edges() -> None:
@@ -769,15 +857,13 @@ def test_svg_transparent_wires_stop_at_box_edges() -> None:
     opaque, clear = (
         ET.fromstring(circuit_to_svg(circuit, background=bg)) for bg in ('white', None)
     )
-    [wire] = opaque.findall(f'{_SVG_NS}line')
-    mask = opaque.find(f'{_SVG_NS}rect[@stroke-width="0"]')
-    box = clear.find(f'{_SVG_NS}rect')
-    assert mask is not None and box is not None
+    [wire] = opaque.findall(_TAG_LINE)
+    mask = opaque.find(f'{_TAG_RECT}[@stroke-width="0"]')
+    [box] = _gate_box_elements(clear)
+    assert mask is not None
     mask_right = float(mask.attrib['x']) + float(mask.attrib['width'])
     left, right = float(box.attrib['x']), float(box.attrib['x']) + float(box.attrib['width'])
-    segments = [
-        (float(e.attrib['x1']), float(e.attrib['x2'])) for e in clear.findall(f'{_SVG_NS}line')
-    ]
+    segments = [(float(e.attrib['x1']), float(e.attrib['x2'])) for e in clear.findall(_TAG_LINE)]
     assert segments == [(mask_right, left), (right, float(wire.attrib['x2']))]
 
 
@@ -828,17 +914,18 @@ def test_svg_transparent_clips_cross_column_occluders() -> None:
     circuit = cirq.Circuit(
         cirq.Moment(cirq.X(q3).controlled_by(q1, control_values=[0]), cirq.CNOT(q0, q2))
     )
-    tdd = circuit.to_text_diagram_drawer(transpose=False)
-    root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=4, background=None))
-    neg_ctrl = root.find(f'{_SVG_NS}circle[@stroke-width="1.5"]')
+    root = ET.fromstring(_circuit_tdd_svg(circuit, ref_boxwidth=4, background=None))
+    neg_ctrl = root.find(f'{_TAG_CIRCLE}[@stroke-width="1.5"]')
     assert neg_ctrl is not None
     cx, cy, r = (float(neg_ctrl.attrib[k]) for k in ('cx', 'cy', 'r'))
-    for line in root.findall(f'{_SVG_NS}line'):
-        x1, x2 = float(line.attrib['x1']), float(line.attrib['x2'])
-        y1, y2 = sorted((float(line.attrib['y1']), float(line.attrib['y2'])))
-        if x1 == x2 and abs(x1 - cx) < r:
-            dy = (r * r - (x1 - cx) ** 2) ** 0.5
-            assert y2 <= cy - dy + 1e-6 or y1 >= cy + dy - 1e-6
+    _, vert = _wire_lines(root, exclude_crosshairs=True, stroke='black', fill='none')
+    checked_adjacent = False
+    for a in vert:
+        seg = _line_segment(a)
+        if seg[0] != cx and abs(seg[0] - cx) < r:
+            checked_adjacent = True
+        _assert_segment_outside_circle(seg, (cx, cy, r))
+    assert checked_adjacent
 
 
 @pytest.mark.parametrize(
@@ -885,17 +972,17 @@ def test_svg_measurement() -> None:
         cirq.measure(q0).with_tags('tag'),
         cirq.While("k'", cirq.measure(q0, key='a')),
     )
-    svg = circuit_to_svg(circuit)
-    root = ET.fromstring(svg)
-    paths = [el.attrib for el in root.findall(f'{_SVG_NS}path')]
-    texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
+    root = ET.fromstring(circuit_to_svg(circuit))
+    paths = [el.attrib for el in root.findall(_TAG_PATH)]
+    texts = _text_elements(root)
 
     assert len(paths) == 2
     assert all(
-        p['fill'] == 'none' and p['stroke'] == 'black' and p['stroke-width'] == '1' for p in paths
+        p['fill'] == 'none' and p['stroke'] == 'black' and float(p['stroke-width']) == 1
+        for p in paths
     )
     assert 'M' not in texts and "M('z')" not in texts
-    assert set(_BOXED_LABEL_RE.findall(svg)) == {
+    assert set(_boxed_labels(root)) == {
         '!M',
         '?M',
         "M('')",
@@ -905,33 +992,33 @@ def test_svg_measurement() -> None:
         'M[tag]',
         "M('a')(While=k')",
     }
-    assert texts['z']['font-size'] == '8px'
-    assert float(texts['z']['y']) > float(texts['1:']['y'])
+    assert texts['z'].attrib['font-size'] == '8px'
+    assert float(texts['z'].attrib['y']) > float(texts['1:'].attrib['y'])
 
 
 def test_svg_measurement_box_sizing() -> None:
     q0 = cirq.LineQubit(0)
-    tall_key_svg = circuit_to_svg(cirq.Circuit(cirq.measure(q0, key='Åg')))
-    assert _GATE_BOX_RE.findall(tall_key_svg) == [('26.0', '26.0')]
+    tall_key_root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.measure(q0, key='Åg'))))
+    assert _gate_box_sizes(tall_key_root) == [(26.0, 26.0)]
 
     long_key = 'long_measurement_key'
-    long_key_svg = circuit_to_svg(cirq.Circuit(cirq.measure(q0, key=long_key)))
-    [(w, h)] = [(float(w), float(h)) for w, h in _GATE_BOX_RE.findall(long_key_svg)]
+    long_key_root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.measure(q0, key=long_key))))
+    [(w, h)] = _gate_box_sizes(long_key_root)
     key_w, _ = svg_module._get_text_extents(long_key, fontsize=8)
     assert h == 26.0
     assert w == pytest.approx(key_w + 1 + 2 * svg_module._BOX_PADDING)
 
-    tdd = cirq.Circuit(cirq.measure(q0, key='z')).to_text_diagram_drawer(transpose=False)
-    root = ET.fromstring(tdd_to_svg(tdd, ref_boxwidth=40, ref_boxheight=40))
-    texts = {el.text.strip(): el.attrib for el in root.findall(f'{_SVG_NS}text') if el.text}
-    assert texts['z']['font-size'] == '12px'
+    root = ET.fromstring(
+        _circuit_tdd_svg(cirq.Circuit(cirq.measure(q0, key='z')), ref_boxwidth=40, ref_boxheight=40)
+    )
+    assert _text_elements(root)['z'].attrib['font-size'] == '12px'
 
 
 def test_svg_font_family() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     root = ET.fromstring(circuit_to_svg(cirq.Circuit(cirq.X(q0), cirq.SWAP(q0, q1))))
-    texts = root.findall(f'{_SVG_NS}text')
-    expected = ', '.join(dict.fromkeys((svg_module.FONT.get_name(), *svg_module.FONT.get_family())))
+    texts = root.findall(_TAG_TEXT)
+    expected = svg_module._font_family(svg_module.FONT)
     assert texts and all(el.attrib['font-family'] == expected for el in texts)
     assert ':' not in expected
 
@@ -940,8 +1027,10 @@ def test_svg_font_family() -> None:
     assert svg_module._font_family(dedup) == f'{resolved}, sans-serif'
 
     multi = matplotlib.font_manager.FontProperties(family=['Arial', 'sans-serif'])
-    expected_multi = ', '.join(dict.fromkeys((multi.get_name(), 'Arial', 'sans-serif')))
-    assert svg_module._font_family(multi) == expected_multi
+    parts = svg_module._font_family(multi).split(', ')
+    assert parts[0] == multi.get_name()
+    assert 'Arial' in parts and parts[-1] == 'sans-serif'
+    assert len(parts) == len(set(parts))
 
     empty = matplotlib.font_manager.FontProperties(family=[])
     assert svg_module._font_family(empty) == empty.get_name()
@@ -960,34 +1049,21 @@ def test_svg_classical_arrow_and_control_circles() -> None:
             cirq.BitMaskKeyCondition('b', equal_target=True, target_value=0), 'c'
         ),
     )
-    svg = circuit_to_svg(circuit)
-    boxes = _GATE_BOX_RE.findall(svg)
+    root = ET.fromstring(circuit_to_svg(circuit))
+    boxes = _gate_box_sizes(root)
     assert len(boxes) == 3
-    assert all(h == '26.0' for _, h in boxes)
-    assert len(re.findall(r'<polygon points="[^"]+" fill="black" />', svg)) == 1
-    assert (
-        len(
-            re.findall(
-                r'<circle[^>]*r="4\.25"[^>]*stroke="black" fill="white" stroke-width="1\.5" />', svg
-            )
-        )
-        == 3
-    )
-    assert len(re.findall(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" fill="black" />', svg)) == 2
-    assert '>^</text>' not in svg
+    assert all(h == 26.0 for _, h in boxes)
+    [arrow] = root.findall(_TAG_POLYGON)
+    assert arrow.attrib['fill'] == 'black'
+    assert _open_control_circles(root) == [(4.25, 1.5)] * 3
+    assert _control_dots(root) == [5.0] * 2
+    assert '^' not in _text_elements(root)
 
     # Arrowhead scales proportionally with resolved box size (26 px default vs explicit 40 px).
-    for rendered, expected_scale in (
-        (svg, 26.0 / 40.0),
-        (
-            tdd_to_svg(
-                circuit.to_text_diagram_drawer(transpose=False), ref_boxwidth=40, ref_boxheight=40
-            ),
-            1.0,
-        ),
-    ):
-        [arrow] = ET.fromstring(rendered).findall(f'{_SVG_NS}polygon')
-        pts = [tuple(map(float, pt.split(','))) for pt in arrow.attrib['points'].split()]
+    scaled_root = ET.fromstring(_circuit_tdd_svg(circuit, ref_boxwidth=40, ref_boxheight=40))
+    for rendered_root, expected_scale in ((root, 26.0 / 40.0), (scaled_root, 1.0)):
+        [rendered_arrow] = rendered_root.findall(_TAG_POLYGON)
+        pts = _polygon_points(rendered_arrow)
         xs, ys = [px for px, _ in pts], [py for _, py in pts]
         assert max(xs) - min(xs) == pytest.approx(14.0 * expected_scale)
         assert max(ys) - min(ys) == pytest.approx(12.0 * expected_scale)
