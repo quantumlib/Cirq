@@ -61,17 +61,17 @@ class UndirectedHypergraph:
 
     @property
     def vertices(self) -> tuple[Hashable, ...]:
-        """Returns a tuple of all vertices in the hypergraph."""
+        """The vertices of the hypergraph, in insertion order."""
         return tuple(self._adjacency_lists.keys())
 
     @property
     def edges(self) -> tuple[frozenset[Hashable], ...]:
-        """Returns a tuple of all edges as frozensets of vertices."""
+        """The hyperedges of the hypergraph, as `frozenset`s of vertices."""
         return tuple(self._labelled_edges.keys())
 
     @property
     def labelled_edges(self) -> dict[frozenset, Any]:
-        """Returns a shallow copy mapping each edge frozenset to its label."""
+        """A shallow copy of the mapping from each hyperedge to its label."""
         return dict(self._labelled_edges)
 
     def add_vertex(self, vertex: Hashable) -> None:

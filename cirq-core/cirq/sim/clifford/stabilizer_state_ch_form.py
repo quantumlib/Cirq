@@ -152,9 +152,11 @@ class StabilizerStateChForm(qis.StabilizerState):
         self.M[:, q] ^= self.M[:, r]
 
     def update_sum(self, t, u, delta=0, alpha=0) -> None:
-        """Implements the transformation (Proposition 4 in Bravyi et al)
+        r"""Implements the transformation (Proposition 4 in Bravyi et al):
 
-        ``i^alpha U_H (|t> + i^delta |u>) = omega W_C W_H |s'>``
+        $$
+        i^\alpha U_H (|t\rangle + i^\delta |u\rangle) = \omega W_C W_H |s'\rangle
+        $$
         """
         if np.all(t == u):
             self.s = t
@@ -200,7 +202,7 @@ class StabilizerStateChForm(qis.StabilizerState):
     def _H_decompose(self, v, y, z, delta):
         """Determines the transformation
 
-                H^v (|y> + i^delta |z>) = omega S^a H^b |c>
+                H^v (|y⟩ + i^delta |z⟩) = omega S^a H^b |c⟩
 
         where the state represents a single qubit.
 
@@ -257,9 +259,9 @@ class StabilizerStateChForm(qis.StabilizerState):
         return x_i
 
     def project_Z(self, q, z) -> None:
-        """Applies a Z projector on the q'th qubit.
+        r"""Applies a Z projector on the q'th qubit.
 
-        Returns: a normalized state with Z_q |psi> = z |psi>
+        Returns: a normalized state with $Z_q |\psi\rangle = z |\psi\rangle$
         """
         t = self.s.copy()
         u = (self.G[q, :] & self.v) ^ self.s

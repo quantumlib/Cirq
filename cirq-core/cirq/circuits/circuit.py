@@ -127,7 +127,6 @@ class AbstractCircuit(abc.ABC):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -1755,7 +1754,6 @@ class Circuit(AbstractCircuit):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -2490,7 +2488,7 @@ class Circuit(AbstractCircuit):
         qubits = {q for op in flat_ops for q in op.qubits}
         if any(frontier[q] > start for q in qubits):
             raise ValueError(
-                'The frontier for qubits on which the operations'
+                'The frontier for qubits on which the operations '
                 'to insert act cannot be after start.'
             )
 

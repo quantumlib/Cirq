@@ -70,7 +70,7 @@ function jq_stdin() {
 
 function jq_file() {
     # Regardless of the success, store the return code.
-    # Prepend each sttderr with command args and send back to stderr.
+    # Prepend each stderr with command args and send back to stderr.
     jq "${@}" 2> >(awk -v h="stderr from jq ${*}:" '{print h, $0}' 1>&2) &&
         rc="${?}" ||
         rc="${?}"

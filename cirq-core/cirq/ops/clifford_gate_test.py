@@ -651,7 +651,7 @@ def test_multi_qubit_clifford_pow() -> None:
         _ = cirq.CliffordGate.Z**0.25
 
 
-def test_stabilizer_effec() -> None:
+def test_stabilizer_effect() -> None:
     assert cirq.has_stabilizer_effect(cirq.CliffordGate.X)
     assert cirq.has_stabilizer_effect(cirq.CliffordGate.H)
     assert cirq.has_stabilizer_effect(cirq.CliffordGate.S)
@@ -729,7 +729,7 @@ def test_clifford_gate_from_tableau() -> None:
     with pytest.raises(ValueError):
         t = cirq.CliffordTableau(num_qubits=1)
         t.xs = np.array([1, 1]).reshape(2, 1)
-        t.zs = np.array([1, 1]).reshape(2, 1)  # This violates the sympletic property.
+        t.zs = np.array([1, 1]).reshape(2, 1)  # This violates the symplectic property.
         cirq.CliffordGate.from_clifford_tableau(t)
 
     with pytest.raises(ValueError, match="Input argument has to be a CliffordTableau instance."):
@@ -816,10 +816,10 @@ def test_clifford_gate_act_on_small_case() -> None:
 
     qubits = cirq.LineQubit.range(5)
     args = cirq.CliffordTableauSimulationState(
-        tableau=cirq.CliffordTableau(num_qubits=5), qubits=qubits, prng=np.random.RandomState()
+        tableau=cirq.CliffordTableau(num_qubits=5), qubits=qubits, prng=np.random.default_rng()
     )
     expected_args = cirq.CliffordTableauSimulationState(
-        tableau=cirq.CliffordTableau(num_qubits=5), qubits=qubits, prng=np.random.RandomState()
+        tableau=cirq.CliffordTableau(num_qubits=5), qubits=qubits, prng=np.random.default_rng()
     )
     cirq.act_on(cirq.H, expected_args, qubits=[qubits[0]], allow_decompose=False)
     cirq.act_on(cirq.CliffordGate.H, args, qubits=[qubits[0]], allow_decompose=False)
@@ -846,7 +846,7 @@ def test_clifford_gate_act_on_large_case() -> None:
     n, num_ops = 50, 1000  # because we don't need unitary, it is fast.
     gate_candidate = [cirq.X, cirq.Y, cirq.Z, cirq.H, cirq.S, cirq.CNOT, cirq.CZ]
     for seed in range(10):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         t1 = cirq.CliffordTableau(num_qubits=n)
         t2 = cirq.CliffordTableau(num_qubits=n)
         qubits = cirq.LineQubit.range(n)
@@ -854,8 +854,8 @@ def test_clifford_gate_act_on_large_case() -> None:
         args2 = cirq.CliffordTableauSimulationState(tableau=t2, qubits=qubits, prng=prng)
         ops = []
         for _ in range(0, num_ops, 100):
-            g = prng.randint(len(gate_candidate))
-            indices = (prng.randint(n),) if g < 5 else prng.choice(n, 2, replace=False)
+            g = prng.integers(len(gate_candidate))
+            indices = (prng.integers(n),) if g < 5 else prng.choice(n, 2, replace=False)
             cirq.act_on(
                 gate_candidate[g], args1, qubits=[qubits[i] for i in indices], allow_decompose=False
             )
@@ -868,12 +868,12 @@ def test_clifford_gate_act_on_large_case() -> None:
 
 def test_clifford_gate_act_on_ch_form() -> None:
     # Although we don't support CH_form from the _act_on_, it will fall back
-    # to the decomposititon method and apply it through decomposed ops.
+    # to the decomposition method and apply it through decomposed ops.
     # Here we run it for the coverage only.
     args = cirq.StabilizerChFormSimulationState(
         initial_state=cirq.StabilizerStateChForm(num_qubits=2, initial_state=1),
         qubits=cirq.LineQubit.range(2),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
     cirq.act_on(cirq.CliffordGate.X, args, qubits=cirq.LineQubit.range(1))
     np.testing.assert_allclose(args.state.state_vector(), np.array([0, 0, 0, 1]))

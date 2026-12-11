@@ -81,7 +81,7 @@ def plot_state_histogram(
                  plotted on, and shown.
         tick_label: Tick labels for the histogram plot in case input is not
                     `collections.Counter`. By default, label for i'th entry
-                     is |i>.
+                     is |i⟩.
         xlabel:  Label for the x-axis.
         ylabel:  Label for the y-axis.
         title:   Title of the plot.

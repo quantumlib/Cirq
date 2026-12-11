@@ -63,7 +63,7 @@ def trace_distance_bound(val: Any) -> float:
         val: The effect of which the bound should be calculated
 
     Returns:
-        If any of the strategies return a result that is not Notimplemented and
+        If any of the strategies return a result that is not NotImplemented and
         not None, that result is returned. Otherwise, 1.0 is returned.
         Result is capped at a maximum of 1.0, even if the underlying function
         produces a result greater than 1.0
