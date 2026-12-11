@@ -180,7 +180,7 @@ class BaseDensePauliString(raw_types.Gate, metaclass=abc.ABCMeta):
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self.coefficient)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> Self:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> Self:
         return self.copy(
             coefficient=protocols.resolve_parameters(self.coefficient, resolver, recursive)
         )

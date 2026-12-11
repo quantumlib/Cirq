@@ -116,6 +116,7 @@ TestSpec = ModuleJsonTestSpec(
         'NamedTopology',
         # protocols:
         'HasJSONNamespace',
+        'ResolvesParams',
         'SupportsActOn',
         'SupportsActOnQubits',
         'SupportsApplyChannel',

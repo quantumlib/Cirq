@@ -1340,7 +1340,7 @@ class AbstractCircuit(abc.ABC):
         tag_params = {name for tag in self.tags for name in protocols.parameter_names(tag)}
         return op_params | tag_params
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> Self:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> Self:
         changed = False
         resolved_moments: list[cirq.Moment] = []
         resolved_tags: list[Hashable] = []

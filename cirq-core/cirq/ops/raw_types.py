@@ -761,7 +761,7 @@ class Operation(metaclass=abc.ABCMeta):
         """Returns the names of the parameters in the operation."""
         return self._qubit_parameter_names()
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> Operation:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> Operation:
         """Attempts to resolve any parameters in the operation."""
         resolved_qubits = [
             protocols.resolve_parameters(q, resolver, recursive) for q in self.qubits
@@ -942,7 +942,7 @@ class TaggedOperation(Operation):
         )
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> TaggedOperation:
         resolved_op = protocols.resolve_parameters(self.sub_operation, resolver, recursive)
         resolved_tags = (
@@ -1056,7 +1056,7 @@ class _InverseCompositeGate(Gate):
         return frozenset(protocols.parameter_names(self._original))
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> _InverseCompositeGate:
         return _InverseCompositeGate(
             protocols.resolve_parameters(self._original, resolver, recursive)

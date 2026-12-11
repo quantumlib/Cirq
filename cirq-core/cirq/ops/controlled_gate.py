@@ -248,7 +248,9 @@ class ControlledGate(raw_types.Gate):
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self.sub_gate)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> ControlledGate:
+    def _resolve_parameters_(
+        self, resolver: cirq.ResolvesParams, recursive: bool
+    ) -> ControlledGate:
         new_sub_gate = protocols.resolve_parameters(self.sub_gate, resolver, recursive)
         return ControlledGate(
             new_sub_gate,

@@ -303,7 +303,7 @@ class Moment:
     def _parameter_names_(self) -> frozenset[str]:
         return frozenset().union(*(protocols.parameter_names(op) for op in self))
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> cirq.Moment:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> cirq.Moment:
         changed = False
         resolved_ops: list[cirq.Operation] = []
         for op in self:

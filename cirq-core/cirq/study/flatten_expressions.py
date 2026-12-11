@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import numbers
 from collections.abc import Callable
-from typing import Any, TYPE_CHECKING
+from typing import Any, cast, TYPE_CHECKING
 
 import sympy
 
@@ -186,19 +186,15 @@ def flatten_with_params(
     return val_flat, new_params
 
 
-class _ParamFlattener(resolver.ParamResolver):
-    """A `ParamResolver` that resolves SymPy expressions to unique symbols.
+class _ParamFlattener:
+    """A `ResolvesParams` that resolves SymPy expressions to unique symbols.
 
     This is a mutable object that stores new expression to symbol mappings
     when it is used to resolve parameters with `cirq.resolve_parameters` or
-    `_ParamFlattener.flatten_circuit`.  It is useful for replacing SymPy
+    `_ParamFlattener.flatten`.  It is useful for replacing SymPy
     expressions from circuits with single symbols and transforming parameter
     sweeps to match.
     """
-
-    def __new__(cls, *args, **kwargs):
-        """Disables the behavior of `ParamResolver.__new__`."""
-        return super().__new__(cls)
 
     def __init__(
         self,
@@ -220,22 +216,22 @@ class _ParamFlattener(resolver.ParamResolver):
                 number of previous collisions.  By default, returns the
                 expression string surrounded by angle brackets e.g. `'<x+1>'`.
         """
-        if hasattr(self, '_taken_symbols'):
-            # Has already been initialized
-            return
-        if isinstance(param_dict, resolver.ParamResolver):
-            params = param_dict.param_dict
+        if callable(getattr(param_dict, 'value_of', None)):
+            params = cast(resolver.ResolvesParams, param_dict).param_dict
         else:
-            params = param_dict if param_dict else {}
+            params = cast(resolver.ParamMappingType, param_dict) if param_dict else {}
         # TODO: Support complex values for typing below.
-        symbol_params: resolver.ParamDictType = {
+        self._param_dict: resolver.ParamDictType = {
             _ensure_not_str(param): _ensure_not_str(val) for param, val in params.items()
         }
-        super().__init__(symbol_params)
         if get_param_name is None:
             get_param_name = self.default_get_param_name
         self.get_param_name = get_param_name
-        self._taken_symbols = set(self.param_dict.values())
+        self._taken_symbols = set(self._param_dict.values())
+
+    @property
+    def param_dict(self) -> resolver.ParamMappingType:
+        return self._param_dict
 
     @staticmethod
     def default_get_param_name(val: sympy.Expr) -> str:
@@ -285,14 +281,6 @@ class _ParamFlattener(resolver.ParamResolver):
         self._param_dict[value] = symbol
         self._taken_symbols.add(symbol)
         return symbol
-
-    # Default object truth, equality, and hash
-    __eq__ = object.__eq__
-    __ne__ = object.__ne__
-    __hash__ = object.__hash__
-
-    def __bool__(self) -> bool:
-        return True
 
     def __repr__(self) -> str:
         if self.get_param_name == self.default_get_param_name:

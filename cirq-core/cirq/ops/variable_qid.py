@@ -52,7 +52,7 @@ class VariableQid(raw_types.Qid, metaclass=abc.ABCMeta):
         """Returns the parameters of the VariableQid"""
 
     @abc.abstractmethod
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> cirq.Qid:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> cirq.Qid:
         """Resolves the VariableQid to a physical Qid."""
 
 
@@ -106,7 +106,7 @@ class VariableLineQid(VariableQid):
         return VariableLineQid(self._x, dimension)
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> LineQubit | LineQid | VariableLineQid:
         """Resolves the VariableLineQid to a physical LineQid.
 
@@ -197,7 +197,7 @@ class VariableGridQid(VariableQid):
         return VariableGridQid(self._row, self._col, dimension)
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> GridQubit | GridQid | VariableGridQid:
         """Resolves the VariableGridQid to a physical GridQid.
 

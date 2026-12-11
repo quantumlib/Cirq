@@ -232,7 +232,7 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
         }
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> ThreeQubitDiagonalGate:
         return self.__class__(
             [

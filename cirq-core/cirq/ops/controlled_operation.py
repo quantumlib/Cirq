@@ -270,7 +270,7 @@ class ControlledOperation(raw_types.Operation):
         return sub_operation_params | control_params
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> ControlledOperation:
         new_sub_op = protocols.resolve_parameters(self.sub_operation, resolver, recursive)
         resolved_controls = protocols.resolve_parameters(self.controls, resolver, recursive)

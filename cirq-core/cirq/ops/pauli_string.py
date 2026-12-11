@@ -1100,7 +1100,7 @@ class PauliString(raw_types.Operation, Generic[TKey]):
         return protocols.parameter_names(self.coefficient) | self._qubit_parameter_names()
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> cirq.PauliString:
         coefficient = protocols.resolve_parameters(self.coefficient, resolver, recursive)
         resolved_qubit_pauli_map = {

@@ -241,7 +241,7 @@ class PhasedXZGate(raw_types.Gate):
         )
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> cirq.PhasedXZGate:
         """See `cirq.SupportsParameterization`."""
         z_exponent = resolver.value_of(self._z_exponent, recursive)
