@@ -971,9 +971,109 @@ class WaitGateWithUnit(_message.Message):
 Global___WaitGateWithUnit: _TypeAlias = WaitGateWithUnit  # noqa: Y015
 
 @_typing.final
+class SetVariable(_message.Message):
+    """Representation of cirq.SetVariable"""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    TARGET_FIELD_NUMBER: _builtins.int
+    EXPRESSION_FIELD_NUMBER: _builtins.int
+    target: _builtins.str
+    """Name of the target SymPy symbol to assign to."""
+    @_builtins.property
+    def expression(self) -> Global___Arg:
+        """SymPy expression to evaluate and assign to target."""
+
+    def __init__(
+        self,
+        *,
+        target: _builtins.str = ...,
+        expression: Global___Arg | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["expression", b"expression"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["expression", b"expression", "target", b"target"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___SetVariable: _TypeAlias = SetVariable  # noqa: Y015
+
+@_typing.final
+class IfOperation(_message.Message):
+    """Representation of cirq.If"""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    CONDITIONS_FIELD_NUMBER: _builtins.int
+    OPERATION_CONSTANT_INDEX_FIELD_NUMBER: _builtins.int
+    CIRCUIT_OPERATION_FIELD_NUMBER: _builtins.int
+    operation_constant_index: _builtins.int
+    """Index of an Operation message in the enclosing Program's constants table."""
+    @_builtins.property
+    def conditions(self) -> _containers.RepeatedCompositeFieldContainer[Global___Arg]:
+        """Conditions that must all be satisfied for the sub-operation to execute."""
+
+    @_builtins.property
+    def circuit_operation(self) -> Global___CircuitOperation:
+        """CircuitOperation to conditionally execute."""
+
+    def __init__(
+        self,
+        *,
+        conditions: _abc.Iterable[Global___Arg] | None = ...,
+        operation_constant_index: _builtins.int = ...,
+        circuit_operation: Global___CircuitOperation | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["circuit_operation", b"circuit_operation", "operation_constant_index", b"operation_constant_index", "sub_operation", b"sub_operation"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["circuit_operation", b"circuit_operation", "conditions", b"conditions", "operation_constant_index", b"operation_constant_index", "sub_operation", b"sub_operation"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType_sub_operation: _TypeAlias = _typing.Literal["operation_constant_index", "circuit_operation"]  # noqa: Y015
+    _WhichOneofArgType_sub_operation: _TypeAlias = _typing.Literal["sub_operation", b"sub_operation"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType_sub_operation) -> _WhichOneofReturnType_sub_operation | None: ...
+
+Global___IfOperation: _TypeAlias = IfOperation  # noqa: Y015
+
+@_typing.final
+class WhileOperation(_message.Message):
+    """Representation of cirq.While"""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    CONDITIONS_FIELD_NUMBER: _builtins.int
+    OPERATION_CONSTANT_INDEX_FIELD_NUMBER: _builtins.int
+    CIRCUIT_OPERATION_FIELD_NUMBER: _builtins.int
+    operation_constant_index: _builtins.int
+    """Index of an Operation message in the enclosing Program's constants table."""
+    @_builtins.property
+    def conditions(self) -> _containers.RepeatedCompositeFieldContainer[Global___Arg]:
+        """Conditions that must all be satisfied while repeatedly executing the sub-operation."""
+
+    @_builtins.property
+    def circuit_operation(self) -> Global___CircuitOperation:
+        """CircuitOperation to execute repeatedly."""
+
+    def __init__(
+        self,
+        *,
+        conditions: _abc.Iterable[Global___Arg] | None = ...,
+        operation_constant_index: _builtins.int = ...,
+        circuit_operation: Global___CircuitOperation | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["circuit_operation", b"circuit_operation", "operation_constant_index", b"operation_constant_index", "sub_operation", b"sub_operation"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["circuit_operation", b"circuit_operation", "conditions", b"conditions", "operation_constant_index", b"operation_constant_index", "sub_operation", b"sub_operation"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType_sub_operation: _TypeAlias = _typing.Literal["operation_constant_index", "circuit_operation"]  # noqa: Y015
+    _WhichOneofArgType_sub_operation: _TypeAlias = _typing.Literal["sub_operation", b"sub_operation"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType_sub_operation) -> _WhichOneofReturnType_sub_operation | None: ...
+
+Global___WhileOperation: _TypeAlias = WhileOperation  # noqa: Y015
+
+@_typing.final
 class Operation(_message.Message):
     """An operation acts on a set of qubits.
-    next available id = 31
+    next available id = 34
     """
 
     DESCRIPTOR: _descriptor.Descriptor
@@ -999,6 +1099,9 @@ class Operation(_message.Message):
     ANALOG_DETUNE_COUPLER_ONLY_FIELD_NUMBER: _builtins.int
     ANALOG_DETUNE_QUBIT_FIELD_NUMBER: _builtins.int
     WAIT_GATE_WITH_UNIT_FIELD_NUMBER: _builtins.int
+    SET_VARIABLE_FIELD_NUMBER: _builtins.int
+    IF_OPERATION_FIELD_NUMBER: _builtins.int
+    WHILE_OPERATION_FIELD_NUMBER: _builtins.int
     QUBITS_FIELD_NUMBER: _builtins.int
     QUBIT_CONSTANT_INDEX_FIELD_NUMBER: _builtins.int
     TOKEN_VALUE_FIELD_NUMBER: _builtins.int
@@ -1061,6 +1164,12 @@ class Operation(_message.Message):
     @_builtins.property
     def wait_gate_with_unit(self) -> Global___WaitGateWithUnit: ...
     @_builtins.property
+    def set_variable(self) -> Global___SetVariable: ...
+    @_builtins.property
+    def if_operation(self) -> Global___IfOperation: ...
+    @_builtins.property
+    def while_operation(self) -> Global___WhileOperation: ...
+    @_builtins.property
     @_deprecated("""This field has been marked as deprecated using proto field options.""")
     def qubits(self) -> _containers.RepeatedCompositeFieldContainer[Global___Qubit]:
         """Which qubits the operation acts on.
@@ -1112,6 +1221,9 @@ class Operation(_message.Message):
         analog_detune_coupler_only: Global___AnalogDetuneCouplerOnly | None = ...,
         analog_detune_qubit: Global___AnalogDetuneQubit | None = ...,
         wait_gate_with_unit: Global___WaitGateWithUnit | None = ...,
+        set_variable: Global___SetVariable | None = ...,
+        if_operation: Global___IfOperation | None = ...,
+        while_operation: Global___WhileOperation | None = ...,
         qubits: _abc.Iterable[Global___Qubit] | None = ...,
         qubit_constant_index: _abc.Iterable[_builtins.int] | None = ...,
         token_value: _builtins.str = ...,
@@ -1120,11 +1232,11 @@ class Operation(_message.Message):
         tag_indices: _abc.Iterable[_builtins.int] | None = ...,
         conditioned_on: _abc.Iterable[Global___Arg] | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["analog_detune_coupler_only", b"analog_detune_coupler_only", "analog_detune_qubit", b"analog_detune_qubit", "couplerpulsegate", b"couplerpulsegate", "czpowgate", b"czpowgate", "fsimgate", b"fsimgate", "gate_value", b"gate_value", "hpowgate", b"hpowgate", "identitygate", b"identitygate", "internalgate", b"internalgate", "iswaplikegate", b"iswaplikegate", "iswappowgate", b"iswappowgate", "measurementgate", b"measurementgate", "noisechannel", b"noisechannel", "phasedxpowgate", b"phasedxpowgate", "phasedxzgate", b"phasedxzgate", "resetgate", b"resetgate", "singlequbitcliffordgate", b"singlequbitcliffordgate", "token", b"token", "token_constant_index", b"token_constant_index", "token_value", b"token_value", "wait_gate_with_unit", b"wait_gate_with_unit", "waitgate", b"waitgate", "xpowgate", b"xpowgate", "ypowgate", b"ypowgate", "zpowgate", b"zpowgate"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["analog_detune_coupler_only", b"analog_detune_coupler_only", "analog_detune_qubit", b"analog_detune_qubit", "couplerpulsegate", b"couplerpulsegate", "czpowgate", b"czpowgate", "fsimgate", b"fsimgate", "gate_value", b"gate_value", "hpowgate", b"hpowgate", "identitygate", b"identitygate", "if_operation", b"if_operation", "internalgate", b"internalgate", "iswaplikegate", b"iswaplikegate", "iswappowgate", b"iswappowgate", "measurementgate", b"measurementgate", "noisechannel", b"noisechannel", "phasedxpowgate", b"phasedxpowgate", "phasedxzgate", b"phasedxzgate", "resetgate", b"resetgate", "set_variable", b"set_variable", "singlequbitcliffordgate", b"singlequbitcliffordgate", "token", b"token", "token_constant_index", b"token_constant_index", "token_value", b"token_value", "wait_gate_with_unit", b"wait_gate_with_unit", "waitgate", b"waitgate", "while_operation", b"while_operation", "xpowgate", b"xpowgate", "ypowgate", b"ypowgate", "zpowgate", b"zpowgate"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["analog_detune_coupler_only", b"analog_detune_coupler_only", "analog_detune_qubit", b"analog_detune_qubit", "conditioned_on", b"conditioned_on", "couplerpulsegate", b"couplerpulsegate", "czpowgate", b"czpowgate", "fsimgate", b"fsimgate", "gate_value", b"gate_value", "hpowgate", b"hpowgate", "identitygate", b"identitygate", "internalgate", b"internalgate", "iswaplikegate", b"iswaplikegate", "iswappowgate", b"iswappowgate", "measurementgate", b"measurementgate", "noisechannel", b"noisechannel", "phasedxpowgate", b"phasedxpowgate", "phasedxzgate", b"phasedxzgate", "qubit_constant_index", b"qubit_constant_index", "qubits", b"qubits", "resetgate", b"resetgate", "singlequbitcliffordgate", b"singlequbitcliffordgate", "tag_indices", b"tag_indices", "tags", b"tags", "token", b"token", "token_constant_index", b"token_constant_index", "token_value", b"token_value", "wait_gate_with_unit", b"wait_gate_with_unit", "waitgate", b"waitgate", "xpowgate", b"xpowgate", "ypowgate", b"ypowgate", "zpowgate", b"zpowgate"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["analog_detune_coupler_only", b"analog_detune_coupler_only", "analog_detune_qubit", b"analog_detune_qubit", "conditioned_on", b"conditioned_on", "couplerpulsegate", b"couplerpulsegate", "czpowgate", b"czpowgate", "fsimgate", b"fsimgate", "gate_value", b"gate_value", "hpowgate", b"hpowgate", "identitygate", b"identitygate", "if_operation", b"if_operation", "internalgate", b"internalgate", "iswaplikegate", b"iswaplikegate", "iswappowgate", b"iswappowgate", "measurementgate", b"measurementgate", "noisechannel", b"noisechannel", "phasedxpowgate", b"phasedxpowgate", "phasedxzgate", b"phasedxzgate", "qubit_constant_index", b"qubit_constant_index", "qubits", b"qubits", "resetgate", b"resetgate", "set_variable", b"set_variable", "singlequbitcliffordgate", b"singlequbitcliffordgate", "tag_indices", b"tag_indices", "tags", b"tags", "token", b"token", "token_constant_index", b"token_constant_index", "token_value", b"token_value", "wait_gate_with_unit", b"wait_gate_with_unit", "waitgate", b"waitgate", "while_operation", b"while_operation", "xpowgate", b"xpowgate", "ypowgate", b"ypowgate", "zpowgate", b"zpowgate"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    _WhichOneofReturnType_gate_value: _TypeAlias = _typing.Literal["xpowgate", "ypowgate", "zpowgate", "phasedxpowgate", "phasedxzgate", "czpowgate", "fsimgate", "iswappowgate", "measurementgate", "waitgate", "internalgate", "couplerpulsegate", "identitygate", "hpowgate", "singlequbitcliffordgate", "resetgate", "iswaplikegate", "noisechannel", "analog_detune_coupler_only", "analog_detune_qubit", "wait_gate_with_unit"]  # noqa: Y015
+    _WhichOneofReturnType_gate_value: _TypeAlias = _typing.Literal["xpowgate", "ypowgate", "zpowgate", "phasedxpowgate", "phasedxzgate", "czpowgate", "fsimgate", "iswappowgate", "measurementgate", "waitgate", "internalgate", "couplerpulsegate", "identitygate", "hpowgate", "singlequbitcliffordgate", "resetgate", "iswaplikegate", "noisechannel", "analog_detune_coupler_only", "analog_detune_qubit", "wait_gate_with_unit", "set_variable", "if_operation", "while_operation"]  # noqa: Y015
     _WhichOneofArgType_gate_value: _TypeAlias = _typing.Literal["gate_value", b"gate_value"]  # noqa: Y015
     _WhichOneofReturnType_token: _TypeAlias = _typing.Literal["token_value", "token_constant_index"]  # noqa: Y015
     _WhichOneofArgType_token: _TypeAlias = _typing.Literal["token", b"token"]  # noqa: Y015
@@ -1537,12 +1649,76 @@ class Gate(_message.Message):
 Global___Gate: _TypeAlias = Gate  # noqa: Y015
 
 @_typing.final
+class VariableLineQid(_message.Message):
+    """Representation of cirq.VariableLineQid"""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    X_FIELD_NUMBER: _builtins.int
+    DIMENSION_FIELD_NUMBER: _builtins.int
+    dimension: _builtins.int
+    """Dimension of the qid (e.g. 2 for a qubit)."""
+    @_builtins.property
+    def x(self) -> Global___Arg:
+        """SymPy expression representing the 1D coordinate."""
+
+    def __init__(
+        self,
+        *,
+        x: Global___Arg | None = ...,
+        dimension: _builtins.int = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["x", b"x"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["dimension", b"dimension", "x", b"x"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___VariableLineQid: _TypeAlias = VariableLineQid  # noqa: Y015
+
+@_typing.final
+class VariableGridQid(_message.Message):
+    """Representation of cirq.VariableGridQid"""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ROW_FIELD_NUMBER: _builtins.int
+    COL_FIELD_NUMBER: _builtins.int
+    DIMENSION_FIELD_NUMBER: _builtins.int
+    dimension: _builtins.int
+    """Dimension of the qid (e.g. 2 for a qubit)."""
+    @_builtins.property
+    def row(self) -> Global___Arg:
+        """SymPy expression or integer representing the row coordinate."""
+
+    @_builtins.property
+    def col(self) -> Global___Arg:
+        """SymPy expression or integer representing the column coordinate."""
+
+    def __init__(
+        self,
+        *,
+        row: Global___Arg | None = ...,
+        col: Global___Arg | None = ...,
+        dimension: _builtins.int = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["col", b"col", "row", b"row"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["col", b"col", "dimension", b"dimension", "row", b"row"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___VariableGridQid: _TypeAlias = VariableGridQid  # noqa: Y015
+
+@_typing.final
 class Qubit(_message.Message):
     """An identifier for a qubit."""
 
     DESCRIPTOR: _descriptor.Descriptor
 
     ID_FIELD_NUMBER: _builtins.int
+    VARIABLE_LINE_QID_FIELD_NUMBER: _builtins.int
+    VARIABLE_GRID_QID_FIELD_NUMBER: _builtins.int
     id: _builtins.str
     """Id of the qubit. These depend on the device being scheduled upon.
 
@@ -1550,16 +1726,24 @@ class Qubit(_message.Message):
     while for qubits on a square grid these are integers separated by a
     underscore, i.e. '0_1', '1_2', etc.
     """
+    @_builtins.property
+    def variable_line_qid(self) -> Global___VariableLineQid: ...
+    @_builtins.property
+    def variable_grid_qid(self) -> Global___VariableGridQid: ...
     def __init__(
         self,
         *,
         id: _builtins.str = ...,
+        variable_line_qid: Global___VariableLineQid | None = ...,
+        variable_grid_qid: Global___VariableGridQid | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["variable_grid_qid", b"variable_grid_qid", "variable_line_qid", b"variable_line_qid", "variable_qid", b"variable_qid"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["id", b"id"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["id", b"id", "variable_grid_qid", b"variable_grid_qid", "variable_line_qid", b"variable_line_qid", "variable_qid", b"variable_qid"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType_variable_qid: _TypeAlias = _typing.Literal["variable_line_qid", "variable_grid_qid"]  # noqa: Y015
+    _WhichOneofArgType_variable_qid: _TypeAlias = _typing.Literal["variable_qid", b"variable_qid"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType_variable_qid) -> _WhichOneofReturnType_variable_qid | None: ...
 
 Global___Qubit: _TypeAlias = Qubit  # noqa: Y015
 
