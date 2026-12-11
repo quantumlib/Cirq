@@ -64,6 +64,13 @@ from cirq_google.serialization import (
 _SERIALIZER_NAME = 'v2_5'
 
 
+def _is_circuit_op(op: cirq.Operation) -> bool:
+    return isinstance(op.untagged, cirq.CircuitOperation) or (
+        isinstance(op.untagged, cirq.ClassicallyControlledOperation)
+        and isinstance(op.untagged.without_classical_controls(), cirq.CircuitOperation)
+    )
+
+
 class CircuitSerializer(serializer.Serializer):
     """A class for serializing and deserializing programs and operations.
 
@@ -253,41 +260,19 @@ class CircuitSerializer(serializer.Serializer):
             moment_proto = v2.program_pb2.Moment()
 
             for op in moment:
-                if isinstance(op.untagged, cirq.CircuitOperation) or (
-                    isinstance(op.untagged, cirq.ClassicallyControlledOperation)
-                    and isinstance(op.untagged.without_classical_controls(), cirq.CircuitOperation)
-                ):
-                    op_pb = moment_proto.circuit_operations.add()
-                    self._serialize_circuit_op(
-                        op.untagged.without_classical_controls(),  # type: ignore[arg-type]
-                        op_pb,
+                if _is_circuit_op(op):
+                    self._serialize_maybe_controlled_circuit_op(
+                        op,
+                        moment_proto.circuit_operations.add(),
                         constants=constants,
                         raw_constants=raw_constants,
                     )
-                    for control in op.classical_controls:
-                        arg_func_langs.condition_to_proto(control, out=op_pb.conditioned_on.add())
                 else:
-                    if (op_index := raw_constants.get(op, None)) is not None:
-                        # Operation is already in the constants table
-                        moment_proto.operation_indices.append(op_index)
-                    else:
-                        op_pb = v2.program_pb2.Operation()
-                        if self.op_serializer and self.op_serializer.can_serialize_operation(op):
-                            self.op_serializer.to_proto(
-                                op, op_pb, constants=constants, raw_constants=raw_constants
-                            )
-                        elif self.stimcirq_serializer.can_serialize_operation(op):
-                            self.stimcirq_serializer.to_proto(
-                                op, op_pb, constants=constants, raw_constants=raw_constants
-                            )
-                        else:
-                            self._serialize_gate_op(
-                                op, op_pb, constants=constants, raw_constants=raw_constants
-                            )
-                        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
-                        op_index = len(constants) - 1
-                        raw_constants[op] = op_index
-                        moment_proto.operation_indices.append(op_index)
+                    moment_proto.operation_indices.append(
+                        self._serialize_op_to_constant_index(
+                            op, constants=constants, raw_constants=raw_constants
+                        )
+                    )
 
             for tag in moment.tags:
                 self._serialize_tag(
@@ -303,6 +288,68 @@ class CircuitSerializer(serializer.Serializer):
         # Serialize any circuit tags
         for tag in circuit.tags:
             self._serialize_tag(tag, msg, constants=constants, raw_constants=raw_constants)
+
+    def _serialize_maybe_controlled_circuit_op(
+        self,
+        op: cirq.Operation,
+        msg: v2.program_pb2.CircuitOperation,
+        *,
+        constants: list[v2.program_pb2.Constant],
+        raw_constants: dict[Any, int],
+    ) -> None:
+        self._serialize_circuit_op(
+            op.untagged.without_classical_controls(),  # type: ignore[arg-type]
+            msg,
+            constants=constants,
+            raw_constants=raw_constants,
+        )
+        for control in op.classical_controls:
+            arg_func_langs.condition_to_proto(control, out=msg.conditioned_on.add())
+
+    def _serialize_op_to_constant_index(
+        self,
+        op: cirq.Operation,
+        *,
+        constants: list[v2.program_pb2.Constant],
+        raw_constants: dict[Any, int],
+    ) -> int:
+        if (op_index := raw_constants.get(op, None)) is not None:
+            return op_index
+        op_pb = v2.program_pb2.Operation()
+        if self.op_serializer and self.op_serializer.can_serialize_operation(op):
+            self.op_serializer.to_proto(op, op_pb, constants=constants, raw_constants=raw_constants)
+        elif self.stimcirq_serializer.can_serialize_operation(op):
+            self.stimcirq_serializer.to_proto(
+                op, op_pb, constants=constants, raw_constants=raw_constants
+            )
+        else:
+            self._serialize_gate_op(op, op_pb, constants=constants, raw_constants=raw_constants)
+        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
+        op_index = len(constants) - 1
+        raw_constants[op] = op_index
+        return op_index
+
+    def _serialize_control_flow_op(
+        self,
+        op: cirq.If | cirq.While,
+        msg: v2.program_pb2.IfOperation | v2.program_pb2.WhileOperation,
+        *,
+        constants: list[v2.program_pb2.Constant],
+        raw_constants: dict[Any, int],
+    ) -> None:
+        for condition in op.conditions:
+            arg_func_langs.condition_to_proto(condition, out=msg.conditions.add())
+        if _is_circuit_op(op.sub_operation):
+            self._serialize_maybe_controlled_circuit_op(
+                op.sub_operation,
+                msg.circuit_operation,
+                constants=constants,
+                raw_constants=raw_constants,
+            )
+        else:
+            msg.operation_constant_index = self._serialize_op_to_constant_index(
+                op.sub_operation, constants=constants, raw_constants=raw_constants
+            )
 
     def _serialize_gate_op(
         self,
@@ -328,12 +375,27 @@ class CircuitSerializer(serializer.Serializer):
         Raises:
             ValueError: If the operation cannot be serialized.
         """
-        gate = op.gate
-        if isinstance(op, cirq.ClassicallyControlledOperation):
-            gate = op.without_classical_controls().gate
-            for control in op.classical_controls:
+        untagged_op = op.untagged
+        if isinstance(untagged_op, cirq.ClassicallyControlledOperation):
+            for control in untagged_op.classical_controls:
                 arg_func_langs.condition_to_proto(control, out=msg.conditioned_on.add())
-        if isinstance(gate, InternalGate):
+            untagged_op = untagged_op.without_classical_controls().untagged
+        gate = untagged_op.gate
+        serialize_qubits = True
+        if isinstance(untagged_op, cirq.SetVariable):
+            msg.set_variable.target = untagged_op.target.name
+            arg_func_langs.arg_to_proto(untagged_op.expression, out=msg.set_variable.expression)
+        elif isinstance(untagged_op, cirq.If):
+            self._serialize_control_flow_op(
+                untagged_op, msg.if_operation, constants=constants, raw_constants=raw_constants
+            )
+            serialize_qubits = False
+        elif isinstance(untagged_op, cirq.While):
+            self._serialize_control_flow_op(
+                untagged_op, msg.while_operation, constants=constants, raw_constants=raw_constants
+            )
+            serialize_qubits = False
+        elif isinstance(gate, InternalGate):
             arg_func_langs.internal_gate_arg_to_proto(gate, out=msg.internalgate)
         elif isinstance(gate, cirq.XPowGate):
             arg_func_langs.float_arg_to_proto(gate.exponent, out=msg.xpowgate.exponent)
@@ -469,15 +531,14 @@ class CircuitSerializer(serializer.Serializer):
         else:
             raise ValueError(f'Cannot serialize op {op!r} of type {type(gate)}')
 
-        for qubit in op.qubits:
-            if qubit not in raw_constants:
-                constants.append(
-                    v2.program_pb2.Constant(
-                        qubit=v2.program_pb2.Qubit(id=v2.qubit_to_proto_id(qubit))
+        if serialize_qubits:
+            for qubit in op.qubits:
+                if qubit not in raw_constants:
+                    constants.append(
+                        v2.program_pb2.Constant(qubit=arg_func_langs.qubit_to_proto(qubit))
                     )
-                )
-                raw_constants[qubit] = len(constants) - 1
-            msg.qubit_constant_index.append(raw_constants[qubit])
+                    raw_constants[qubit] = len(constants) - 1
+                msg.qubit_constant_index.append(raw_constants[qubit])
 
         for tag in op.tags:
             self._serialize_tag(tag, msg, constants=constants, raw_constants=raw_constants)
@@ -628,7 +689,7 @@ class CircuitSerializer(serializer.Serializer):
                 )
                 deserialized_constants.append(circuit.freeze())
             elif which_const == 'qubit':
-                deserialized_constants.append(v2.qubit_from_proto_id(constant.qubit.id))
+                deserialized_constants.append(arg_func_langs.qubit_from_proto(constant.qubit))
             elif which_const == 'operation_value':
                 if self.op_deserializer and self.op_deserializer.can_deserialize_proto(
                     constant.operation_value
@@ -772,7 +833,7 @@ class CircuitSerializer(serializer.Serializer):
         for q in operation_proto.qubits:
             # Preserve previous functionality in case
             # constants table was not used
-            qubits.append(v2.qubit_from_proto_id(q.id))
+            qubits.append(arg_func_langs.qubit_from_proto(q))
 
         which_gate_type = operation_proto.WhichOneof('gate_value')
 
@@ -1075,6 +1136,31 @@ class CircuitSerializer(serializer.Serializer):
                 qid_shape=operation_proto.wait_gate_with_unit.qid_shape,
             )
             op = wg(*qubits)
+        elif which_gate_type == 'set_variable':
+            target_name = operation_proto.set_variable.target
+            if not target_name:
+                raise ValueError('SetVariable target must be a non-empty symbol name.')
+            expr = arg_func_langs._check_sympy_arg(
+                arg_func_langs.arg_from_proto(
+                    operation_proto.set_variable.expression, required_arg_name='expression'
+                )
+            )
+            sympy_expr = expr if isinstance(expr, sympy.Basic) else sympy.sympify(expr)
+            op = cirq.SetVariable(target=sympy.Symbol(target_name), expression=sympy_expr)
+        elif which_gate_type == 'if_operation':
+            conditions, sub_op = self._deserialize_control_flow_op(
+                operation_proto.if_operation,
+                constants=constants,
+                deserialized_constants=deserialized_constants,
+            )
+            op = cirq.If(conditions, sub_op)
+        elif which_gate_type == 'while_operation':
+            conditions, sub_op = self._deserialize_control_flow_op(
+                operation_proto.while_operation,
+                constants=constants,
+                deserialized_constants=deserialized_constants,
+            )
+            op = cirq.While(conditions, sub_op)
         else:
             raise ValueError(
                 f'Unsupported serialized gate with type "{which_gate_type}".'
@@ -1126,6 +1212,47 @@ class CircuitSerializer(serializer.Serializer):
                         tags.append(new_tag)
 
         return op.with_tags(*tags)
+
+    def _deserialize_control_flow_op(
+        self,
+        proto: v2.program_pb2.IfOperation | v2.program_pb2.WhileOperation,
+        *,
+        constants: list[v2.program_pb2.Constant] | None,
+        deserialized_constants: list[Any] | None,
+    ) -> tuple[list[cirq.Condition], cirq.Operation]:
+        conditions = [arg_func_langs.condition_from_proto(c) for c in proto.conditions]
+        which_sub = proto.WhichOneof('sub_operation')
+        if which_sub == 'operation_constant_index':
+            if deserialized_constants is None:
+                raise ValueError(
+                    'Control-flow operation references constants table, '
+                    'but deserialized_constants was not provided.'
+                )
+            idx = proto.operation_constant_index
+            if idx < 0 or idx >= len(deserialized_constants):
+                raise ValueError(
+                    f'Constant index {idx} in control-flow operation is out of range '
+                    f'(length {len(deserialized_constants)}).'
+                )
+            sub_op = deserialized_constants[idx]
+            if not isinstance(sub_op, cirq.Operation):
+                raise ValueError(
+                    f'Constant at index {idx} was expected to be an Operation, '
+                    f'but has type {type(sub_op)}.'
+                )
+        elif which_sub == 'circuit_operation':
+            if constants is None or deserialized_constants is None:
+                raise ValueError(
+                    'Control-flow circuit_operation requires constants and deserialized_constants.'
+                )
+            sub_op = self._deserialize_circuit_op(
+                proto.circuit_operation,
+                constants=constants,
+                deserialized_constants=deserialized_constants,
+            )
+        else:
+            raise ValueError(f'Control-flow operation is missing sub_operation:\n{proto}')
+        return conditions, sub_op
 
     def _deserialize_circuit_op(
         self,

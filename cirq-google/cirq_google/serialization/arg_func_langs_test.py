@@ -24,6 +24,7 @@ import sympy
 import tunits.units
 from google.protobuf import json_format
 
+import cirq
 import cirq_google
 from cirq.qis import CliffordTableau
 from cirq.value import BitMaskKeyCondition, KeyCondition, MeasurementKey, SympyCondition
@@ -42,6 +43,8 @@ from cirq_google.serialization.arg_func_langs import (
     float_arg_to_proto,
     internal_gate_arg_to_proto,
     internal_gate_from_proto,
+    qubit_from_proto,
+    qubit_to_proto,
 )
 
 
@@ -300,6 +303,7 @@ def test_sets_roundtrip(value):
     'value',
     [
         KeyCondition(MeasurementKey('a')),
+        SympyCondition(sympy.Symbol('a')),
         SympyCondition(sympy.Symbol('a') > sympy.Symbol('b')),
         SympyCondition(sympy.Symbol('a') >= sympy.Symbol('b')),
         SympyCondition(sympy.Symbol('a') < sympy.Symbol('b')),
@@ -449,3 +453,55 @@ def test_serialize_with_units():
     msg = internal_gate_arg_to_proto(g)
     v = internal_gate_from_proto(msg)
     assert g == v
+
+
+@pytest.mark.parametrize(
+    'qubit',
+    [
+        cirq.GridQubit(1, 2),
+        cirq.VariableLineQid(sympy.Symbol('i')),
+        cirq.VariableLineQid(2 * sympy.Symbol('i') + 1, dimension=3),
+        cirq.VariableGridQid(sympy.Symbol('r'), sympy.Symbol('c')),
+        cirq.VariableGridQid(2, sympy.Symbol('c') + 1),
+        cirq.VariableGridQid(sympy.Symbol('r') - 1, -3, dimension=4),
+    ],
+)
+def test_qubit_proto_roundtrip(qubit):
+    proto = qubit_to_proto(qubit)
+    assert qubit_from_proto(proto) == qubit
+
+
+def test_qubit_from_proto_invalid():
+    non_expr_line = v2.program_pb2.Qubit(
+        variable_line_qid=v2.program_pb2.VariableLineQid(x=arg_to_proto(1), dimension=2)
+    )
+    with pytest.raises(ValueError, match='sympy.Expr'):
+        qubit_from_proto(non_expr_line)
+
+    str_line = v2.program_pb2.Qubit(
+        variable_line_qid=v2.program_pb2.VariableLineQid(x=arg_to_proto('i + 1'), dimension=2)
+    )
+    with pytest.raises(TypeError, match='serialized SymPy argument'):
+        qubit_from_proto(str_line)
+
+    bad_row_grid = v2.program_pb2.Qubit(
+        variable_grid_qid=v2.program_pb2.VariableGridQid(
+            row=arg_to_proto(1.5), col=arg_to_proto(sympy.Symbol('c')), dimension=2
+        )
+    )
+    with pytest.raises(ValueError, match='row must be a sympy.Expr or int'):
+        qubit_from_proto(bad_row_grid)
+
+    bool_col_grid = v2.program_pb2.Qubit(
+        variable_grid_qid=v2.program_pb2.VariableGridQid(
+            row=arg_to_proto(sympy.Symbol('r')), col=arg_to_proto(True), dimension=2
+        )
+    )
+    with pytest.raises(ValueError, match='col must be a sympy.Expr or int'):
+        qubit_from_proto(bool_col_grid)
+
+    zero_dim_line = v2.program_pb2.Qubit(
+        variable_line_qid=v2.program_pb2.VariableLineQid(x=arg_to_proto(sympy.Symbol('i')))
+    )
+    with pytest.raises(ValueError, match='dimension'):
+        qubit_from_proto(zero_dim_line)
