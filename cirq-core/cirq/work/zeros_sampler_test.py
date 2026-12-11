@@ -91,3 +91,65 @@ def test_validate_device() -> None:
     circuit = cirq.Circuit(cirq.measure(a), cirq.X(b))
     with pytest.raises(ValueError, match=r'X\(b\) is not a measurement'):
         _ = sampler.run_sweep(circuit, None, 3)
+
+
+def test_circuit_operation_schemas_match_simulator() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    body = cirq.FrozenCircuit(cirq.measure(q0, key='m'))
+
+    # Fixed repetitions with and without repetition IDs
+    for use_ids in (False, True):
+        c = cirq.Circuit(cirq.CircuitOperation(body, repetitions=3, use_repetition_ids=use_ids))
+        r_sim = cirq.Simulator(seed=1).run(c, repetitions=1)
+        r_zero = cirq.ZerosSampler().run(c, repetitions=2)
+        assert set(r_zero.records) == set(r_sim.records)
+        for k, v in r_sim.records.items():
+            assert r_zero.records[k].shape == (2, v.shape[1], v.shape[2])
+
+    # Unmeasured qubit inside CircuitOperation must not inflate measured width
+    body_unmeasured = cirq.FrozenCircuit(cirq.X(q1), cirq.measure(q0, key='m'))
+    c_unmeasured = cirq.Circuit(
+        cirq.CircuitOperation(body_unmeasured, repetitions=1, use_repetition_ids=False)
+    )
+    assert cirq.ZerosSampler().run(c_unmeasured, repetitions=2).records['m'].shape == (2, 1, 1)
+
+    # Multiple distinct keys, multiple occurrences, nested repetitions, and key/qubit maps
+    body_multi = cirq.FrozenCircuit(
+        cirq.measure(q0, key='a'),
+        cirq.measure(q1, q2, key='b'),
+        cirq.measure(q0, key='a'),
+    )
+    inner = cirq.CircuitOperation(
+        body_multi,
+        repetitions=2,
+        use_repetition_ids=False,
+        measurement_key_map={'a': 'a_mapped'},
+        qubit_map={q0: q2, q2: q0},
+    )
+    outer = cirq.CircuitOperation(
+        cirq.FrozenCircuit(inner),
+        repetitions=2,
+        repetition_ids=['first', 'second'],
+    )
+    c_nested = cirq.Circuit(cirq.measure(q1, key='direct'), outer)
+    r_sim = cirq.Simulator(seed=1).run(c_nested, repetitions=1)
+    r_zero = cirq.ZerosSampler().run(c_nested, repetitions=3)
+    assert set(r_zero.records) == set(r_sim.records)
+    for k, v in r_sim.records.items():
+        assert r_zero.records[k].shape == (3, v.shape[1], v.shape[2])
+
+    # Parameterized repetition counts resolved per sweep resolver
+    n = sympy.Symbol('n')
+    c_param = cirq.Circuit(cirq.CircuitOperation(body, repetitions=n, use_repetition_ids=False))
+    results = cirq.ZerosSampler().run_sweep(c_param, params=[{'n': 2}, {'n': 4}], repetitions=2)
+    assert [r.records['m'].shape for r in results] == [(2, 2, 1), (2, 4, 1)]
+
+    # Dynamic repeat_until has no statically fixed schema
+    c_repeat_until = cirq.Circuit(
+        cirq.CircuitOperation(
+            cirq.FrozenCircuit(cirq.X(q0), cirq.measure(q0, key='m')),
+            repeat_until=cirq.KeyCondition(cirq.MeasurementKey('m')),
+        )
+    )
+    with pytest.raises(ValueError, match='nondeterministic'):
+        cirq.ZerosSampler().run(c_repeat_until, repetitions=2)

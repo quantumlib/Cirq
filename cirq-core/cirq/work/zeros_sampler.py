@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from cirq import devices, study, work
+from cirq import devices, protocols, study, work
 
 if TYPE_CHECKING:
     import cirq
@@ -57,14 +57,30 @@ class ZerosSampler(work.Sampler, metaclass=abc.ABCMeta):
         """
         if self.device:
             self.device.validate_circuit(program)
-        shapes = self._get_measurement_shapes(program)
-        return [
-            study.ResultDict(
-                params=param_resolver,
-                records={
-                    k: np.zeros((repetitions, num_instances, len(qid_shape)), dtype=int)
-                    for k, (num_instances, qid_shape) in shapes.items()
-                },
+        if not protocols.is_parameterized(program):
+            shapes = self._get_measurement_shapes(program)
+            return [
+                study.ResultDict(
+                    params=param_resolver,
+                    records={
+                        k: np.zeros((repetitions, num_instances, len(qid_shape)), dtype=int)
+                        for k, (num_instances, qid_shape) in shapes.items()
+                    },
+                )
+                for param_resolver in study.to_resolvers(params)
+            ]
+
+        results = []
+        for param_resolver in study.to_resolvers(params):
+            resolved = protocols.resolve_parameters(program, param_resolver)
+            shapes = self._get_measurement_shapes(resolved)
+            results.append(
+                study.ResultDict(
+                    params=param_resolver,
+                    records={
+                        k: np.zeros((repetitions, num_instances, len(qid_shape)), dtype=int)
+                        for k, (num_instances, qid_shape) in shapes.items()
+                    },
+                )
             )
-            for param_resolver in study.to_resolvers(params)
-        ]
+        return results
