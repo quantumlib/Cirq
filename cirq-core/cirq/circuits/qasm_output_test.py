@@ -70,6 +70,31 @@ def test_u_gate_from_qiskit_ugate_unitary(_) -> None:
     np.testing.assert_allclose(cirq.unitary(g), u, atol=1e-7)
 
 
+@pytest.mark.parametrize('theta', [-2.0, -1.5, 0.5, 2.0, 3.5, 6.0])
+def test_u_gate_theta_period(theta: float) -> None:
+    # theta has a period of 4 half turns; shifting it by 2 negates the unitary.
+    gate = QasmUGate(theta, 0.2, 0.3)
+    th, ph, lm = np.pi * np.array([theta, 0.2, 0.3])
+    expected = np.array(
+        [
+            [np.cos(th / 2), -np.exp(1j * lm) * np.sin(th / 2)],
+            [np.exp(1j * ph) * np.sin(th / 2), np.exp(1j * (ph + lm)) * np.cos(th / 2)],
+        ]
+    )
+    np.testing.assert_allclose(cirq.unitary(gate), expected, atol=1e-8)
+    assert gate != QasmUGate(theta + 2, 0.2, 0.3)
+    assert gate == QasmUGate(theta + 4, 0.2, 0.3)
+
+
+def test_u_gate_minus_two_pi_is_not_identity() -> None:
+    gate = QasmUGate(-2, 0, 0)
+    assert gate.theta == 2
+    np.testing.assert_allclose(cirq.unitary(gate), -np.eye(2), atol=1e-8)
+    np.testing.assert_allclose(
+        cirq.unitary(cirq.ControlledGate(gate)), np.diag([1, 1, -1, -1]), atol=1e-8
+    )
+
+
 def test_u_gate_params() -> None:
     q = cirq.LineQubit(0)
     a, b, c = sympy.symbols('a b c')
