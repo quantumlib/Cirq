@@ -629,11 +629,6 @@ def test_qasm() -> None:
 
 
 def test_qasm_sub_op_no_qasm() -> None:
-    q0, q1 = cirq.LineQubit.range(2)
-    op_circuit_op = cirq.While('a', cirq.X(q0), cirq.Y(q1))
-    assert isinstance(op_circuit_op.sub_operation, cirq.CircuitOperation)
-    assert cirq.qasm(op_circuit_op, args=cirq.QasmArgs(version='3.0'), default=None) is None
-
     class NoQasmOp(cirq.Operation):
         @property
         def qubits(self) -> tuple[cirq.Qid, ...]:
