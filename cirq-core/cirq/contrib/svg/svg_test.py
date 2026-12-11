@@ -503,7 +503,9 @@ def test_svg_classical_controls_doubled_lines() -> None:
     circuit = cirq.Circuit(
         cirq.CNOT(q0, q1), cirq.measure(q0, key='m'), cirq.Z(q1).with_classical_controls('m')
     )
-    root = ET.fromstring(circuit_to_svg(circuit))
+    svg = circuit_to_svg(circuit)
+    assert _GATE_BOX_RE.findall(svg) == [('26.0', '26.0'), ('26.0', '26.0')]
+    root = ET.fromstring(svg)
     # Exclude the two crosshair lines that make up CNOT's circled-plus symbol.
     cnot_circle = root.find(f'{_SVG_NS}circle[@fill="white"]')
     assert cnot_circle is not None
@@ -534,7 +536,7 @@ def test_svg_classical_controls_doubled_lines() -> None:
     ]
     [meas_rect] = [r for r in rects if float(r['y']) + float(r['height']) / 2 == y0]
     x_meas = float(meas_rect['x']) + float(meas_rect['width']) / 2
-    x_cnot, x_ctrl = cx, texts['^'][0]
+    x_cnot, x_ctrl = cx, texts['Z'][0]
 
     assert len(horiz) + len(vert) == len(lines)
     # y1 is crossed non-interactively by measure(q0, key='m') and splits into two segments.
@@ -556,8 +558,11 @@ def test_svg_classical_controls_doubled_lines() -> None:
         x_ctrl - offset,
         x_ctrl + offset,
     ]
+    [arrow] = root.findall(f'{_SVG_NS}polygon')
+    arrow_top_y = min(float(pt.split(',')[1]) for pt in arrow.attrib['points'].split())
+    assert y0 < arrow_top_y < ym
     assert [float(a['y1']) for a in vert] == [y0, y0, y0, y1, y1]
-    assert [float(a['y2']) for a in vert] == [y1, ym, ym, ym, ym]
+    assert [float(a['y2']) for a in vert] == [y1, arrow_top_y, arrow_top_y, ym, ym]
     assert [a['stroke-width'] for a in vert] == ['3', '1', '1', '1', '1']
 
 
@@ -652,6 +657,9 @@ def _color_test_circuit() -> cirq.Circuit:
         cirq.measure(q2, key='z'),
         cirq.If('m', cirq.CNOT(q0, q1)),
         cirq.Z(q1).with_classical_controls('m'),
+        cirq.X(q0).with_classical_controls(
+            cirq.BitMaskKeyCondition('m', equal_target=True, target_value=0)
+        ),
     )
 
 
@@ -686,6 +694,8 @@ def _assert_svg_colors(root: ET.Element, *, foreground: str, fill: str) -> None:
         c.attrib['stroke'] == foreground and c.attrib['fill'] == fill for c in stroked
     )
     assert solid and all(c.attrib['fill'] == foreground for c in solid)
+    polygons = root.findall(f'{_SVG_NS}polygon')
+    assert polygons and all(el.attrib['fill'] == foreground for el in polygons)
 
 
 def test_svg_opaque_foreground_and_background_colors() -> None:
@@ -894,7 +904,6 @@ def test_svg_measurement() -> None:
         'M(X)',
         'M[tag]',
         "M('a')(While=k')",
-        '^',
     }
     assert texts['z']['font-size'] == '8px'
     assert float(texts['z']['y']) > float(texts['1:']['y'])
@@ -939,3 +948,46 @@ def test_svg_font_family() -> None:
 
     quoted = matplotlib.font_manager.FontProperties(family=['"Bad" & <Font>', 'sans-serif'])
     assert '&quot;Bad&quot; &amp; &lt;Font&gt;' in svg_module._font_family(quoted)
+
+
+def test_svg_classical_arrow_and_control_circles() -> None:
+    q0 = cirq.LineQubit(0)
+    a, b, c = sympy.symbols('a b c')
+    circuit = cirq.Circuit(
+        cirq.measure(q0, key='a'),
+        cirq.X(q0).with_classical_controls(sympy.And(sympy.Eq(a, 0), sympy.Not(b), sympy.Eq(c, 1))),
+        cirq.Z(q0).with_classical_controls(
+            cirq.BitMaskKeyCondition('b', equal_target=True, target_value=0), 'c'
+        ),
+    )
+    svg = circuit_to_svg(circuit)
+    boxes = _GATE_BOX_RE.findall(svg)
+    assert len(boxes) == 3
+    assert all(h == '26.0' for _, h in boxes)
+    assert len(re.findall(r'<polygon points="[^"]+" fill="black" />', svg)) == 1
+    assert (
+        len(
+            re.findall(
+                r'<circle[^>]*r="4\.25"[^>]*stroke="black" fill="white" stroke-width="1\.5" />', svg
+            )
+        )
+        == 3
+    )
+    assert len(re.findall(r'<circle cx="[^"]+" cy="[^"]+" r="5\.0" fill="black" />', svg)) == 2
+    assert '>^</text>' not in svg
+
+    # Arrowhead scales proportionally with resolved box size (26 px default vs explicit 40 px).
+    for rendered, expected_scale in (
+        (svg, 26.0 / 40.0),
+        (
+            tdd_to_svg(
+                circuit.to_text_diagram_drawer(transpose=False), ref_boxwidth=40, ref_boxheight=40
+            ),
+            1.0,
+        ),
+    ):
+        [arrow] = ET.fromstring(rendered).findall(f'{_SVG_NS}polygon')
+        pts = [tuple(map(float, pt.split(','))) for pt in arrow.attrib['points'].split()]
+        xs, ys = [px for px, _ in pts], [py for _, py in pts]
+        assert max(xs) - min(xs) == pytest.approx(14.0 * expected_scale)
+        assert max(ys) - min(ys) == pytest.approx(12.0 * expected_scale)
