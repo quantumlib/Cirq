@@ -43,6 +43,12 @@ _CONTROL_EXPONENT_RE = re.compile(r'[@)\]]\^')
 # Half-spacing between paired strokes of a doubled line; paired with
 # stroke-width="1" this leaves a 2 px gap so the two lines stay visually distinct.
 DOUBLED_LINE_OFFSET = 1.5
+# Clear space (px) left in a horizontal wire on each side of a vertical line
+# that crosses it without interacting.
+CROSSING_GAP = 4.0
+HORIZONTAL_LINE_STROKE_WIDTH = 1
+VERTICAL_LINE_STROKE_WIDTH = 3
+DOUBLED_VERTICAL_LINE_STROKE_WIDTH = 1
 _TRANSPARENT_VALUES = frozenset({'transparent', 'none'})
 _MIN_SEGMENT_LENGTH = 1e-9
 _METER_REF_BOX_SIZE = 40.0
@@ -337,6 +343,36 @@ def _index_cuts(
     return cuts_by_coord
 
 
+def _crossing_columns(
+    tdd: cirq.TextDiagramDrawer, y: float, x1: float, x2: float
+) -> dict[float, bool]:
+    """Finds columns where vertical lines cross a horizontal line without interacting.
+
+    A crossing at `(x, y)` is non-interacting when `(x, y)` lies strictly
+    inside both lines and the diagram has no entry at `(x, y)`. Endpoints
+    (T-junctions, moment-group corners) and cells holding any entry (control
+    dots, gate boxes, swap crosses, or empty wire symbols `''`) represent
+    interactions and are excluded.
+
+    Args:
+        tdd: The text diagram being rendered.
+        y: Raw TDD row coordinate of the horizontal line.
+        x1: One raw TDD column endpoint of the horizontal line.
+        x2: The other raw TDD column endpoint of the horizontal line.
+
+    Returns:
+        Mapping from raw TDD column coordinates to whether any crossing
+        vertical line in that column is doubled.
+    """
+    x_lo, x_hi = (x1, x2) if x1 <= x2 else (x2, x1)
+    columns: dict[float, bool] = {}
+    for vx, vy1, vy2, _, v_doubled in tdd.vertical_lines:
+        y_lo, y_hi = (vy1, vy2) if vy1 <= vy2 else (vy2, vy1)
+        if x_lo < vx < x_hi and y_lo < y < y_hi and (vx, y) not in tdd.entries:
+            columns[vx] = columns.get(vx, False) or v_doubled
+    return columns
+
+
 def _render_wire(
     start: float,
     end: float,
@@ -347,11 +383,16 @@ def _render_wire(
     strokewidth: float = 1,
     doubled: bool = False,
     cuts_by_coord: Mapping[float, Sequence[tuple[float, float]]] | None = None,
+    extra_cuts: Sequence[tuple[float, float]] = (),
 ) -> str:
     """Render an axis-aligned single or doubled wire, optionally clipped against cuts."""
     parts: list[str] = []
     for line_at in _wire_coords(at, doubled):
-        cuts = cuts_by_coord[line_at] if cuts_by_coord is not None else ()
+        cuts: Iterable[tuple[float, float]] = (
+            cuts_by_coord[line_at] if cuts_by_coord is not None else ()
+        )
+        if extra_cuts:
+            cuts = (*cuts, *extra_cuts)
         for s1, s2 in _subtract_intervals(start, end, cuts):
             x1, y1, x2, y2 = (
                 (s1, line_at, s2, line_at) if horizontal else (line_at, s1, line_at, s2)
@@ -502,6 +543,7 @@ def tdd_to_svg(
     ref_boxheight: float | None = None,
     col_padding: float = 20,
     row_padding: float = 10,
+    crossing_gap: float = CROSSING_GAP,
     *,
     qudit_rows: Collection[float] = (),
     foreground: str = 'black',
@@ -520,6 +562,9 @@ def tdd_to_svg(
             derived from the tallest boxed label plus inner box padding.
         col_padding: Horizontal space between adjacent columns.
         row_padding: Vertical space between adjacent rows.
+        crossing_gap: Clear space in px left in a horizontal line on each side
+            of a vertical line that crosses it without interacting. Pass `0`
+            to draw horizontal lines unbroken.
         qudit_rows: Row y-coordinates of non-qubit wires (dimension != 2) on
             which `(0)` controls should remain boxed text rather than open
             control circles.
@@ -533,9 +578,12 @@ def tdd_to_svg(
         An SVG string representing the diagram.
 
     Raises:
-        ValueError: If `foreground` is not a non-empty string, or `background`
-            is neither `None` nor a non-empty string.
+        ValueError: If `crossing_gap` is negative or not finite, `foreground` is
+            not a non-empty string, or `background` is neither `None` nor a
+            non-empty string.
     """
+    if not math.isfinite(crossing_gap) or crossing_gap < 0:
+        raise ValueError(f'crossing_gap must be finite and non-negative, got {crossing_gap!r}.')
     fg, bg = _normalize_colors(foreground, background)
     is_transparent = bg == 'none'
 
@@ -720,22 +768,44 @@ def tdd_to_svg(
             (
                 coord
                 for vline in tdd.vertical_lines
-                for coord in _wire_coords(col_centers[cast(int, vline.x)], vline.doubled)
+                for coord in _wire_coords(col_centers[int(vline.x)], vline.doubled)
             ),
             horizontal=False,
             rects=rect_occluders,
             circles=circle_occluders,
         )
 
+    single_half_opening = VERTICAL_LINE_STROKE_WIDTH / 2 + crossing_gap
+    doubled_half_opening = (
+        DOUBLED_LINE_OFFSET + DOUBLED_VERTICAL_LINE_STROKE_WIDTH / 2 + crossing_gap
+    )
+
     for hline in tdd.horizontal_lines:
-        x1, x2 = col_centers[cast(int, hline.x1)], col_centers[cast(int, hline.x2)]
+        x1, x2 = col_centers[int(hline.x1)], col_centers[int(hline.x2)]
         y = row_centers[yi_map[hline.y]]
+        crossing_cols = (
+            _crossing_columns(tdd, hline.y, hline.x1, hline.x2) if crossing_gap > 0 else {}
+        )
+        crossing_cuts = [
+            (cx - half, cx + half)
+            for vx, v_doubled in crossing_cols.items()
+            for cx in (col_centers[int(vx)],)
+            for half in (doubled_half_opening if v_doubled else single_half_opening,)
+        ]
         line_parts.append(
             _render_wire(
-                x1, x2, y, horizontal=True, stroke=fg, doubled=hline.doubled, cuts_by_coord=h_cuts
+                x1,
+                x2,
+                y,
+                horizontal=True,
+                stroke=fg,
+                strokewidth=HORIZONTAL_LINE_STROKE_WIDTH,
+                doubled=hline.doubled,
+                cuts_by_coord=h_cuts,
+                extra_cuts=crossing_cuts,
             )
         )
-        half = (DOUBLED_LINE_OFFSET if hline.doubled else 0.0) + 0.5
+        half = (DOUBLED_LINE_OFFSET if hline.doubled else 0.0) + HORIZONTAL_LINE_STROKE_WIDTH / 2
         extents.append((min(x1, x2), y - half, max(x1, x2), y + half))
 
     for vline in tdd.vertical_lines:
@@ -744,9 +814,9 @@ def tdd_to_svg(
         if (vline.x, yi2) in classical_arrows:
             # Stop the wire flush at the arrowhead base without inverting short segments.
             y2 = max(y1, y2 - arrow_h)
-        x = col_centers[cast(int, vline.x)]
+        x = col_centers[int(vline.x)]
         # Use stroke-width="1" for doubled lines so the paired lines stay separated by a clear gap.
-        sw = 1 if vline.doubled else 3
+        sw = DOUBLED_VERTICAL_LINE_STROKE_WIDTH if vline.doubled else VERTICAL_LINE_STROKE_WIDTH
         line_parts.append(
             _render_wire(
                 y1,
