@@ -27,7 +27,7 @@ If no monomorphism exists, it raises ValueError (so a router can fall back to a 
 
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 import networkx as nx
 
@@ -47,7 +47,7 @@ class GraphMonomorphismMapper(initial_mapper.AbstractInitialMapper):
         device_graph: nx.Graph,
         *,
         max_matches: int = 5_000,
-        timeout_steps: Optional[int] = None,
+        timeout_steps: int | None = None,
     ) -> None:
         """Initializes a GraphMonomorphismMapper.
 
@@ -61,7 +61,7 @@ class GraphMonomorphismMapper(initial_mapper.AbstractInitialMapper):
         # For placement, treat connectivity as undirected adjacency.
         # If you need strict directionality, you'd do a DiGraph monomorphism with edge constraints.
         ug = nx.Graph()
-        ug.add_nodes_from(sorted(list(device_graph.nodes(data=True))))
+        ug.add_nodes_from(sorted(device_graph.nodes(data=True)))
         ug.add_edges_from(sorted(tuple(sorted(e)) for e in device_graph.edges))
         self.device_graph = ug
 
@@ -106,7 +106,7 @@ class GraphMonomorphismMapper(initial_mapper.AbstractInitialMapper):
         """
         total_dist = 0
         total_degree = 0
-        for _, pq in logical_to_physical.items():
+        for pq in logical_to_physical.values():
             total_dist += dist_to_center.get(pq, 10**9)
             total_degree += self.device_graph.degree(pq)
         return (total_dist, -total_degree)
@@ -144,8 +144,8 @@ class GraphMonomorphismMapper(initial_mapper.AbstractInitialMapper):
         # yields mappings: big_node -> small_node.
         matcher = nx.algorithms.isomorphism.GraphMatcher(self.device_graph, circuit_g)
 
-        best_map: Optional[dict[cirq.Qid, cirq.Qid]] = None
-        best_score: Optional[tuple[int, int]] = None
+        best_map: dict[cirq.Qid, cirq.Qid] | None = None
+        best_score: tuple[int, int] | None = None
 
         steps = 0
         matches_seen = 0
