@@ -222,6 +222,7 @@ def test_with_qubits() -> None:
     op = cirq.CallFunctionOperation(cf, [y], qubit_map={q1: q7})
     resolved = cirq.resolve_parameters(op, {y: 1, theta: 0.5})
     assert cirq.decompose_once(resolved) == [cirq.X(q0), cirq.Y(q7) ** 0.5]
+    assert op.with_qubits(q8, qy).qubit_map == {q0: q8, q1: q7}
 
 
 def test_repr() -> None:

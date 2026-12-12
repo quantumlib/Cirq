@@ -769,11 +769,16 @@ class CircuitOperation(ops.Operation):
             transform = lambda q: qubit_map.get(q, q)
         else:
             raise TypeError('qubit_map must be a function or dict mapping qubits to qubits.')
+        qubits = self.circuit.all_qubits()
+        if self._are_qubits_parameterized():
+            qubits = frozenset(
+                protocols.resolve_parameters(tuple(qubits), self.param_resolver, recursive=False)
+            )
+            if any(protocols.is_parameterized(q) for q in qubits):
+                # Keep all qubit map entries if there are still unresolved VariableQids
+                qubits = qubits.union(self.qubit_map)
         new_map = {}
-        resolve_qubits = self._are_qubits_parameterized() and bool(self.param_resolver)
-        for q in self.circuit.all_qubits():
-            if resolve_qubits:
-                q = protocols.resolve_parameters(q, self.param_resolver, recursive=False)
+        for q in qubits:
             q_new = transform(self.qubit_map.get(q, q))
             if q_new != q:
                 if q_new.dimension != q.dimension:
