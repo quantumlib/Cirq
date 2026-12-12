@@ -262,8 +262,8 @@ def test_parameter_names_with_and_without_mapping() -> None:
     assert '_mapped_any_loop' not in op_mapped_qubits.__dict__
 
     var_q = cirq.ops.VariableLineQid(sympy.Symbol('v'))
-    op_var_qubits = op.with_qubit_mapping({a: var_q})
-    assert cirq.parameter_names(op_var_qubits) == {'theta', 'phi', 'v'}
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = op.with_qubit_mapping({a: var_q})
     assert cirq.parameter_names(op.with_params({theta: sympy.Symbol('x')})) == {'x', 'phi'}
     assert cirq.parameter_names(op.with_params({theta: 0.5})) == {'phi'}
     resolved = op.with_params({theta: 0.5, phi: 0.25})
@@ -1368,42 +1368,26 @@ def test_qubits_parameterized():
     copx = cirq.CircuitOperation(cirq.FrozenCircuit(cirq.X(qx)))
     assert copx._are_qubits_parameterized()
 
-    cop0_mapx = cirq.CircuitOperation(
-        cirq.FrozenCircuit(cirq.X(cirq.q(0))), qubit_map={cirq.q(0): qx}
-    )
-    assert cop0_mapx._are_qubits_parameterized()
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cirq.CircuitOperation(cirq.FrozenCircuit(cirq.X(cirq.q(0))), qubit_map={cirq.q(0): qx})
 
 
 def test_variable_qid_resolution():
     x = sympy.Symbol('x')
     y = sympy.Symbol('y')
-    z = sympy.Symbol('z')
 
     q0 = cirq.LineQubit(0)
     qx = cirq.VariableLineQid(x)
-    qz = cirq.VariableLineQid(z)
 
     x_qx = cirq.X(qx)
     x_q0 = cirq.X(q0)
 
     map_10 = {cirq.q(1): q0}
-    map_0x = {q0: qx}
-    map_x0 = {qx: q0}
-    map_03 = {q0: cirq.q(3)}
-    map_5z = {cirq.q(5): qz}
 
-    resolver_xy = cirq.ParamResolver({x: y})
-    resolver_yz = cirq.ParamResolver({y: z})
-    resolver_xz = cirq.ParamResolver({x: z})
     resolver_x3 = cirq.ParamResolver({x: 3})
 
     circuit_qx = cirq.FrozenCircuit(x_qx)
     circuit_q0 = cirq.FrozenCircuit(x_q0)
-
-    # circuit parameters are resolved via qubit_map
-    cop_qx_mapx0 = cirq.CircuitOperation(circuit_qx, qubit_map=map_x0)
-    assert not cirq.is_parameterized(cop_qx_mapx0)
-    assert cirq.parameter_names(cop_qx_mapx0) == set()
 
     # circuit is parameterized
     cop_qx_map00 = cirq.CircuitOperation(circuit_qx, qubit_map=map_10)
@@ -1423,34 +1407,16 @@ def test_variable_qid_resolution():
     assert cirq.parameter_names(cop_qx) == {'x'}
     assert resolved_cop == expected_resolved_cop
 
-    # the qubit map is parameterized, the circuit is not
-    cop_q0_map0x = cirq.CircuitOperation(circuit_q0, qubit_map=map_0x)
-    resolved_cop = cirq.resolve_parameters(cop_q0_map0x, resolver_x3)
-    expected_resolved_cop = cirq.CircuitOperation(circuit_q0, qubit_map=map_03)
-    assert cirq.is_parameterized(cop_q0_map0x)
-    assert cirq.parameter_names(cop_qx) == {'x'}
-    assert resolved_cop == expected_resolved_cop
+    # the qubit map cannot contain parameterized qubits
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cirq.CircuitOperation(circuit_qx, qubit_map={qx: q0})
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cirq.CircuitOperation(circuit_q0, qubit_map={q0: qx})
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cop_qx.with_qubits(q0)
 
-    # the circuit and the qubit map are parameterized, and the resolver has existing parameters
-    cop_qx_map5z_rxy = cirq.CircuitOperation(
-        circuit_qx, qubit_map=map_5z, param_resolver=resolver_xy
-    )
-    resolved_cop = cirq.resolve_parameters(cop_qx_map5z_rxy, resolver_yz)
-    expected_resolved_cop = cirq.CircuitOperation(
-        circuit_qx, qubit_map=map_5z, param_resolver=resolver_xz
-    )
-    assert cirq.is_parameterized(cop_qx_map5z_rxy)
-    assert cirq.parameter_names(cop_qx_map5z_rxy) == {'y', 'z'}
-    assert resolved_cop == expected_resolved_cop
-
-    # test duplicate mapping error
     q1 = cirq.LineQubit(1)
     x_q1 = cirq.X(q1)
-    circuit_q0q1_map0x = cirq.CircuitOperation(
-        cirq.FrozenCircuit(x_q0, x_q1), qubit_map={q0: q0, q1: qx}
-    )
-    with pytest.raises(ValueError, match="Collision in qubit map"):
-        _ = cirq.resolve_parameters(circuit_q0q1_map0x, cirq.ParamResolver({x: 0}))
 
     moved_cop = cirq.CircuitOperation(circuit_qx, param_resolver=resolver_x3).with_qubits(q0)
     assert moved_cop.qubits == (q0,)
