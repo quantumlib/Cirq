@@ -197,22 +197,31 @@ def test_with_qubits() -> None:
     assert moved_twice.qubit_map == {q0: q1, q1: q0}
     assert cirq.decompose_once(moved_twice) == [cirq.X(q1) ** 0.5, cirq.CNOT(q1, q0)]
 
-    x = sympy.Symbol('x')
-    qx = cirq.VariableLineQid(x)
-    op = cirq.CallFunctionOperation(cf, [0.5], qubit_map={q0: qx})
-    assert cirq.decompose_once(op) == [cirq.X(qx) ** 0.5, cirq.CNOT(qx, q1)]
-    assert cirq.parameter_names(op) == {'x'}
-    assert cirq.resolve_parameters(op, {x: 7}).qubits == (q7, q1)
+    x, y = sympy.symbols('x y')
+    qx, qy = cirq.VariableLineQid(x), cirq.VariableLineQid(y)
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cirq.CallFunctionOperation(cf, [0.5], qubit_map={q0: qx})
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = op.with_qubits(qx, q1)
 
-    c = cirq.Circuit(cirq.X(qx) ** theta)
-    cf = cirq.CircuitFunction("test_function", c, function_params=[theta])
-    op = cirq.CallFunctionOperation(cf, [0.5], qubit_map={qx: q1})
-    assert cirq.decompose_once(op) == [cirq.X(q1) ** 0.5]
+    c = cirq.Circuit(cirq.X(q0), cirq.Y(qx) ** theta)
+    cf = cirq.CircuitFunction("test_function", c, function_params=[x])
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cirq.CallFunctionOperation(cf, [1], qubit_map={qx: q7})
+    with pytest.raises(ValueError, match='cannot contain parameterized qubits'):
+        _ = cirq.CallFunctionOperation(cf, [y]).with_qubits(q0, q7)
 
-    cf = cirq.CircuitFunction("test_function", cirq.Circuit(cirq.X(qx)), function_params=[x])
-    op = cirq.CallFunctionOperation(cf, [sympy.Symbol('y')]).with_qubits(q7)
-    assert cirq.decompose_once(op) == [cirq.X(q7)]
-    assert not cirq.is_parameterized(op)
+    # Resolved qubits can be remapped, and unresolved qubits can be left in place.
+    moved = cirq.CallFunctionOperation(cf, [1]).with_qubits(q0, q7)
+    assert moved.qubit_map == {q1: q7}
+    assert cirq.decompose_once(moved) == [cirq.X(q0), cirq.Y(q7) ** theta]
+    moved = cirq.CallFunctionOperation(cf, [y]).with_qubits(q8, qy)
+    assert cirq.decompose_once(moved) == [cirq.X(q8), cirq.Y(qy) ** theta]
+
+    # A qubit that resolves to a key of the qubit map is remapped.
+    op = cirq.CallFunctionOperation(cf, [y], qubit_map={q1: q7})
+    resolved = cirq.resolve_parameters(op, {y: 1, theta: 0.5})
+    assert cirq.decompose_once(resolved) == [cirq.X(q0), cirq.Y(q7) ** 0.5]
 
 
 def test_repr() -> None:
@@ -416,6 +425,17 @@ def test_measurement() -> None:
     with pytest.raises(ValueError, match='Mapping to invalid key'):
         _ = cirq.CallFunctionOperation(cf, [0.5], measurement_key_map={'m0': 'a:b'})
 
+    c = cirq.Circuit(cirq.measure(cirq.q(0), key='m'), cirq.X(cirq.q(0)))
+    circuit = cirq.Circuit(cirq.CallFunctionOperation(cirq.CircuitFunction("f", c), []))
+    assert not circuit.are_all_measurements_terminal()
+    assert not circuit.are_any_measurements_terminal()
+    assert not cirq.has_unitary(circuit)
+
+    c = cirq.Circuit(cirq.H(cirq.q(1)), cirq.measure(cirq.q(0), key='m'))
+    op = cirq.CallFunctionOperation(cirq.CircuitFunction("f", c), [])
+    circuit = cirq.Circuit(op, cirq.Z(cirq.q(1)))
+    assert circuit.are_all_measurements_terminal()
+
 
 def test_with_measurement_key_mapping() -> None:
     q0, q1 = cirq.LineQubit.range(2)
@@ -483,6 +503,11 @@ def test_circuit_operation_matches_simulator() -> None:
     assert cirq.measurement_key_names(repeated_circuit) == {'0:m', '0:n', '1:m', '1:n'}
     result = cirq.Simulator().run(repeated_circuit, repetitions=3)
     assert set(result.measurements) == cirq.measurement_key_names(repeated_circuit)
+
+    c = cirq.Circuit(cirq.X(q0), cirq.CNOT(q0, q1), cirq.measure(q0, q1, key='m'))
+    op = cirq.CallFunctionOperation(cirq.CircuitFunction("test_function", c), [])
+    result = cirq.CliffordSimulator().run(cirq.Circuit(op), repetitions=1)
+    assert result.measurements['m'].tolist() == [[1, 1]]
 
 
 @pytest.mark.parametrize(

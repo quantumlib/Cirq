@@ -46,6 +46,7 @@ import numpy as np
 from cirq import _compat, devices, ops, protocols, qis
 from cirq._doc import document
 from cirq.circuits._bucket_priority_queue import BucketPriorityQueue
+from cirq.circuits.call_function_operation import CallFunctionOperation
 from cirq.circuits.circuit_operation import CircuitOperation
 from cirq.circuits.insert_strategy import InsertStrategy
 from cirq.circuits.moment import Moment
@@ -864,7 +865,7 @@ class AbstractCircuit(abc.ABC):
         if not all(
             self.next_moment_operating_on(op.qubits, i + 1) is None
             for (i, op) in self.findall_operations(predicate)
-            if not isinstance(op.untagged, CircuitOperation)
+            if not isinstance(op.untagged, (CircuitOperation, CallFunctionOperation))
         ):
             return False
 
@@ -907,7 +908,7 @@ class AbstractCircuit(abc.ABC):
         if any(
             self.next_moment_operating_on(op.qubits, i + 1) is None
             for (i, op) in self.findall_operations(predicate)
-            if not isinstance(op.untagged, CircuitOperation)
+            if not isinstance(op.untagged, (CircuitOperation, CallFunctionOperation))
         ):
             return True
 

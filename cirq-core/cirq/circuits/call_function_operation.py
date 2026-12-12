@@ -70,6 +70,7 @@ class CallFunctionOperation(ops.Operation):
                 prefixed with this path.
             qubit_map: Remappings for qubits in the called circuit, keyed by the qubits the
                 call acts on once `function_args` and `param_resolver` have been applied.
+                Neither the keys nor the values may be parameterized qubits.
                 Usually populated via `with_qubits` rather than directly.
             extern_keys: The set of measurement keys defined at extern scope. The values here
                 are used by decomposition and simulation routines to cache which external
@@ -81,8 +82,8 @@ class CallFunctionOperation(ops.Operation):
         Raises:
             TypeError: If `circuit_function` is not a `CircuitFunction`.
             ValueError: If the number of `function_args` does not match the number of
-                `function_params` in `circuit_function`, or if `measurement_key_map` maps
-                to an invalid key.
+                `function_params` in `circuit_function`, if `measurement_key_map` maps
+                to an invalid key, or if `qubit_map` contains a parameterized qubit.
         """
         if not isinstance(circuit_function, CircuitFunction):
             raise TypeError(
@@ -161,6 +162,14 @@ class CallFunctionOperation(ops.Operation):
         return self._circuit_operation.qubit_map
 
     @property
+    def circuit(self) -> cirq.Circuit:
+        """The circuit this call stands for, with its arguments and mappings applied.
+
+        The circuit is built on every access and is not cached
+        """
+        return self._circuit_operation.replace().mapped_circuit()
+
+    @property
     def qubits(self) -> tuple[cirq.Qid, ...]:
         """The qubits this operation acts on after any resolution."""
         return self._circuit_operation.qubits
@@ -186,7 +195,7 @@ class CallFunctionOperation(ops.Operation):
         self, resolver: cirq.ParamResolver, recursive: bool
     ) -> CallFunctionOperation:
         return self._with_circuit_operation(
-            self._circuit_operation._resolve_parameters_(resolver, recursive)
+            self._circuit_operation.with_params(resolver.param_dict, recursive)
         )
 
     def _has_unitary_(self) -> bool:
@@ -218,7 +227,12 @@ class CallFunctionOperation(ops.Operation):
         )
 
     def _decompose_(self) -> cirq.OP_TREE:
-        return self._circuit_operation.replace().mapped_circuit()
+        return self.circuit
+
+    def _act_on_(self, sim_state: cirq.SimulationStateBase) -> bool:
+        # Make a copy to avoid caching the expanded circuit
+        protocols.act_on(self._circuit_operation.replace(), sim_state)
+        return True
 
     def _is_measurement_(self) -> bool:
         return protocols.is_measurement(self._circuit_operation)

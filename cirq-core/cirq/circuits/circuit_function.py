@@ -22,8 +22,7 @@ from typing import Any, TYPE_CHECKING
 
 import sympy
 
-from cirq import _compat, protocols, value
-from cirq.circuits.circuit import AbstractCircuit
+from cirq import _compat, circuits, protocols, value
 
 if TYPE_CHECKING:
     import cirq
@@ -45,7 +44,7 @@ class CircuitFunction(protocols.SerializableByKey):
     def __init__(
         self,
         name: str,
-        circuit: AbstractCircuit,
+        circuit: cirq.AbstractCircuit,
         function_params: Sequence[sympy.Symbol] | None = None,
     ) -> None:
         """Initializes a CircuitFunction.
@@ -67,7 +66,7 @@ class CircuitFunction(protocols.SerializableByKey):
         if not name:
             raise ValueError("Function name must be a non-empty string.")
 
-        if not isinstance(circuit, AbstractCircuit):
+        if not isinstance(circuit, circuits.AbstractCircuit):
             raise TypeError(f"Expected circuit of type AbstractCircuit, got: {type(circuit)!r}.")
 
         self._name = name
