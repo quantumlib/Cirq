@@ -90,7 +90,9 @@ class CircuitOperation(ops.Operation):
                 integer, or a SymPy expression. If SymPy, the expression must
                 resolve to an integer, or float within 0.001 of integer, at
                 runtime.
-            qubit_map: Remappings for qubits in the circuit.
+            qubit_map: Remappings for qubits in the circuit. Applied after any
+                VariableQids have been resolved. Neither the keys nor the values
+                may be parameterized qubits.
             measurement_key_map: Remappings for measurement keys in the circuit.
                 The keys and values should be unindexed (i.e. without repetition_ids).
                 The values cannot contain the `MEASUREMENT_KEY_SEPARATOR`.
@@ -127,6 +129,7 @@ class CircuitOperation(ops.Operation):
                 - Number of repetition IDs does not match repetitions
                 - Repetition IDs used with parameterized repetitions
                 - Conflicting qubit dimensions in qubit_map
+                - Parameterized qubits in qubit_map
                 - Measurement key map has invalid key names
                 - repeat_until used with other repetition controls
                 - Key(s) in repeat_until are not modified by circuit
@@ -178,11 +181,16 @@ class CircuitOperation(ops.Operation):
                 f'User provided: {self._repetitions}'
             )
 
-        # Disallow qid mapping dimension conflicts.
+        # Disallow qid mapping dimension conflicts and parameterized qubits.
         self._qubit_map = dict(qubit_map or {})
         for q, q_new in self._qubit_map.items():
             if q_new.dimension != q.dimension:
                 raise ValueError(f'Qid dimension conflict.\nFrom qid: {q}\nTo qid: {q_new}')
+            if protocols.is_parameterized(q) or protocols.is_parameterized(q_new):
+                raise ValueError(
+                    f'qubit_map cannot contain parameterized qubits, but got {q!r}: {q_new!r}. '
+                    'Resolve the qubits before remapping them.'
+                )
 
         self._measurement_key_map = dict(measurement_key_map or {})
         # Disallow mapping to keys containing the `MEASUREMENT_KEY_SEPARATOR`
@@ -286,10 +294,11 @@ class CircuitOperation(ops.Operation):
     def qubits(self) -> tuple[cirq.Qid, ...]:
         """Returns the qubits operated on by this object."""
         ordered_qubits = ops.QubitOrder.DEFAULT.order_for(self.circuit.all_qubits())
-        mapped = tuple(self.qubit_map.get(q, q) for q in ordered_qubits)
         if self._are_qubits_parameterized() and self.param_resolver:
-            return protocols.resolve_parameters(mapped, self.param_resolver)
-        return mapped
+            ordered_qubits = protocols.resolve_parameters(
+                ordered_qubits, self.param_resolver, recursive=False
+            )
+        return tuple(dict.fromkeys(self.qubit_map.get(q, q) for q in ordered_qubits))
 
     def _default_repetition_ids(self) -> list[str] | None:
         return default_repetition_ids(self.repetitions) if self.use_repetition_ids else None
@@ -366,17 +375,8 @@ class CircuitOperation(ops.Operation):
         return self._control_keys
 
     @cached_method
-    def _is_qubit_map_parameterized(self) -> bool:
-        return any(
-            protocols.is_parameterized(k) or protocols.is_parameterized(v)
-            for k, v in self.qubit_map.items()
-        )
-
-    @cached_method
     def _are_qubits_parameterized(self) -> bool:
-        return self._is_qubit_map_parameterized() or any(
-            op._are_qubits_parameterized() for op in self.circuit.all_operations()
-        )
+        return any(op._are_qubits_parameterized() for op in self.circuit.all_operations())
 
     def _is_parameterized_(self) -> bool:
         return any(self._parameter_name_sets())
@@ -397,35 +397,29 @@ class CircuitOperation(ops.Operation):
             yield protocols.parameter_names(self.circuit)
         else:
             yield protocols.parameter_names(self._mapped_any_loop)
-        # get variable qubits that are in the map but not circuit
-        mapped_qubits = self.qubit_map.keys() - self.circuit.all_qubits()
-        for k in mapped_qubits:
-            yield protocols.parameter_names((k, self.qubit_map[k]))
 
     def _mapping_preserves_parameter_names(self) -> bool:
         """Returns whether `_mapped_any_loop` has the same parameter names as `self.circuit`.
 
-        Measurement key mappings never change parameter names. Parameter resolution can, a
-        parameterized qubit map can introduce or replace variable qubits, and inverting the
-        subcircuit for negative repetitions is not guaranteed to preserve them.
+        Measurement key and qubit mappings never change parameter names. Parameter resolution
+        can, and inverting the subcircuit for negative repetitions is not guaranteed to preserve
+        them.
         """
-        return (
-            not self.param_resolver
-            and not self._is_qubit_map_parameterized()
-            and not (isinstance(self.repetitions, INT_CLASSES) and self.repetitions < 0)
+        return not self.param_resolver and not (
+            isinstance(self.repetitions, INT_CLASSES) and self.repetitions < 0
         )
 
     @cached_property
     def _mapped_any_loop(self) -> cirq.Circuit:
         circuit = self.circuit.unfreeze()
-        if self.qubit_map:
-            circuit = circuit.transform_qubits(lambda q: self.qubit_map.get(q, q))
         if isinstance(self.repetitions, INT_CLASSES) and self.repetitions < 0:
             circuit = circuit**-1
         if self.measurement_key_map:
             circuit = protocols.with_measurement_key_mapping(circuit, self.measurement_key_map)
         if self.param_resolver:
             circuit = protocols.resolve_parameters(circuit, self.param_resolver, recursive=False)
+        if self.qubit_map:
+            circuit = circuit.transform_qubits(lambda q: self.qubit_map.get(q, q))
         return circuit.unfreeze(copy=False)
 
     def _mapped_single_loop(self, repetition_id: str | None = None) -> cirq.Circuit:
@@ -775,7 +769,10 @@ class CircuitOperation(ops.Operation):
         else:
             raise TypeError('qubit_map must be a function or dict mapping qubits to qubits.')
         new_map = {}
+        resolve_qubits = self._are_qubits_parameterized() and bool(self.param_resolver)
         for q in self.circuit.all_qubits():
+            if resolve_qubits:
+                q = protocols.resolve_parameters(q, self.param_resolver, recursive=False)
             q_new = transform(self.qubit_map.get(q, q))
             if q_new != q:
                 if q_new.dimension != q.dimension:
@@ -804,7 +801,7 @@ class CircuitOperation(ops.Operation):
             ValueError: `new_qubits` has a different number of qubits than
                 this operation.
         """
-        expected = protocols.num_qubits(self.circuit)
+        expected = len(self.qubits)
         if len(new_qubits) != expected:
             raise ValueError(f'Expected {expected} qubits, got {len(new_qubits)}.')
         return self.with_qubit_mapping(dict(zip(self.qubits, new_qubits)))
@@ -895,17 +892,4 @@ class CircuitOperation(ops.Operation):
         # avoid unnecessary copy when self.repetitions is resolved as is
         if resolved_repetitions is not self.repetitions:
             resolved = resolved.replace(repetitions=resolved_repetitions)
-        if self._is_qubit_map_parameterized():
-            new_qubit_map = {
-                protocols.resolve_parameters(k, resolver, recursive): protocols.resolve_parameters(
-                    v, resolver, recursive
-                )
-                for k, v in self.qubit_map.items()
-            }
-            resolved = resolved.replace(qubit_map=new_qubit_map)
-            if len(set(resolved.qubits)) != len(set(self.qubits)):
-                raise ValueError(
-                    f'Collision in qubit map composition. Original map:\n{self.qubit_map}'
-                    f'\nMap after changes: {resolved.qubit_map}'
-                )
         return resolved
