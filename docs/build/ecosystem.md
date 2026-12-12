@@ -40,6 +40,7 @@ The following document provides an ecosystem overview of various open-source too
 |[Superstaq](https://github.com/Infleqtion/client-superstaq/tree/main)|Infleqtion|An SDK that optimizes the execution of quantum programs by tailoring to underlying hardware primitives|
 |[tket](https://docs.quantinuum.com/tket/index.html)|Quantinuum|A platform-agnostic SDK for circuit optimization, compilation and noise mitigation|
 |[XACC](https://github.com/ORNL-QCI/xacc)|Oak Ridge National Labs|Extensible compilation framework using a novel, polymorphic quantum intermediate representation|
+|[ZNEPro](https://github.com/Znepro/znepro-python)|ZNEPro|Python SDK (`pip install "znepro[cirq]"`) providing single-run (`lambda = 1`, zero extra QPU shots) expectation-value error mitigation for `cirq.Circuit` and `cirq.Result` workflows across Cirq simulators and hardware targets.|
 
 ## Quantum computing cloud services
 
