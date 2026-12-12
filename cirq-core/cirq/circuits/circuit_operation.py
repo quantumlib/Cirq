@@ -760,7 +760,8 @@ class CircuitOperation(ops.Operation):
             TypeError: qubit_map was not a function or dict mapping qubits to
                 qubits.
             ValueError: The new operation has a different number of qubits than
-                this operation.
+                this operation, or the mapping moves an unresolved VariableQid
+                or maps a qubit onto one.
         """
         if callable(qubit_map):
             transform = qubit_map
@@ -799,7 +800,8 @@ class CircuitOperation(ops.Operation):
 
         Raises:
             ValueError: `new_qubits` has a different number of qubits than
-                this operation.
+                this operation, or it moves an unresolved VariableQid or maps
+                a qubit onto one.
         """
         expected = len(self.qubits)
         if len(new_qubits) != expected:

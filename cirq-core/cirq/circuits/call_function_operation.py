@@ -36,8 +36,9 @@ class CallFunctionOperation(ops.Operation):
 
     The operation stands in for the circuit obtained by substituting
     `function_args` for the `function_params` of the `CircuitFunction`. That
-    circuit is only built when the operation is decomposed, so many calls can
-    share one `CircuitFunction` without copying it.
+    circuit is never stored: it is rebuilt each time it is needed (for example
+    to decompose or simulate the operation), so many calls can share one
+    `CircuitFunction` without each holding a copy of it.
 
     This operation functions similarly to a CircuitOperation and supports much
     of the same capabilities: an internal param resolver, a measurement key map,
@@ -83,7 +84,8 @@ class CallFunctionOperation(ops.Operation):
             TypeError: If `circuit_function` is not a `CircuitFunction`.
             ValueError: If the number of `function_args` does not match the number of
                 `function_params` in `circuit_function`, if `measurement_key_map` maps
-                to an invalid key, or if `qubit_map` contains a parameterized qubit.
+                to an invalid key, or if `qubit_map` contains a parameterized qubit or
+                maps between qubits of different dimensions.
         """
         if not isinstance(circuit_function, CircuitFunction):
             raise TypeError(
@@ -130,7 +132,8 @@ class CallFunctionOperation(ops.Operation):
     def function_args(self) -> tuple[cirq.TParamVal, ...]:
         """The arguments bound to `circuit_function.function_params`, after any resolution.
 
-        Any unused args of the CircuitFunction are dropped.
+        An argument whose parameter does not appear in the circuit is not stored;
+        its entry here is the parameter's own symbol.
         """
         resolver = self._circuit_operation.param_resolver
         return tuple(
@@ -165,7 +168,7 @@ class CallFunctionOperation(ops.Operation):
     def circuit(self) -> cirq.Circuit:
         """The circuit this call stands for, with its arguments and mappings applied.
 
-        The circuit is built on every access and is not cached
+        The circuit is built on every access and is not cached.
         """
         return self._circuit_operation.replace().mapped_circuit()
 
@@ -175,6 +178,20 @@ class CallFunctionOperation(ops.Operation):
         return self._circuit_operation.qubits
 
     def with_qubits(self, *new_qubits: cirq.Qid) -> CallFunctionOperation:
+        """Returns a copy of this operation with an updated qubit mapping.
+
+        Args:
+            *new_qubits: A list of qubits to target, matched in order to
+                `self.qubits`.
+
+        Returns:
+            A copy of this operation targeting `new_qubits`.
+
+        Raises:
+            ValueError: `new_qubits` has a different number of qubits than
+                this operation, or it moves an unresolved VariableQid or maps
+                a qubit onto one.
+        """
         current = self.qubits
         if tuple(new_qubits) == current:
             return self

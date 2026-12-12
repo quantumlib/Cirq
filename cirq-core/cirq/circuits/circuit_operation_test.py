@@ -1425,5 +1425,6 @@ def test_variable_qid_resolution():
     cop = cirq.CircuitOperation(circuit_qx, param_resolver={x: y, y: 3})
     assert cop.qubits == (cirq.VariableLineQid(y),)
 
-    merged_cop = cirq.CircuitOperation(cirq.FrozenCircuit(x_q0, x_q1), qubit_map={q1: q0})
+    merged_circuit = cirq.FrozenCircuit(cirq.Moment(x_q0), cirq.Moment(x_q1))
+    merged_cop = cirq.CircuitOperation(merged_circuit, qubit_map={q1: q0})
     assert merged_cop.qubits == (q0,)
