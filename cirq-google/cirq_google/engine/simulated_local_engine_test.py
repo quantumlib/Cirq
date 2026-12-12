@@ -115,7 +115,7 @@ def test_get_programs():
 
     assert engine.get_program('prog1') == program1
 
-    with pytest.raises(KeyError, match='does not exis'):
+    with pytest.raises(KeyError, match='does not exist'):
         _ = engine.get_program('yoyo')
 
     assert set(engine.list_programs()) == {program1, program2}

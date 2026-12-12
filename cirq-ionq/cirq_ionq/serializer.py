@@ -336,7 +336,7 @@ class Serializer:
         PAULIS = {0: "I", 1: "X", 2: "Y", 3: "Z"}
         # Cirq uses big-endian ordering while IonQ API uses little-endian ordering.
         big_endian_pauli_string = ''.join(
-            [PAULIS[pindex] for pindex in gate.dense_pauli_string.pauli_mask]
+            PAULIS[pindex] for pindex in gate.dense_pauli_string.pauli_mask
         )
         little_endian_pauli_string = big_endian_pauli_string[::-1]
         pauli_string_coefficient = gate.dense_pauli_string.coefficient
@@ -388,7 +388,7 @@ class Serializer:
         key = cirq.measurement_key_name(gate)
         if chr(31) in key or chr(30) in key:
             raise ValueError(
-                'Measurement gates for IonQ API cannot have a key with a ascii unit'
+                'Measurement gates for IonQ API cannot have a key with an ascii unit '
                 f'or record separator in it. Key was {key}'
             )
         return {'gate': 'meas', 'key': key, 'targets': ','.join(str(t) for t in targets)}

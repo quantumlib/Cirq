@@ -102,7 +102,7 @@ def decompose_cphase_into_two_fsim(
     qubits: Sequence[cirq.Qid] | None = None,
     atol: float = 1e-8,
 ) -> Sequence[cirq.Operation]:
-    """Decomposes CZPowGate into two FSimGates.
+    r"""Decomposes CZPowGate into two FSimGates.
 
     This function implements the decomposition described in section VII F I
     of https://arxiv.org/abs/1910.11333.
@@ -111,14 +111,16 @@ def decompose_cphase_into_two_fsim(
     rotations. It is feasible if and only if one of the following conditions
     is met:
 
-        |sin(θ)| <= |sin(δ/4)| <= |sin(φ/2)|
-        |sin(φ/2)| <= |sin(δ/4)| <= |sin(θ)|
+    $$
+    |\sin(\theta)| \le |\sin(\delta/4)| \le |\sin(\phi/2)|
+    $$
 
-    where:
+    $$
+    |\sin(\phi/2)| \le |\sin(\delta/4)| \le |\sin(\theta)|
+    $$
 
-         θ = fsim_gate.theta,
-         φ = fsim_gate.phi,
-         δ = -π * cphase_gate.exponent.
+    where $\theta$ is `fsim_gate.theta`, $\phi$ is `fsim_gate.phi`, and
+    $\delta$ is $-\pi$ times `cphase_gate.exponent`.
 
     Note that the gate parameterizations are non-injective. For the
     decomposition to be feasible it is sufficient that one of the

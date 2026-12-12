@@ -432,7 +432,7 @@ class Moment:
         if not self.operations:
             return 'cirq.Moment()'
 
-        block = '\n'.join([repr(op) + ',' for op in self.operations])
+        block = '\n'.join(repr(op) + ',' for op in self.operations)
         indented = '    ' + '\n    '.join(block.split('\n'))
 
         return f'cirq.Moment(\n{indented}\n)'

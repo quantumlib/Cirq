@@ -451,7 +451,7 @@ def _get_mock_readout_calibration(qa_0=90, qa_1=10, qb_0=91, qb_1=9):
     # with two <Z> measurements
     q1_ro = np.array([0] * qa_0 + [1] * qa_1)
     q2_ro = np.array([0] * qb_0 + [1] * qb_1)
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     rs.shuffle(q1_ro)
     rs.shuffle(q2_ro)
     ro_bitstrings = np.vstack((q1_ro, q2_ro)).T

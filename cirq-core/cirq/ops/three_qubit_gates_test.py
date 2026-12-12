@@ -164,6 +164,13 @@ def test_unitary() -> None:
     )
 
 
+def test_all_permutations_three_qubit_diagonal() -> None:
+    qubits = cirq.LineQubit.range(3)
+    gate = cirq.ThreeQubitDiagonalGate([2, 3, 5, 7, 11, 13, 17, 19])
+    for qubit_list in itertools.permutations(qubits):
+        cirq.testing.assert_decompose_is_consistent_with_unitary(gate(*qubit_list))
+
+
 def test_str() -> None:
     assert str(cirq.CCX) == 'TOFFOLI'
     assert str(cirq.TOFFOLI) == 'TOFFOLI'

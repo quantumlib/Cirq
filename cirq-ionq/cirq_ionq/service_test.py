@@ -29,9 +29,13 @@ import cirq_ionq as ionq
 
 
 @pytest.mark.parametrize(
-    'target,expected_results', [('qpu', [[0], [1], [1], [1]]), ('simulator', [[1], [0], [1], [1]])]
+    'target,results,expected_results',
+    [
+        ('qpu', {'0': '0.25', '1': '0.75'}, [[0], [1], [1], [1]]),
+        ('simulator', {'0': '0', '1': '1'}, [[1], [1], [1], [1]]),
+    ],
 )
-def test_service_run(target, expected_results):
+def test_service_run(target, results, expected_results):
     service = ionq.Service(remote_host='http://example.com', api_key='key')
     mock_client = mock.MagicMock()
     mock_client.create_job.return_value = {'id': 'job_id', 'status': 'ready'}
@@ -43,7 +47,7 @@ def test_service_run(target, expected_results):
         'metadata': {'shots': '4', 'measurement0': f'a{chr(31)}0'},
         'stats': {'qubits': '1'},
     }
-    mock_client.get_results.return_value = {'0': '0.25', '1': '0.75'}
+    mock_client.get_results.return_value = results
     service._client = mock_client
 
     a = sympy.Symbol('a')
@@ -65,13 +69,13 @@ def test_service_run(target, expected_results):
 
 
 @pytest.mark.parametrize(
-    'target,expected_results1,expected_results2',
+    'target,results_a,expected_results1,expected_results2',
     [
-        ('qpu', [[0], [1], [1], [1]], [[1], [1], [1], [1]]),
-        ('simulator', [[1], [0], [1], [1]], [[1], [1], [1], [1]]),
+        ('qpu', {'0': '0.25', '1': '0.75'}, [[0], [1], [1], [1]], [[1], [1], [1], [1]]),
+        ('simulator', {'0': '1', '1': '0'}, [[0], [0], [0], [0]], [[1], [1], [1], [1]]),
     ],
 )
-def test_service_run_batch(target, expected_results1, expected_results2):
+def test_service_run_batch(target, results_a, expected_results1, expected_results2):
     service = ionq.Service(remote_host='http://example.com', api_key='key')
     mock_client = mock.MagicMock()
     mock_client.create_job.return_value = {'id': 'job_id', 'status': 'ready'}
@@ -89,10 +93,7 @@ def test_service_run_batch(target, expected_results1, expected_results2):
         },
         'stats': {'qubits': '1'},
     }
-    mock_client.get_results.return_value = {
-        "xxx": {'0': '0.25', '1': '0.75'},
-        "yyy": {'0': '0', '1': '1'},
-    }
+    mock_client.get_results.return_value = {"xxx": results_a, "yyy": {'0': '0', '1': '1'}}
     service._client = mock_client
 
     a = sympy.Symbol('a')
@@ -401,6 +402,17 @@ def test_service_run_seed():
         mock_simulator_result.to_cirq_result.assert_called_once()
         kwargs = mock_simulator_result.to_cirq_result.call_args[1]
         assert kwargs['seed'] == 123
+
+        service.sampler(target='simulator', seed=456).run(circuit, repetitions=1)
+        kwargs = mock_simulator_result.to_cirq_result.call_args[1]
+        assert kwargs['seed'] == 456
+
+    # The same holds for service.run_batch
+    with mock.patch.object(service, 'create_batch_job', return_value=mock_job):
+        service.run_batch([circuit], repetitions=1, target='simulator', seed=789)
+
+        kwargs = mock_simulator_result.to_cirq_result.call_args[1]
+        assert kwargs['seed'] == 789
 
 
 def test_service_run_returns_list_defensive():

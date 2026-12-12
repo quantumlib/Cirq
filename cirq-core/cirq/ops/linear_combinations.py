@@ -47,18 +47,20 @@ document(
 
 
 class LinearCombinationOfGates(value.LinearDict[raw_types.Gate]):
-    """Represents linear operator defined by a linear combination of gates.
+    r"""Represents linear operator defined by a linear combination of gates.
 
-    Suppose G1, G2, ..., Gn are gates and b1, b2, ..., bn are complex
+    Suppose $G_1, G_2, \ldots, G_n$ are gates and $b_1, b_2, \ldots, b_n$ are complex
     numbers. Then
 
         LinearCombinationOfGates({G1: b1, G2: b2, ..., Gn: bn})
 
     represents the linear operator
 
-        A = b1 G1 + b2 G2 + ... + bn Gn
+    $$
+    A = b_1 G_1 + b_2 G_2 + \cdots + b_n G_n
+    $$
 
-    Note that A may not be unitary or even normal.
+    Note that $A$ may not be unitary or even normal.
 
     Rather than creating LinearCombinationOfGates instance explicitly, one may
     use overloaded arithmetic operators. For example,
@@ -186,11 +188,12 @@ class LinearCombinationOfGates(value.LinearDict[raw_types.Gate]):
 
 
 class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
-    """Represents operator defined by linear combination of gate operations.
+    r"""Represents operator defined by linear combination of gate operations.
 
-    If G1, ..., Gn are gate operations, {q1_1, ..., q1_k1}, {q2_1, ..., q2_k2},
-    ..., {qn_1, ..., qn_kn} are (not necessarily disjoint) sets of qubits and
-    b1, b2, ..., bn are complex numbers, then
+    If $G_1, \ldots, G_n$ are gate operations,
+    $\{q_{1,1}, \ldots, q_{1,k_1}\}$, $\{q_{2,1}, \ldots, q_{2,k_2}\}$, $\ldots$,
+    $\{q_{n,1}, \ldots, q_{n,k_n}\}$ are (not necessarily disjoint) sets of qubits
+    and $b_1, b_2, \ldots, b_n$ are complex numbers, then
 
         LinearCombinationOfOperations({
             G1(q1_1, ..., q1_k1): b1,
@@ -200,13 +203,15 @@ class LinearCombinationOfOperations(value.LinearDict[raw_types.Operation]):
 
     represents the linear operator
 
-        A = b1 G1(q1_1, ..., q1_k1) +
-          + b2 G2(q2_1, ..., q2_k2) +
-          + ... +
-          + bn Gn(qn_1, ..., qn_kn)
+    $$
+    A = b_1 G_1(q_{1,1}, \ldots, q_{1,k_1}) +
+      b_2 G_2(q_{2,1}, \ldots, q_{2,k_2}) +
+      \cdots +
+      b_n G_n(q_{n,1}, \ldots, q_{n,k_n})
+    $$
 
     where in each term qubits not explicitly listed are assumed to be acted on
-    by the identity operator. Note that A may not be unitary or even normal.
+    by the identity operator. Note that $A$ may not be unitary or even normal.
     """
 
     def __init__(self, terms: Mapping[raw_types.Operation, cirq.TParamValComplex]) -> None:

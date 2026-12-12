@@ -498,6 +498,28 @@ def test_U_gate_too_much_params_error() -> None:
         parser.parse(qasm)
 
 
+def test_gphase_gate() -> None:
+    qasm = textwrap.dedent("""\
+        OPENQASM 2.0;
+        include "qelib1.inc";
+        qreg q[1];
+        x q[0];
+        gphase(pi/4);
+    """)
+
+    parser = QasmParser()
+
+    q0 = cirq.NamedQubit('q_0')
+
+    expected_circuit = cirq.Circuit(cirq.X(q0), cirq.global_phase_operation(np.exp(1j * np.pi / 4)))
+
+    parsed_qasm = parser.parse(qasm)
+
+    assert parsed_qasm.supportedFormat
+    assert parsed_qasm.qelib1Include
+    ct.assert_same_circuits(parsed_qasm.circuit, expected_circuit)
+
+
 @pytest.mark.parametrize(
     'expr',
     [

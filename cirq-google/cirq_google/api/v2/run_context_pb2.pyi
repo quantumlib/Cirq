@@ -598,7 +598,7 @@ class Linspace(_message.Message):
     """A range of evenly-spaced values.
 
     Example: if the first_point is 1.0, the last_point is 2.0 ,
-    and the num_points is 5, thi corresponds to the points
+    and the num_points is 5, this corresponds to the points
       1.0, 1.25, 1.5, 1.75, 2.0
     """
 

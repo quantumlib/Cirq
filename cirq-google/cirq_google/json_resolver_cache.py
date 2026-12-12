@@ -30,10 +30,10 @@ if TYPE_CHECKING:
 
 @functools.lru_cache()
 def _class_resolver_dictionary() -> dict[str, ObjectFactory]:
-    def _old_xmon(*args, **kwargs):
+    def _old_xmon(*args, **kwargs):  # pragma: no cover
         d_type = kwargs['constant']
         warnings.warn(
-            f'Attempted to json load a {d_type} Device.'
+            f'Attempted to json load a {d_type} Device. '
             'These devices were removed in Cirq v0.15 and are no '
             'longer supported. Please update device usage to a '
             'supported device or downgrade your Cirq installation.'

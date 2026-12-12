@@ -167,7 +167,7 @@ def test_operation_at() -> None:
     # No operation on that qubit
     assert cirq.Moment().operation_at(a) is None
 
-    # One Operation on the quibt
+    # One Operation on the qubit
     assert cirq.Moment([cirq.X(a)]).operation_at(a) == cirq.X(a)
 
     # Multiple Operations on the qubits

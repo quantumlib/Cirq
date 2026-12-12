@@ -347,7 +347,7 @@ def arg_from_proto(
         `required_arg_name` was set to `None`.
 
     Raises:
-        ValueError: If the arg protohas a value of an unrecognized type or is
+        ValueError: If the arg proto has a value of an unrecognized type or is
             missing a required arg name.
     """
 

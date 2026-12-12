@@ -27,7 +27,7 @@ class BatchProgram(_message.Message):
     as one QuantumProgram within Quantum Engine.
 
     Note: Batching is done on a best-effort basis.
-    Circuits will be be bundled together, but the size
+    Circuits will be bundled together, but the size
     of the total batch and different hardware constraints may
     cause the programs to be executed separately on the hardware.
     """

@@ -702,7 +702,7 @@ def test_serialize_deserialize_circuit_with_tokens():
     op_q1_tag2.qubit_constant_index.append(3)
     op_q1_tag2.tag_indices.append(4)
 
-    # Test repeated tag uses existing constant entey
+    # Test repeated tag uses existing constant entry
     op_q0_tag2 = v2.program_pb2.Operation()
     op_q0_tag2.xpowgate.exponent.float_value = 1.0
     op_q0_tag2.qubit_constant_index.append(0)

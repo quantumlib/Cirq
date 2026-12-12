@@ -37,7 +37,7 @@ class SupportsPauliExpansion(Protocol):
 
         Returns:
             Linear dict keyed by name of Pauli basis element. The names
-            consist of n captal letters from the set 'I', 'X', 'Y', 'Z'
+            consist of n capital letters from the set 'I', 'X', 'Y', 'Z'
             where n is the number of qubits. For example, 'II', 'IX' and
             'XY' are valid Pauli names in the two-qubit case.
         """

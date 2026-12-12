@@ -277,11 +277,14 @@ def kak_vector_to_unitary(vector: np.ndarray) -> np.ndarray:
 def unitary_entanglement_fidelity(U_actual: np.ndarray, U_ideal: np.ndarray) -> np.ndarray:
     r"""Entanglement fidelity between two unitaries.
 
-    For unitary matrices, this is related to the average unitary fidelity F
+    For unitary matrices, this is related to the average unitary fidelity $F$
     as
 
-    :math:`F = \frac{F_e d + 1}{d + 1}`
-    where d is the matrix dimension.
+    $$
+    F = \frac{F_e d + 1}{d + 1}
+    $$
+
+    where $d$ is the matrix dimension.
 
     Args:
         U_actual : Matrix whose fidelity to U_ideal will be computed. This may

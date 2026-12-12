@@ -32,7 +32,7 @@ from cirq import __version__ as cirq_version
 from cirq_ionq import ionq_exceptions
 
 # https://support.cloudflare.com/hc/en-us/articles/115003014512-4xx-Client-Error
-# "Cloudflare will generate and serve a 409 response for a Error 1001: DNS Resolution Error."
+# "Cloudflare will generate and serve a 409 response for an Error 1001: DNS Resolution Error."
 # We may want to condition on the body as well, to allow for some GET requests to return 409 in
 # the future.
 RETRIABLE_FOR_GETS = {requests.codes.conflict}

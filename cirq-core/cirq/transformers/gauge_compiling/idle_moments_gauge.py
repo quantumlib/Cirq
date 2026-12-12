@@ -97,7 +97,7 @@ class IdleMomentsGauge:
 
     This transformer identifies sequences of consecutive idle moments on a single qubit
     that meet a `min_length` threshold. For each such sequence, it inserts a randomly
-    selected gate `G` from `gauges` at the start of the idle period and its inverse `G^-1`
+    selected gate $G$ from `gauges` at the start of the idle period and its inverse $G^{-1}$
     at the end. This ensures the logical circuit behavior remains unchanged ($G \cdot G^{-1} = I$).
 
     The primary goal is to introduce specific structure into idle periods, which is

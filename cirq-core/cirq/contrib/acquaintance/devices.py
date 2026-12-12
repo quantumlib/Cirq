@@ -38,7 +38,7 @@ class AcquaintanceDevice(devices.Device, metaclass=abc.ABCMeta):
         ):
             raise ValueError(
                 f'not (isinstance({operation!r}, {ops.Operation!r}) and '
-                f'ininstance({operation!r}.gate, {self.gate_types!r})'
+                f'isinstance({operation!r}.gate, {self.gate_types!r})'
             )
 
 

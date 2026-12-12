@@ -21,21 +21,27 @@ Quantum Computing", Murali et al.). An arbitrary two-qubit unitary $U_t$ is
 decomposed into a template of `i` layers of a fixed hardware two-qubit "base"
 gate sandwiched between parameterized single-qubit U3 gates:
 
-    $$k_i \cdot G \cdot k_{i-1} \cdot \ldots \cdot G \cdot k_0 \approx U_t$$
+$$
+k_i \cdot G \cdot k_{i-1} \cdot \ldots \cdot G \cdot k_0 \approx U_t
+$$
 
 where $G$ is the base gate and each $k_j = U3 \otimes U3$ is a pair of
 single-qubit gates whose rotation angles ($6 (i + 1)$ real parameters in
 total) are treated as continuous optimization variables. A BFGS numerical
 optimizer maximizes the decomposition fidelity
 
-    $$F_d = |\mathrm{Tr}(U_d^\dagger U_t)| / \dim(U_t)$$
+$$
+F_d = |\mathrm{Tr}(U_d^\dagger U_t)| / \dim(U_t)
+$$
 
 between the target unitary $U_t$ and the unitary $U_d$ realized by the
 template. The number of layers is grown from 1 until a target fidelity is
 met. Optionally, given hardware error rates for the base gate(s), the
 compiler instead maximizes the overall fidelity
 
-    $$F_u = F_d \cdot F_h, \qquad F_h = \prod_g (1 - p_g)$$
+$$
+F_u = F_d \cdot F_h, \qquad F_h = \prod_g (1 - p_g)
+$$
 
 where the product in $F_h$ runs over all gates $g$ in the decomposition and
 $p_g$ is the error rate of gate $g$. This enables noise-adaptive approximate
@@ -68,8 +74,10 @@ class TwoQubitNumericalCompilationResult(NamedTuple):
 
     This object encodes the relationship between 4x4 unitary operators
 
-        $$U_{target} \approx k_i \cdot U_{base} \cdot k_{i-1} \cdot \ldots
-            \cdot k_1 \cdot U_{base} \cdot k_0$$
+    $$
+    U_{target} \approx k_i \cdot U_{base} \cdot k_{i-1} \cdot \ldots
+        \cdot k_1 \cdot U_{base} \cdot k_0
+    $$
 
     where $U_{target}, U_{base}$ are 2-local and $k_j$ are 1-local. Equality
     holds up to a global phase within `decomposition_fidelity`.
@@ -379,8 +387,7 @@ def two_qubit_gate_numerical_compilation(
             returned decomposition meets it. Should be a float slightly below
             1, e.g. 1 - 1e-8 (the default) for exact compilation or 0.99 for
             approximate. Required when hardware error rates are given: the
-            threshold then applies to the overall fidelity $F_u = F_d \cdot
-            F_h$.
+            threshold then applies to the overall fidelity $F_u = F_d \cdot F_h$.
         max_layers: Maximum number of base gate applications allowed.
         base_gate_error_rates: Optional hardware error rate of each base gate,
             one per entry of `base_gates`. When error rates are given, the

@@ -22,7 +22,7 @@ import {StateVector} from './components/state_vector';
 import {Group, Vector3} from 'three';
 
 /**
- * Class bringinging together the individual components like the
+ * Class bringing together the individual components like the
  * Sphere, Axes, Meridians, and Text into the overall visualization
  * of the Bloch sphere.
  */

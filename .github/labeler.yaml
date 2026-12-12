@@ -105,6 +105,11 @@ area/contrib:
       - any-glob-to-any-file:
           - 'cirq-core/cirq/contrib/**'
 
+area/contrib/quirk:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'cirq-core/cirq/contrib/quirk/**'
+
 area/devices:
   - changed-files:
       - any-glob-to-any-file:
@@ -137,6 +142,11 @@ area/interop:
   - changed-files:
       - any-glob-to-any-file:
           - 'cirq-core/cirq/interop/**'
+
+area/latex:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'cirq-core/cirq/contrib/quantikz/**'
 
 area/linalg:
   - changed-files:
@@ -220,6 +230,11 @@ area/simulation:
               - 'docs/simulate/**'
           - all-globs-to-all-files:
               - '!check/**'
+
+area/svg:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'cirq-core/cirq/contrib/svg/**'
 
 area/tags:
   - changed-files:

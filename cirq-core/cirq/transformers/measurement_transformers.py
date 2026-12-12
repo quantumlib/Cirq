@@ -465,7 +465,7 @@ class _ModAdd(ops.ArithmeticGate):
 
     Operates on two qudits by modular addition:
 
-    |a,b> -> |a,a+b mod d>"""
+    |a,b⟩ -> |a,a+b mod d⟩"""
 
     def __init__(self, dimension: int):
         self._dimension = dimension

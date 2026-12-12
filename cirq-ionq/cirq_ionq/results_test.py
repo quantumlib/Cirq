@@ -272,10 +272,10 @@ def test_simulator_result_bad_measurement_key():
 
 def test_simulator_result_to_cirq_result():
     result = ionq.SimulatorResult(
-        {0b00: 0.25, 0b01: 0.75}, num_qubits=2, measurement_dict={'x': [0, 1]}, repetitions=3
+        {0b01: 1.0}, num_qubits=2, measurement_dict={'x': [0, 1]}, repetitions=3
     )
     assert result.to_cirq_result(seed=2) == cirq.ResultDict(
-        params=cirq.ParamResolver({}), measurements={'x': np.array([[0, 1], [0, 0], [0, 1]])}
+        params=cirq.ParamResolver({}), measurements={'x': np.array([[0, 1], [0, 1], [0, 1]])}
     )
     assert result.to_cirq_result(seed=3) == cirq.ResultDict(
         params=cirq.ParamResolver({}), measurements={'x': np.array([[0, 1], [0, 1], [0, 1]])}
@@ -285,7 +285,7 @@ def test_simulator_result_to_cirq_result():
         params=params, measurements={'x': np.array([[0, 1], [0, 1], [0, 1]])}
     )
     assert result.to_cirq_result(seed=2, override_repetitions=2) == cirq.ResultDict(
-        params=cirq.ParamResolver({}), measurements={'x': np.array([[0, 1], [0, 0]])}
+        params=cirq.ParamResolver({}), measurements={'x': np.array([[0, 1], [0, 1]])}
     )
 
     result = ionq.SimulatorResult(
@@ -295,27 +295,48 @@ def test_simulator_result_to_cirq_result():
         params=cirq.ParamResolver({}), measurements={'x': np.array([[0], [0], [0]])}
     )
     result = ionq.SimulatorResult(
-        {0b00: 0.25, 0b01: 0.75}, num_qubits=2, measurement_dict={'x': [1]}, repetitions=3
+        {0b11: 0.25, 0b01: 0.75}, num_qubits=2, measurement_dict={'x': [1]}, repetitions=3
     )
     assert result.to_cirq_result(seed=2) == cirq.ResultDict(
-        params=cirq.ParamResolver({}), measurements={'x': np.array([[1], [0], [1]])}
+        params=cirq.ParamResolver({}), measurements={'x': np.array([[1], [1], [1]])}
     )
     # cirq.Result only compares Pandas data frame, so possible to have supplied an list of
     # list instead of a NumPy multidimensional array. Check this here.
     assert type(result.to_cirq_result().measurements['x']) == np.ndarray
 
+    result = ionq.SimulatorResult(
+        {0b00: 0.25, 0b01: 0.75}, num_qubits=2, measurement_dict={'x': [0, 1]}, repetitions=10000
+    )
+    cirq_result = result.to_cirq_result(seed=2)
+    assert result.to_cirq_result(seed=2) == cirq_result
+    assert result.to_cirq_result(seed=3) != cirq_result
+    measurements = cirq_result.measurements['x']
+    assert np.mean(measurements[:, 0]) == 0
+    assert abs(np.mean(measurements[:, 1]) - 0.75) < 0.03
+
 
 def test_simulator_result_to_cirq_result_multiple_keys():
     result = ionq.SimulatorResult(
-        {0b000: 0.25, 0b011: 0.75},
-        num_qubits=3,
-        measurement_dict={'x': [1], 'y': [2, 0]},
-        repetitions=3,
+        {0b011: 1.0}, num_qubits=3, measurement_dict={'x': [1], 'y': [2, 0]}, repetitions=3
     )
     assert result.to_cirq_result(seed=2) == cirq.ResultDict(
         params=cirq.ParamResolver({}),
-        measurements={'x': np.array([[1], [0], [1]]), 'y': np.array([[1, 0], [0, 0], [1, 0]])},
+        measurements={'x': np.array([[1], [1], [1]]), 'y': np.array([[1, 0], [1, 0], [1, 0]])},
     )
+
+    result = ionq.SimulatorResult(
+        {0b000: 0.1, 0b001: 0.2, 0b010: 0.7},
+        num_qubits=3,
+        measurement_dict={'x': [1], 'y': [2, 0]},
+        repetitions=10000,
+    )
+    measurements = result.to_cirq_result(seed=2).measurements
+    measurements_x, measurements_y = measurements['x'], measurements['y']
+    assert abs(np.mean(measurements_x) - 0.7) < 0.03
+    assert np.mean(measurements_y[:, 1]) == 0
+    assert abs(np.mean(measurements_y[:, 0]) - 0.2) < 0.03
+    # Both keys are read from the same shot: no outcome has qubits 1 and 2 both set.
+    assert not np.any(measurements_x[:, 0] & measurements_y[:, 0])
 
 
 def test_simulator_result_to_cirq_result_no_keys():

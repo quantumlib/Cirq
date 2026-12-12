@@ -128,7 +128,6 @@ class AbstractCircuit(abc.ABC):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -1756,7 +1755,6 @@ class Circuit(AbstractCircuit):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -2491,7 +2489,7 @@ class Circuit(AbstractCircuit):
         qubits = {q for op in flat_ops for q in op.qubits}
         if any(frontier[q] > start for q in qubits):
             raise ValueError(
-                'The frontier for qubits on which the operations'
+                'The frontier for qubits on which the operations '
                 'to insert act cannot be after start.'
             )
 
@@ -2983,7 +2981,7 @@ def _decompose_measurement_inversions(op: cirq.Operation) -> cirq.OP_TREE:
 
 
 def _list_repr_with_indented_item_lines(items: Sequence[Any]) -> str:
-    block = '\n'.join([repr(op) + ',' for op in items])
+    block = '\n'.join(repr(op) + ',' for op in items)
     indented = '    ' + '\n    '.join(block.split('\n'))
     return f'[\n{indented}\n]'
 

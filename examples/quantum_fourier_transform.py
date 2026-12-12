@@ -3,7 +3,7 @@
 
 In this example we demonstrate Fourier Transform on
 (1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) vector. To do the same, we prepare the input state of the
-qubits as |0000>.
+qubits as |0000⟩.
 === EXAMPLE OUTPUT ===
 
 Circuit:
