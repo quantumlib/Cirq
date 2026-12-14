@@ -217,7 +217,9 @@ def _trial_sweep_from_proto(
         ValueError: If a qubit already exists in the measurement results.
     """
 
-    resolvers = list(sweep) if sweep is not None and len(sweep) == len(msg.parameterized_results) else None
+    resolvers = (
+        list(sweep) if sweep is not None and len(sweep) == len(msg.parameterized_results) else None
+    )
     trial_sweep: list[cirq.Result] = []
     for idx, pr in enumerate(msg.parameterized_results):
         records: dict[str, np.ndarray] = {}

@@ -516,12 +516,8 @@ class EngineJob(abstract_job.AbstractJob):
                 return self._sweeps
         return None
 
-    def _get_job_results_v2(
-        self,
-        result: v2.result_pb2.Result,
-        sweeps: Sequence[cirq.Sweep] | None = None,
-    ) -> Sequence[EngineResult]:
-        sweep_results = v2.results_from_proto(result, sweeps=sweeps)
+    def _get_job_results_v2(self, result: v2.result_pb2.Result) -> Sequence[EngineResult]:
+        sweep_results = v2.results_from_proto(result)
         job_id = self.id()
 
         # Flatten to single list to match to sampler api.
@@ -532,9 +528,7 @@ class EngineJob(abstract_job.AbstractJob):
         ]
 
     def _get_batched_job_results_v2(
-        self,
-        result: v2.result_pb2.Result,
-        sweeps: Sequence[cirq.Sweep] | None = None,
+        self, result: v2.result_pb2.Result, sweeps: Sequence[cirq.Sweep] | None = None
     ) -> Sequence[Sequence[EngineResult]]:
         sweep_results = v2.results_from_proto(result, sweeps=sweeps)
         job_id = self.id()

@@ -1139,3 +1139,17 @@ def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_res
     results = job.results()
     assert [r.params for r in results] == list(sweep)
     get_job.assert_called_once_with('a', 'b', 'steve', True)
+
+    # When _job already has run_context populated, use it directly without calling get_job.
+    get_job.reset_mock()
+    job_with_rc = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_with_rc)
+    assert [r.params for r in job_with_rc.results()] == list(sweep)
+    get_job.assert_not_called()
+
+    # When omit_result_params is False and no run_context/sweeps are cached, return empty params.
+    job_no_rc = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_without_rc)
+    assert [r.params for r in job_no_rc.results()] == [
+        cirq.ParamResolver({}),
+        cirq.ParamResolver({}),
+    ]
+    get_job.assert_not_called()

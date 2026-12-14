@@ -417,14 +417,11 @@ def test_results_from_proto_default_ordering():
 
 
 def test_results_to_and_from_proto_omit_params():
-    measurements = [
-        v2.MeasureInfo('m', [q(0, 0)], instances=1, invert_mask=[False], tags=[]),
-    ]
+    measurements = [v2.MeasureInfo('m', [q(0, 0)], instances=1, invert_mask=[False], tags=[])]
     sweep = cirq.Points('x', [0.0, 0.5, 1.0])
     trial_results = [
         cirq.ResultDict(
-            params=resolver,
-            measurements={'m': np.array([[i % 2], [(i + 1) % 2]], dtype=bool)},
+            params=resolver, measurements={'m': np.array([[i % 2], [(i + 1) % 2]], dtype=bool)}
         )
         for i, resolver in enumerate(sweep)
     ]
@@ -439,3 +436,16 @@ def test_results_to_and_from_proto_omit_params():
     for got, expected in zip(reconstructed[0], trial_results):
         assert got.params == expected.params
         np.testing.assert_array_equal(got.measurements['m'], expected.measurements['m'])
+
+    # Single sweep broadcasts across multiple sweep_results (e.g., keyed multi-circuit batches).
+    multi_proto = v2.results_to_proto(
+        [trial_results, trial_results], measurements, omit_params=True
+    )
+    reconstructed_multi = v2.results_from_proto(multi_proto, measurements, sweeps=[sweep])
+    assert len(reconstructed_multi) == 2
+    for sweep_res in reconstructed_multi:
+        assert [r.params for r in sweep_res] == [r.params for r in trial_results]
+
+    # Mismatched sweep count falls back safely without raising.
+    fallback = v2.results_from_proto(proto, measurements, sweeps=[])
+    assert all(r.params == cirq.ParamResolver({}) for r in fallback[0])
