@@ -116,6 +116,7 @@ def results_to_proto(
     measurements: list[MeasureInfo],
     *,
     out: result_pb2.Result | None = None,
+    omit_params: bool = False,
 ) -> result_pb2.Result:
     """Converts trial results from multiple sweeps to v2 Protobuf message.
 
@@ -124,6 +125,8 @@ def results_to_proto(
             each sweep.
         measurements: List of info about measurements in the program.
         out: Optional message to populate. If not given, create a new message.
+        omit_params: If true, omit `ParameterDict.assignments` from each
+            `ParameterizedResult`.
 
     Raises:
         ValueError: If the number of repetitions in trial results were not all the same.
@@ -139,7 +142,8 @@ def results_to_proto(
                 raise ValueError('Different numbers of repetitions in one sweep.')
             reps = sweep_result.repetitions
             pr = sweep_result.parameterized_results.add()
-            pr.params.assignments.update(trial_result.params.param_dict)
+            if not omit_params:
+                pr.params.assignments.update(trial_result.params.param_dict)
             for m in measurements:
                 mr = pr.measurement_results.add()
                 mr.key = m.key
@@ -153,7 +157,9 @@ def results_to_proto(
 
 
 def results_from_proto(
-    msg: result_pb2.Result, measurements: list[MeasureInfo] | None = None
+    msg: result_pb2.Result,
+    measurements: list[MeasureInfo] | None = None,
+    sweeps: Sequence[cirq.Sweep] | None = None,
 ) -> Sequence[Sequence[cirq.Result]]:
     """Converts a v2 result proto into List of list of trial results.
 
@@ -163,19 +169,35 @@ def results_from_proto(
             This may be used for custom ordering of the result. If no
             measurement config is provided, then all results will be returned
             in the order specified within the result.
+        sweeps: Optional sequence of sweeps corresponding to `msg.sweep_results`.
+            Used to populate `Result.params` when the server omitted
+            `ParameterizedResult.params.assignments` (via `omit_result_params`).
 
     Returns:
         A list containing a list of trial results for each sweep.
     """
 
     measure_map = {m.key: m for m in measurements} if measurements else None
+    sweep_list: Sequence[cirq.Sweep | None]
+    if sweeps is not None:
+        if len(sweeps) == 1 and len(msg.sweep_results) > 1:
+            sweep_list = list(sweeps) * len(msg.sweep_results)
+        elif len(sweeps) == len(msg.sweep_results):
+            sweep_list = sweeps
+        else:
+            sweep_list = [None] * len(msg.sweep_results)
+    else:
+        sweep_list = [None] * len(msg.sweep_results)
     return [
-        _trial_sweep_from_proto(sweep_result, measure_map) for sweep_result in msg.sweep_results
+        _trial_sweep_from_proto(sweep_result, measure_map, sweep)
+        for sweep_result, sweep in zip(msg.sweep_results, sweep_list)
     ]
 
 
 def _trial_sweep_from_proto(
-    msg: result_pb2.SweepResult, measure_map: dict[str, MeasureInfo] | None = None
+    msg: result_pb2.SweepResult,
+    measure_map: dict[str, MeasureInfo] | None = None,
+    sweep: cirq.Sweep | None = None,
 ) -> Sequence[cirq.Result]:
     """Converts a SweepResult proto into List of list of trial results.
 
@@ -185,6 +207,8 @@ def _trial_sweep_from_proto(
             configuration containing qubit ordering. If no measurement config is
             provided, then all results will be returned in the order specified
             within the result.
+        sweep: Optional sweep used to populate `Result.params` when
+            `ParameterizedResult.params.assignments` is empty.
 
     Returns:
         A list containing a list of trial results for the sweep.
@@ -193,8 +217,9 @@ def _trial_sweep_from_proto(
         ValueError: If a qubit already exists in the measurement results.
     """
 
+    resolvers = list(sweep) if sweep is not None and len(sweep) == len(msg.parameterized_results) else None
     trial_sweep: list[cirq.Result] = []
-    for pr in msg.parameterized_results:
+    for idx, pr in enumerate(msg.parameterized_results):
         records: dict[str, np.ndarray] = {}
         for mr in pr.measurement_results:
             instances = max(mr.instances, 1)
@@ -210,7 +235,9 @@ def _trial_sweep_from_proto(
                 ordered_results = list(qubit_results.values())
             shape = (msg.repetitions, instances, len(qubit_results))
             records[mr.key] = np.array(ordered_results).transpose().reshape(shape)
-        trial_sweep.append(
-            cirq.ResultDict(params=cirq.ParamResolver(dict(pr.params.assignments)), records=records)
-        )
+        if pr.params.assignments or resolvers is None:
+            params = cirq.ParamResolver(dict(pr.params.assignments))
+        else:
+            params = resolvers[idx]
+        trial_sweep.append(cirq.ResultDict(params=params, records=records))
     return trial_sweep

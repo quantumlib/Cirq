@@ -77,6 +77,7 @@ class EngineJob(abstract_job.AbstractJob):
             duet.AwaitableFuture[quantum.QuantumResult | quantum.QuantumJob] | None
         ) = None,
         recreate_job: Callable[[], Awaitable[EngineJob]] | None = None,
+        sweeps: Sequence[cirq.Sweep] | None = None,
     ) -> None:
         """A job submitted to the engine.
 
@@ -99,6 +100,7 @@ class EngineJob(abstract_job.AbstractJob):
         self._batched_results: Sequence[Sequence[EngineResult]] | None = None
         self._job_result_future = job_result_future
         self._recreate_job = recreate_job
+        self._sweeps: list[cirq.Sweep] | None = list(sweeps) if sweeps is not None else None
 
     def id(self) -> str:
         """Returns the job id."""
@@ -380,7 +382,10 @@ class EngineJob(abstract_job.AbstractJob):
                 or result_type == 'cirq.api.google.v2.Result'
             ):
                 v2_parsed_result = v2.result_pb2.Result.FromString(result.value)
-                self._batched_results = self._get_batched_job_results_v2(v2_parsed_result)
+                sweeps = await self._resolve_sweeps_for_result_async(v2_parsed_result)
+                self._batched_results = self._get_batched_job_results_v2(
+                    v2_parsed_result, sweeps=sweeps
+                )
                 self._results = _flatten(self._batched_results)
             elif (
                 result_type == 'cirq.google.api.v2.QuantumCircuitCalibration'
@@ -487,8 +492,36 @@ class EngineJob(abstract_job.AbstractJob):
                 )
         return trial_results
 
-    def _get_job_results_v2(self, result: v2.result_pb2.Result) -> Sequence[EngineResult]:
-        sweep_results = v2.results_from_proto(result)
+    async def _resolve_sweeps_for_result_async(
+        self, result: v2.result_pb2.Result
+    ) -> Sequence[cirq.Sweep] | None:
+        has_omitted_params = any(
+            not pr.params.assignments
+            for sr in result.sweep_results
+            for pr in sr.parameterized_results
+        )
+        if not has_omitted_params:
+            return None
+        if self._sweeps is not None:
+            return self._sweeps
+        if self._job is not None and self._job.run_context and self._job.run_context.type_url:
+            _, sweeps = _deserialize_run_context(self._job.run_context)
+            self._sweeps = sweeps
+            return self._sweeps
+        if self.context.omit_result_params:
+            self._job = await self._get_job_async(return_run_context=True)
+            if self._job.run_context and self._job.run_context.type_url:
+                _, sweeps = _deserialize_run_context(self._job.run_context)
+                self._sweeps = sweeps
+                return self._sweeps
+        return None
+
+    def _get_job_results_v2(
+        self,
+        result: v2.result_pb2.Result,
+        sweeps: Sequence[cirq.Sweep] | None = None,
+    ) -> Sequence[EngineResult]:
+        sweep_results = v2.results_from_proto(result, sweeps=sweeps)
         job_id = self.id()
 
         # Flatten to single list to match to sampler api.
@@ -499,9 +532,11 @@ class EngineJob(abstract_job.AbstractJob):
         ]
 
     def _get_batched_job_results_v2(
-        self, result: v2.result_pb2.Result
+        self,
+        result: v2.result_pb2.Result,
+        sweeps: Sequence[cirq.Sweep] | None = None,
     ) -> Sequence[Sequence[EngineResult]]:
-        sweep_results = v2.results_from_proto(result)
+        sweep_results = v2.results_from_proto(result, sweeps=sweeps)
         job_id = self.id()
         return [
             [EngineResult.from_result(r, job_id=job_id) for r in sweep_result]

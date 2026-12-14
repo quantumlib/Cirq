@@ -24,6 +24,11 @@ message RunContext {
   // If compression is desired, this field stores the gzipped bytes
   // of the RunContext
   bytes compressed_run_context = 3;
+
+  // If true, the server may omit ParameterizedResult.params.assignments in the
+  // returned Result proto, since the client already holds the sweep parameters
+  // and results are returned in 1:1 order with the expanded sweep.
+  bool omit_result_params = 4;
 }
 
 // Specifies how to repeatedly sample a circuit, with or without sweeping over

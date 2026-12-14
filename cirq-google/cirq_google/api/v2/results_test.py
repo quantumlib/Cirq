@@ -414,3 +414,28 @@ def test_results_from_proto_default_ordering():
             dtype=bool,
         ),
     )
+
+
+def test_results_to_and_from_proto_omit_params():
+    measurements = [
+        v2.MeasureInfo('m', [q(0, 0)], instances=1, invert_mask=[False], tags=[]),
+    ]
+    sweep = cirq.Points('x', [0.0, 0.5, 1.0])
+    trial_results = [
+        cirq.ResultDict(
+            params=resolver,
+            measurements={'m': np.array([[i % 2], [(i + 1) % 2]], dtype=bool)},
+        )
+        for i, resolver in enumerate(sweep)
+    ]
+
+    proto = v2.results_to_proto([trial_results], measurements, omit_params=True)
+    for pr in proto.sweep_results[0].parameterized_results:
+        assert len(pr.params.assignments) == 0
+
+    reconstructed = v2.results_from_proto(proto, measurements, sweeps=[sweep])
+    assert len(reconstructed) == 1
+    assert len(reconstructed[0]) == 3
+    for got, expected in zip(reconstructed[0], trial_results):
+        assert got.params == expected.params
+        np.testing.assert_array_equal(got.measurements['m'], expected.measurements['m'])

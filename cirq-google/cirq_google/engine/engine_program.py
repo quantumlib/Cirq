@@ -131,7 +131,12 @@ class EngineProgram(abstract_program.AbstractProgram):
             device_config_name=device_config_name,
         )
         return engine_job.EngineJob(
-            self.project_id, self.program_id, created_job_id, self.context, job
+            self.project_id,
+            self.program_id,
+            created_job_id,
+            self.context,
+            job,
+            sweeps=cirq.to_sweeps(params),
         )
 
     run_sweep = duet.sync(run_sweep_async)
