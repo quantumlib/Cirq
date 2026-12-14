@@ -487,6 +487,11 @@ def test_control_keys() -> None:
     ]
     assert unrolled_classical_controls == ['0:m1', 'm2', '1:m1', 'm2']
 
+    body = cirq.FrozenCircuit(cirq.measure(q0, key='m'), cirq.X(q1).with_classical_controls('c'))
+    cf = cirq.CircuitFunction('test_function', body)
+    op = cirq.CallFunctionOperation(cf, [], measurement_key_map={'c': 'm'})
+    assert cirq.control_keys(op) == frozenset()
+
 
 def test_circuit_operation_matches_simulator() -> None:
     q0, q1 = cirq.LineQubit.range(2)

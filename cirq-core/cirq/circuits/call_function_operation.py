@@ -222,26 +222,8 @@ class CallFunctionOperation(ops.Operation):
         return NotImplemented
 
     def _control_keys_(self) -> frozenset[cirq.MeasurementKey]:
-        """Returns the set of control keys used by the generated circuit.
-
-        This is implemented manually as the underlying CircuitOperation
-        implementation would decompose the template circuit, creating a copy.
-        """
-        keys = protocols.control_keys(self._circuit_function)
-        if not keys:
-            return keys
-        keys = frozenset(
-            protocols.with_measurement_key_mapping(k, self._circuit_operation.measurement_key_map)
-            for k in keys
-        )
-        return frozenset(
-            protocols.with_rescoped_keys(
-                value.KeyCondition(k),
-                self._circuit_operation.parent_path,
-                self._circuit_operation._extern_keys,
-            ).key
-            for k in keys
-        )
+        # Make a copy to avoid caching the expanded circuit
+        return protocols.control_keys(self._circuit_operation.replace())
 
     def _decompose_(self) -> cirq.OP_TREE:
         return self.circuit
