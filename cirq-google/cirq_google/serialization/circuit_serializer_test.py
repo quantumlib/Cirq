@@ -1385,6 +1385,71 @@ def test_custom_op_serializer():
     assert op.qubits == (cirq.q(0, 0),)
 
 
+def test_custom_op_serializer_builtin_gate_bypasses_fast_op_key():
+    """Custom op_serializer claiming a built-in gate must not collide on _op_cache_key."""
+
+    class GlobalShiftXPowSerializer(OpSerializer):
+        def can_serialize_operation(self, op: cirq.Operation) -> bool:
+            return isinstance(op.gate, cirq.XPowGate) and op.gate.global_shift != 0.0
+
+        def to_proto(
+            self,
+            op: cirq.Operation,
+            msg: v2.program_pb2.Operation | None = None,
+            *,
+            constants: list[v2.program_pb2.Constant],
+            raw_constants: dict[Any, int],
+        ) -> v2.program_pb2.Operation:
+            assert isinstance(op.gate, cirq.XPowGate)
+            if msg is None:
+                msg = v2.program_pb2.Operation()  # pragma: no cover
+            msg.internalgate.name = 'shifted_x'
+            msg.internalgate.module = 'test'
+            msg.internalgate.num_qubits = 1
+            msg.internalgate.gate_args['exponent'].arg_value.float_value = float(op.gate.exponent)
+            msg.internalgate.gate_args['global_shift'].arg_value.float_value = float(
+                op.gate.global_shift
+            )
+            for qubit in op.qubits:
+                if qubit not in raw_constants:
+                    constants.append(
+                        v2.program_pb2.Constant(
+                            qubit=v2.program_pb2.Qubit(id=v2.qubit_to_proto_id(qubit))
+                        )
+                    )
+                    raw_constants[qubit] = len(constants) - 1
+                msg.qubit_constant_index.append(raw_constants[qubit])
+            return msg
+
+    q = cirq.q(0, 0)
+    # All three share _op_cache_key == (cirq.XPowGate, 0.5, (q,)), but have different global_shift.
+    op_default = cirq.XPowGate(exponent=0.5, global_shift=0.0)(q)
+    op_shift1 = cirq.XPowGate(exponent=0.5, global_shift=0.25)(q)
+    op_shift2 = cirq.XPowGate(exponent=0.5, global_shift=0.5)(q)
+    circuit = cirq.Circuit(
+        [
+            cirq.Moment(op_default),
+            cirq.Moment(op_shift1),
+            cirq.Moment(op_shift2),
+            cirq.Moment(op_shift1),
+        ]
+    )
+
+    serializer = cg.CircuitSerializer(op_serializer=GlobalShiftXPowSerializer())
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    # Distinct shifts must produce distinct constants; repeated shift1 still deduplicates.
+    assert len({indices[0], indices[1], indices[2]}) == 3
+    assert indices[1] == indices[3]
+
+    op0 = proto.constants[proto.constants[indices[0]].moment_value.operation_indices[0]]
+    op1 = proto.constants[proto.constants[indices[1]].moment_value.operation_indices[0]]
+    op2 = proto.constants[proto.constants[indices[2]].moment_value.operation_indices[0]]
+    assert op0.operation_value.WhichOneof('gate_value') == 'xpowgate'
+    assert op1.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.25
+    assert op2.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.5
+
+
 @attrs.frozen
 class DiscountTag:
     discount: float

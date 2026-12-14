@@ -294,25 +294,6 @@ class CircuitSerializer(serializer.Serializer):
                 )
         return msg
 
-    def _serialize_op_to_constants(
-        self,
-        op: cirq.Operation,
-        *,
-        constants: list[v2.program_pb2.Constant],
-        raw_constants: dict[Any, int],
-    ) -> int:
-        op_pb = v2.program_pb2.Operation()
-        if self.op_serializer and self.op_serializer.can_serialize_operation(op):
-            self.op_serializer.to_proto(op, op_pb, constants=constants, raw_constants=raw_constants)
-        elif self.stimcirq_serializer.can_serialize_operation(op):
-            self.stimcirq_serializer.to_proto(
-                op, op_pb, constants=constants, raw_constants=raw_constants
-            )
-        else:
-            self._serialize_gate_op(op, op_pb, constants=constants, raw_constants=raw_constants)
-        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
-        return len(constants) - 1
-
     def _serialize_circuit(
         self,
         circuit: cirq.AbstractCircuit,
@@ -332,12 +313,18 @@ class CircuitSerializer(serializer.Serializer):
             moment_proto: v2.program_pb2.Moment | None = None
 
             for op in moment.operations:
-                if (op_key := _op_cache_key(op)) is not None:
+                use_custom_op_serializer = bool(
+                    self.op_serializer and self.op_serializer.can_serialize_operation(op)
+                )
+                if not use_custom_op_serializer and (op_key := _op_cache_key(op)) is not None:
                     op_index = op_constants.get(op_key)
                     if op_index is None:
-                        op_index = self._serialize_op_to_constants(
-                            op, constants=constants, raw_constants=raw_constants
+                        op_pb = v2.program_pb2.Operation()
+                        self._serialize_gate_op(
+                            op, op_pb, constants=constants, raw_constants=raw_constants
                         )
+                        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
+                        op_index = len(constants) - 1
                         op_constants[op_key] = op_index
                     op_indices.append(op_index)
                     continue
@@ -349,23 +336,35 @@ class CircuitSerializer(serializer.Serializer):
                 ):
                     if moment_proto is None:
                         moment_proto = v2.program_pb2.Moment()
-                    op_pb = moment_proto.circuit_operations.add()
+                    op_pb_c = moment_proto.circuit_operations.add()
                     self._serialize_circuit_op(
                         untagged_op.without_classical_controls(),  # type: ignore[arg-type]
-                        op_pb,
+                        op_pb_c,
                         constants=constants,
                         raw_constants=raw_constants,
                         moment_constants=moment_constants,
                         op_constants=op_constants,
                     )
                     for control in op.classical_controls:
-                        arg_func_langs.condition_to_proto(control, out=op_pb.conditioned_on.add())
+                        arg_func_langs.condition_to_proto(control, out=op_pb_c.conditioned_on.add())
                 else:
                     op_index = raw_constants.get(op)
                     if op_index is None:
-                        op_index = self._serialize_op_to_constants(
-                            op, constants=constants, raw_constants=raw_constants
-                        )
+                        op_pb = v2.program_pb2.Operation()
+                        if use_custom_op_serializer and self.op_serializer is not None:
+                            self.op_serializer.to_proto(
+                                op, op_pb, constants=constants, raw_constants=raw_constants
+                            )
+                        elif self.stimcirq_serializer.can_serialize_operation(op):
+                            self.stimcirq_serializer.to_proto(
+                                op, op_pb, constants=constants, raw_constants=raw_constants
+                            )
+                        else:
+                            self._serialize_gate_op(
+                                op, op_pb, constants=constants, raw_constants=raw_constants
+                            )
+                        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
+                        op_index = len(constants) - 1
                         raw_constants[op] = op_index
                     op_indices.append(op_index)
 
