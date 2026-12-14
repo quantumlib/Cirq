@@ -26,7 +26,7 @@ from google.protobuf import json_format
 import cirq
 import cirq_google as cg
 from cirq_google.api import v2
-from cirq_google.serialization.circuit_serializer import _SERIALIZER_NAME
+from cirq_google.serialization.circuit_serializer import _op_cache_key, _SERIALIZER_NAME
 from cirq_google.serialization.op_deserializer import OpDeserializer
 from cirq_google.serialization.op_serializer import OpSerializer
 from cirq_google.serialization.tag_deserializer import TagDeserializer
@@ -763,6 +763,14 @@ def test_serialize_fast_path_op_deduplication():
             cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1)),
             cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1)),
             cirq.Moment(cirq.XPowGate(exponent=3)(Q0)),
+            cirq.Moment(cirq.Z(Q0).with_tags(cg.PhysicalZTag())),
+            cirq.Moment(cirq.ZPowGate(exponent=1)(Q0).with_tags(cg.PhysicalZTag())),
+            cirq.Moment(cirq.Z(Q0).with_tags(cg.CalibrationTag('cal1'))),
+            cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1).with_tags(cg.FSimViaModelTag())),
+            cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1).with_tags(cg.FSimViaModelTag())),
+            cirq.Moment(cirq.MeasurementGate(2, key='m', invert_mask=(True, False))(Q0, Q1)),
+            cirq.Moment(cirq.MeasurementGate(2, key='m', invert_mask=(True, False))(Q0, Q1)),
+            cirq.Moment(cirq.MeasurementGate(2, key='m', invert_mask=(False, False))(Q0, Q1)),
         ]
     )
     proto = serializer.serialize(circuit)
@@ -774,8 +782,23 @@ def test_serialize_fast_path_op_deduplication():
     assert indices[8] == indices[9]
     assert indices[10] == indices[11]
     assert indices[12] != indices[0]
+    assert indices[13] == indices[14]
+    assert indices[13] != indices[15]
+    assert indices[16] == indices[17]
+    assert indices[16] != indices[10]
+    assert indices[18] == indices[19]
+    assert indices[18] != indices[20]
     deserialized = serializer.deserialize(proto)
     assert deserialized == circuit
+
+
+def test_op_cache_key_tagged_fallbacks():
+    # Unhashable tag falls back to None rather than raising TypeError.
+    unhashable_tag = cg.InternalTag(name='t', package='p', bad=[1, 2])
+    assert _op_cache_key(cirq.X(Q0).with_tags(unhashable_tag)) is None
+    # Tagged op wrapping an unsupported sub-operation (e.g. CircuitOperation) falls back to None.
+    fcircuit = cirq.FrozenCircuit(cirq.X(Q0))
+    assert _op_cache_key(cirq.CircuitOperation(fcircuit).with_tags(cg.CalibrationTag('c'))) is None
 
 
 def test_serialize_moment_with_noop_tag():

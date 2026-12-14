@@ -66,11 +66,21 @@ _SERIALIZER_NAME = 'v2_5'
 
 
 def _op_cache_key(op: cirq.Operation) -> Any:
-    """Returns a fast structural hash key for common untagged Cirq operations, or None.
+    """Returns a fast structural hash key for common Cirq operations, or None.
 
     Avoids ABC isinstance checks and Operation.__hash__ / _value_equality_hash on
-    the hot path for standard untagged gate operations.
+    the hot path for standard gate operations (including tagged operations).
     """
+    if type(op) is cirq.TaggedOperation:
+        sub_key = _op_cache_key(op.sub_operation)
+        if sub_key is None:
+            return None
+        tags = op.tags
+        try:
+            hash(tags)
+        except TypeError:
+            return None
+        return (cirq.TaggedOperation, sub_key, tags)
     if type(op) is not cirq.GateOperation and type(op) is not SingleQubitPauliStringGateOperation:
         return None
     g: Any = op._gate
@@ -92,6 +102,8 @@ def _op_cache_key(op: cirq.Operation) -> Any:
         return (tg, g._qid_shape, qubits)
     if tg is cirq.FSimGate:
         return (tg, g._theta, g._phi, qubits)
+    if tg is cirq.MeasurementGate:
+        return (tg, g.key, g.invert_mask, qubits)
     return None
 
 
