@@ -1428,8 +1428,8 @@ def test_custom_op_serializer_builtin_gate_bypasses_fast_op_key():
     op_shift2 = cirq.XPowGate(exponent=0.5, global_shift=0.5)(q)
     circuit = cirq.Circuit(
         [
-            cirq.Moment(op_default),
             cirq.Moment(op_shift1),
+            cirq.Moment(op_default),
             cirq.Moment(op_shift2),
             cirq.Moment(op_shift1),
         ]
@@ -1440,13 +1440,13 @@ def test_custom_op_serializer_builtin_gate_bypasses_fast_op_key():
     indices = list(proto.circuit.moment_indices)
     # Distinct shifts must produce distinct constants; repeated shift1 still deduplicates.
     assert len({indices[0], indices[1], indices[2]}) == 3
-    assert indices[1] == indices[3]
+    assert indices[0] == indices[3]
 
     op0 = proto.constants[proto.constants[indices[0]].moment_value.operation_indices[0]]
     op1 = proto.constants[proto.constants[indices[1]].moment_value.operation_indices[0]]
     op2 = proto.constants[proto.constants[indices[2]].moment_value.operation_indices[0]]
-    assert op0.operation_value.WhichOneof('gate_value') == 'xpowgate'
-    assert op1.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.25
+    assert op0.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.25
+    assert op1.operation_value.WhichOneof('gate_value') == 'xpowgate'
     assert op2.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.5
 
 
