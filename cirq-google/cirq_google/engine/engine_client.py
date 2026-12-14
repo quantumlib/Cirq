@@ -1104,13 +1104,13 @@ class EngineClient:
         config_name: str = 'default',
         device_config_revision: DeviceConfigRevision = Run(id='default'),
     ) -> quantum.QuantumProcessorConfig | None:
-        """Returns the QuantumProcessorConfig for the given snapshot id.
+        """Returns the QuantumProcessorConfig for the given automation run or snapshot.
 
         Args:
             project_id: A project_id of the parent Google Cloud Project.
             processor_id: The processor unique identifier.
-            device_config_revision: Specifies either the snapshot_id or the run_name.
             config_name: The id of the quantum processor config.
+            device_config_revision: Specifies either the snapshot_id or the run_name.
 
         Returns:
             The quantum processor config or None if it does not exist.
@@ -1143,7 +1143,7 @@ class EngineClient:
         processor_id: str,
         device_config_revision: DeviceConfigRevision = Run(id='default'),
     ) -> list[quantum.QuantumProcessorConfig]:
-        """Returns the QuantumProcessorConfig for the given snapshot id.
+        """Returns a list of QuantumProcessorConfigs for the given automation run or snapshot.
 
         Args:
             project_id: A project_id of the parent Google Cloud Project.

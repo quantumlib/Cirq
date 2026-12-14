@@ -728,8 +728,8 @@ class Engine(abstract_engine.AbstractEngine):
     ) -> processor_config.ProcessorConfig | None:
         """Returns a ProcessorConfig from this project and the given processor id.
 
-        If no `run_name` and `config_name` are specified, the internally configured default config
-        is returned.
+        If `device_config_revision` or `config_name` is not specified, the internally configured
+        default value is used.
 
         Args:
             processor_id: The processor unique identifier.
@@ -737,7 +737,7 @@ class Engine(abstract_engine.AbstractEngine):
             config_name: The identifier for the config.
 
         Returns:
-            The ProcessorConfig from this project and processor.
+            The ProcessorConfig from this project and processor, or None if not found.
         """
         quantum_config = await self.context.client.get_quantum_processor_config_async(
             project_id=self.project_id,
@@ -760,7 +760,7 @@ class Engine(abstract_engine.AbstractEngine):
         processor_id: str,
         device_config_revision: processor_config.DeviceConfigRevision = Run(id='default'),
     ) -> list[processor_config.ProcessorConfig]:
-        """Returns list of ProcessorConfigs from an automation run.
+        """Returns a list of ProcessorConfigs from an automation run or snapshot.
 
         Args:
             processor_id: The processor unique identifier.
