@@ -28,4 +28,4 @@ if sys.version_info < (3, 12, 0):  # pragma: no cover
         'of Cirq (e.g. "python -m pip install cirq==1.5.0")'
     )
 
-__version__ = "1.8.0.dev0"
+__version__ = "1.8.0"
