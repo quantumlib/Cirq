@@ -104,10 +104,14 @@ def add_cirq_contrib_submodules(
         argument as is.
     """
     if path == ("cirq", "contrib"):
+        known_names = frozenset(name for name, _ in children)
         extra_names = [mod.__name__.rpartition(".")[-1] for mod in EXTRA_CONTRIB_SUBMODULES]
-        duplicate_names = frozenset(extra_names).intersection(n for n, _ in children)
-        assert not duplicate_names, "Please adjust EXTRA_CONTRIB_SUBMODULES"
-        children = [*children, *zip(extra_names, EXTRA_CONTRIB_SUBMODULES)]
+        extra_children = {
+            name: mod
+            for name, mod in zip(extra_names, EXTRA_CONTRIB_SUBMODULES)
+            if name not in known_names
+        }
+        children = [*children, *extra_children.items()]
         children.sort()
     return children
 
