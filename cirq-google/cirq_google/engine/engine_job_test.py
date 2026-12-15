@@ -1153,3 +1153,48 @@ def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_res
         cirq.ParamResolver({}),
     ]
     get_job.assert_not_called()
+
+
+@mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_async')
+@mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
+def test_results_with_omitted_params_cold_lookup_compressed_run_context(get_job_results, get_job):
+    sweep = cirq.Points('x', [0.25, 0.75])
+    proto = v2.result_pb2.Result()
+    sr = proto.sweep_results.add()
+    sr.repetitions = 1
+    for bit in (0, 1):
+        pr = sr.parameterized_results.add()
+        mr = pr.measurement_results.add()
+        mr.key = 'm'
+        qmr = mr.qubit_measurement_results.add()
+        qmr.qubit.id = '0_0'
+        qmr.results = bytes([bit])
+
+    rc_proto = v2.run_context_to_proto(sweep, 1, compress_proto=True, omit_result_params=True)
+    assert rc_proto.compressed_run_context
+    assert not rc_proto.parameter_sweeps
+    qjob_without_rc = quantum.QuantumJob(
+        execution_status=quantum.ExecutionStatus(state=quantum.ExecutionStatus.State.SUCCESS),
+        update_time=UPDATE_TIME,
+    )
+    qjob_with_rc = quantum.QuantumJob(
+        execution_status=quantum.ExecutionStatus(state=quantum.ExecutionStatus.State.SUCCESS),
+        update_time=UPDATE_TIME,
+        run_context=any_pb2.Any(
+            type_url='type.googleapis.com/cirq.google.api.v2.RunContext',
+            value=rc_proto.SerializeToString(),
+        ),
+    )
+    get_job.return_value = qjob_with_rc
+    get_job_results.return_value = quantum.QuantumResult(
+        result=any_pb2.Any(
+            type_url='type.googleapis.com/cirq.google.api.v2.Result',
+            value=proto.SerializeToString(),
+        )
+    )
+    job = cg.EngineJob(
+        'a', 'b', 'steve', EngineContext(omit_result_params=True), _job=qjob_without_rc
+    )
+    results = job.results()
+    assert [r.params for r in results] == list(sweep)
+    get_job.assert_called_once_with('a', 'b', 'steve', True)

@@ -126,7 +126,8 @@ def results_to_proto(
         measurements: List of info about measurements in the program.
         out: Optional message to populate. If not given, create a new message.
         omit_params: If true, omit `ParameterDict.assignments` from each
-            `ParameterizedResult`.
+            `ParameterizedResult` to reduce response payload size and speed up
+            overall execution.
 
     Raises:
         ValueError: If the number of repetitions in trial results were not all the same.

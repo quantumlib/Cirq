@@ -415,6 +415,8 @@ class Engine(abstract_engine.AbstractEngine):
                 `processor_id` is empty.
         """
 
+        sweeps = cirq.to_sweeps(params)
+
         async def create_program_and_job() -> engine_job.EngineJob:
             try:
                 engine_program = await self.create_program_async(
@@ -432,7 +434,7 @@ class Engine(abstract_engine.AbstractEngine):
 
             return await engine_program.run_sweep_async(
                 job_id=job_id,
-                params=params,
+                params=sweeps,
                 repetitions=repetitions,
                 processor_id=processor_id,
                 description=job_description,
@@ -447,7 +449,7 @@ class Engine(abstract_engine.AbstractEngine):
                 program_id = _make_random_id('prog-')
             if not job_id:
                 job_id = _make_random_id('job-')
-            run_context = self.context._serialize_run_context(params, repetitions)
+            run_context = self.context._serialize_run_context(sweeps, repetitions)
 
             if isinstance(program, cirq.AbstractCircuit):
                 code = self.context._serialize_program(program)
@@ -476,7 +478,7 @@ class Engine(abstract_engine.AbstractEngine):
                 self.context,
                 job_result_future=job_result_future,
                 recreate_job=create_program_and_job,
-                sweeps=cirq.to_sweeps(params),
+                sweeps=sweeps,
             )
 
         return await create_program_and_job()

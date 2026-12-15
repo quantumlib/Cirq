@@ -1433,3 +1433,37 @@ def test_engine_calibrate_for_circuit_no_results_raises(client_mock):
 
     with pytest.raises(ValueError, match="No calibration results returned for job test_job."):
         engine.calibrate_for_circuit(qec_circuit=qec_circuit, processor_id=processor_id)
+
+
+@pytest.mark.parametrize('enable_streaming', [True, False])
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_sweep_generator_params_with_omit_result_params(client, enable_streaming):
+    proto = v2.result_pb2.Result()
+    for _ in range(2):
+        sr = proto.sweep_results.add()
+        sr.repetitions = 1
+        pr = sr.parameterized_results.add()
+        mr = pr.measurement_results.add()
+        mr.key = 'q'
+        qmr = mr.qubit_measurement_results.add()
+        qmr.qubit.id = '5_2'
+        qmr.results = b'\x00'
+    setup_run_circuit_with_result_(client, util.pack_any(proto))
+
+    engine = cg.Engine(
+        project_id='proj',
+        context=EngineContext(
+            proto_version=cg.engine.engine.ProtoVersion.V2,
+            enable_streaming=enable_streaming,
+            omit_result_params=True,
+        ),
+    )
+    params_gen = (cirq.ParamResolver({'a': v}) for v in (1, 2))
+    job = engine.run_sweep(
+        program=_CIRCUIT, processor_id='processor0', job_id='job-id', params=params_gen
+    )
+    results = job.results()
+    assert [r.params for r in results] == [
+        cirq.ParamResolver({'a': 1}),
+        cirq.ParamResolver({'a': 2}),
+    ]
