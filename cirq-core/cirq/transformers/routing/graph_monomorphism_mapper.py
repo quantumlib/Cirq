@@ -43,11 +43,7 @@ class GraphMonomorphismMapper(initial_mapper.AbstractInitialMapper):
     """Places logical qubits onto physical qubits via graph monomorphism (subgraph embedding)."""
 
     def __init__(
-        self,
-        device_graph: nx.Graph,
-        *,
-        max_matches: int = 5_000,
-        timeout_steps: int | None = None,
+        self, device_graph: nx.Graph, *, max_matches: int = 5_000, timeout_steps: int | None = None
     ) -> None:
         """Initializes a GraphMonomorphismMapper.
 
