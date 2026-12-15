@@ -3,4 +3,4 @@ import cirq_pasqal
 
 
 def test_version():
-    assert cirq_pasqal.__version__ == "1.8.0.dev0"
+    assert cirq_pasqal.__version__ == "1.9.0.dev0"
