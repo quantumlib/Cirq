@@ -8,17 +8,21 @@ import functools
 import html
 import math
 import re
+import threading
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
-import matplotlib.textpath
+import matplotlib.ft2font
 import sympy
 
 from cirq import protocols, value
 
 if TYPE_CHECKING:
     import cirq
+
+    _GlyphIndex = matplotlib.ft2font.GlyphIndexType
+    _GlyphMetrics = tuple[_GlyphIndex, tuple[int, int, int, int], int]
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
@@ -138,11 +142,78 @@ def _fontsize(text: str) -> int:
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
 
 
+# Reference size and DPI matching matplotlib.textpath.TextToPath; FreeType returns
+# unhinted metrics in 26.6 fixed-point (1/64 px) that scale linearly to any font size.
+_FONT_REF_SIZE = 100.0
+_FONT_REF_DPI = 72
+_FT2_FIXED_POINT_SCALE = 64.0
+
+
+class _FontMetrics:
+    """Caches unhinted FreeType glyph bounding boxes and kerning pairs for a font file."""
+
+    def __init__(self, font_path: str) -> None:
+        self._font = matplotlib.ft2font.FT2Font(font_path)
+        self._font.set_size(_FONT_REF_SIZE, _FONT_REF_DPI)
+        self._lock = threading.Lock()
+        self._glyphs: dict[str, _GlyphMetrics] = {}
+        self._kerning: dict[tuple[_GlyphIndex, _GlyphIndex], int] = {}
+
+    def _glyph(self, char: str) -> _GlyphMetrics:
+        entry = self._glyphs.get(char)
+        if entry is None:
+            with self._lock:
+                gid = self._font.get_char_index(ord(char))
+                glyph = self._font.load_glyph(gid, flags=matplotlib.ft2font.LoadFlags.NO_HINTING)
+                entry = (gid, glyph.bbox, glyph.horiAdvance)
+                self._glyphs[char] = entry
+        return entry
+
+    def _kern(self, left_gid: _GlyphIndex, right_gid: _GlyphIndex) -> int:
+        key = (left_gid, right_gid)
+        delta = self._kerning.get(key)
+        if delta is None:
+            with self._lock:
+                delta = self._font.get_kerning(
+                    left_gid, right_gid, matplotlib.ft2font.Kerning.UNFITTED
+                )
+                self._kerning[key] = delta
+        return delta
+
+    def extents(self, text: str, fontsize: float) -> tuple[float, float]:
+        """Return the (width, height) ink bounding box in px of `text` at `fontsize`."""
+        pen_x = 0
+        prev_gid: _GlyphIndex | None = None
+        min_x = min_y = math.inf
+        max_x = max_y = -math.inf
+        for char in text:
+            gid, (xmin, ymin, xmax, ymax), advance = self._glyph(char)
+            if prev_gid is not None:
+                pen_x += self._kern(prev_gid, gid)
+            if xmax > xmin or ymax > ymin:
+                min_x = min(min_x, pen_x + xmin)
+                max_x = max(max_x, pen_x + xmax)
+                min_y = min(min_y, ymin)
+                max_y = max(max_y, ymax)
+            pen_x += advance
+            prev_gid = gid
+        scale = fontsize / (_FT2_FIXED_POINT_SCALE * _FONT_REF_SIZE)
+        return ((max_x - min_x) * scale, (max_y - min_y) * scale) if min_x <= max_x else (0.0, 0.0)
+
+
+@functools.lru_cache(maxsize=16)
+def _font_metrics_for_path(font_path: str) -> _FontMetrics:
+    return _FontMetrics(font_path)
+
+
+@functools.lru_cache(maxsize=16)
+def _font_metrics(_font_key: str) -> _FontMetrics:
+    return _font_metrics_for_path(matplotlib.font_manager.findfont(FONT))
+
+
 @functools.lru_cache(maxsize=1024)
-def _measure_text_extents(normalized: str, fontsize: float, _font_key: str) -> tuple[float, float]:
-    tp = matplotlib.textpath.TextPath((0, 0), normalized, size=fontsize, prop=FONT)
-    bb = tp.get_extents()
-    return float(bb.width), float(bb.height)
+def _measure_text_extents(normalized: str, fontsize: float, font_key: str) -> tuple[float, float]:
+    return _font_metrics(font_key).extents(normalized, fontsize)
 
 
 def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[float, float]:
