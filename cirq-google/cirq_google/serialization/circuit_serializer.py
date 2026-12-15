@@ -65,6 +65,16 @@ from cirq_google.serialization import (
 _SERIALIZER_NAME = 'v2_5'
 
 
+_SQ_GATE_TYPES = {
+    cirq.XPowGate: cirq.XPowGate,
+    cirq.YPowGate: cirq.YPowGate,
+    cirq.ZPowGate: cirq.ZPowGate,
+    type(cirq.X): cirq.XPowGate,
+    type(cirq.Y): cirq.YPowGate,
+    type(cirq.Z): cirq.ZPowGate,
+}
+
+
 def _op_cache_key(op: cirq.Operation) -> Any:
     """Returns a fast structural hash key for common Cirq operations, or None.
 
@@ -86,12 +96,8 @@ def _op_cache_key(op: cirq.Operation) -> Any:
     g: Any = op._gate
     tg = type(g)
     qubits = op._qubits
-    if tg is cirq.XPowGate or g is cirq.X:
-        return (cirq.XPowGate, g._exponent, qubits)
-    if tg is cirq.YPowGate or g is cirq.Y:
-        return (cirq.YPowGate, g._exponent, qubits)
-    if tg is cirq.ZPowGate or g is cirq.Z:
-        return (cirq.ZPowGate, g._exponent, qubits)
+    if (sq_tg := _SQ_GATE_TYPES.get(tg)) is not None:
+        return (sq_tg, g._exponent, qubits)
     if tg is cirq.CZPowGate or tg is cirq.ISwapPowGate or tg is cirq.HPowGate:
         return (tg, g._exponent, qubits)
     if tg is cirq.PhasedXZGate:
