@@ -138,7 +138,8 @@ def _fontsize(text: str) -> int:
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
 
 
-@functools.lru_cache(maxsize=1024)
+# A large cache here helps performance on large circuits (10's of qubits, 100's of moments).
+@functools.lru_cache(maxsize=16384)
 def _measure_text_extents(normalized: str, fontsize: float, _font_key: str) -> tuple[float, float]:
     tp = matplotlib.textpath.TextPath((0, 0), normalized, size=fontsize, prop=FONT)
     bb = tp.get_extents()
