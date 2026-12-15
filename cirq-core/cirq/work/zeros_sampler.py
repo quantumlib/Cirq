@@ -70,7 +70,7 @@ class ZerosSampler(work.Sampler, metaclass=abc.ABCMeta):
                 for param_resolver in study.to_resolvers(params)
             ]
 
-        results = []
+        results: list[study.Result] = []
         for param_resolver in study.to_resolvers(params):
             resolved = protocols.resolve_parameters(program, param_resolver)
             shapes = self._get_measurement_shapes(resolved)

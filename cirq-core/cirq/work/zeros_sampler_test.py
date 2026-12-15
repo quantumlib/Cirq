@@ -115,9 +115,7 @@ def test_circuit_operation_schemas_match_simulator() -> None:
 
     # Multiple distinct keys, multiple occurrences, nested repetitions, and key/qubit maps
     body_multi = cirq.FrozenCircuit(
-        cirq.measure(q0, key='a'),
-        cirq.measure(q1, q2, key='b'),
-        cirq.measure(q0, key='a'),
+        cirq.measure(q0, key='a'), cirq.measure(q1, q2, key='b'), cirq.measure(q0, key='a')
     )
     inner = cirq.CircuitOperation(
         body_multi,
@@ -127,9 +125,7 @@ def test_circuit_operation_schemas_match_simulator() -> None:
         qubit_map={q0: q2, q2: q0},
     )
     outer = cirq.CircuitOperation(
-        cirq.FrozenCircuit(inner),
-        repetitions=2,
-        repetition_ids=['first', 'second'],
+        cirq.FrozenCircuit(inner), repetitions=2, repetition_ids=['first', 'second']
     )
     c_nested = cirq.Circuit(cirq.measure(q1, key='direct'), outer)
     r_sim = cirq.Simulator(seed=1).run(c_nested, repetitions=1)
@@ -137,6 +133,10 @@ def test_circuit_operation_schemas_match_simulator() -> None:
     assert set(r_zero.records) == set(r_sim.records)
     for k, v in r_sim.records.items():
         assert r_zero.records[k].shape == (3, v.shape[1], v.shape[2])
+
+    # Zero-repetition CircuitOperation contributes no measurement records
+    c_zero_rep = cirq.Circuit(cirq.CircuitOperation(body, repetitions=0))
+    assert cirq.ZerosSampler().run(c_zero_rep, repetitions=2).records == {}
 
     # Parameterized repetition counts resolved per sweep resolver
     n = sympy.Symbol('n')

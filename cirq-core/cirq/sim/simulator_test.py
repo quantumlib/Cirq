@@ -595,9 +595,7 @@ def test_zero_repetitions_circuit_operation_matches_positive_shots() -> None:
 
     n = sympy.Symbol('n')
     c_param = cirq.Circuit(cirq.CircuitOperation(body, repetitions=n, use_repetition_ids=False))
-    r0_sweep = cirq.Simulator(seed=1).run_sweep(
-        c_param, params=[{'n': 2}, {'n': 4}], repetitions=0
-    )
+    r0_sweep = cirq.Simulator(seed=1).run_sweep(c_param, params=[{'n': 2}, {'n': 4}], repetitions=0)
     assert [r.records['m'].shape for r in r0_sweep] == [(0, 2, 1), (0, 4, 1)]
 
     c_repeat_until = cirq.Circuit(
