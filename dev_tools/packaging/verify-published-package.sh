@@ -16,7 +16,8 @@
 
 ################################################################################
 # Downloads and tests cirq wheels from the pypi package repository.
-# Can verify test or prod versions.
+# Can verify local, test, or prod versions.
+#   --local: cirq from local wheels in the ./dist directory
 #   --test: cirq from test pypi
 #   --prod: cirq from prod pypi
 #
@@ -26,7 +27,7 @@
 # dependencies disagree, the tests can spuriously fail.
 #
 # Usage:
-#     dev_tools/packaging/verify-published-package.sh PACKAGE_VERSION --test|--prod
+#     dev_tools/packaging/verify-published-package.sh PACKAGE_VERSION --local|--test|--prod
 ################################################################################
 
 set -e
@@ -44,7 +45,15 @@ fi
 
 typeset -a PIP_FLAGS
 
-if [ "${PROD_SWITCH}" = "--test" ]; then
+if [ "${PROD_SWITCH}" = "--local" ]; then
+    PIP_FLAGS=( "--find-links=${PWD}/dist" )
+    PYPI_REPO_NAME="LOCAL"
+    PYPI_PROJECT_NAME="cirq"
+    if ! test -d "${PWD}/dist"; then
+        echo -e "\033[31mThe local wheels directory ${PWD}/dist does not exist.\033[0m"
+        exit 1
+    fi
+elif [ "${PROD_SWITCH}" = "--test" ]; then
     PIP_FLAGS=("--index-url=https://test.pypi.org/simple/")
     PYPI_REPO_NAME="TEST"
     PYPI_PROJECT_NAME="cirq"
@@ -53,7 +62,7 @@ elif [ "${PROD_SWITCH}" = "--prod" ]; then
     PYPI_REPO_NAME="PROD"
     PYPI_PROJECT_NAME="cirq"
 else
-    echo -e "\033[31mSecond argument must be '--test' or '--prod'.\033[0m"
+    echo -e "\033[31mSecond argument must be '--local', '--test' or '--prod'.\033[0m"
     exit 1
 fi
 
