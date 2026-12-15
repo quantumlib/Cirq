@@ -313,8 +313,16 @@ class CircuitSerializer(serializer.Serializer):
         msg.scheduling_strategy = v2.program_pb2.Circuit.MOMENT_BY_MOMENT
         moment_constants = {} if moment_constants is None else moment_constants
         op_constants = {} if op_constants is None else op_constants
+        # Fast path for repeated identical Moment object references (e.g. circuit * N).
+        # Keep the Moment alive alongside its index so GC cannot recycle id(moment).
+        moment_id_cache: dict[int, tuple[cirq.Moment, int]] = {}
 
         for moment in circuit:
+            moment_id = id(moment)
+            cached_moment = moment_id_cache.get(moment_id)
+            if cached_moment is not None and cached_moment[0] is moment:
+                msg.moment_indices.append(cached_moment[1])
+                continue
             op_indices: list[int] = []
             moment_proto: v2.program_pb2.Moment | None = None
 
@@ -410,6 +418,7 @@ class CircuitSerializer(serializer.Serializer):
                 constants.append(v2.program_pb2.Constant(moment_value=moment_proto))
                 moment_index = len(constants) - 1
                 moment_constants[moment_key] = moment_index
+            moment_id_cache[moment_id] = (moment, moment_index)
             msg.moment_indices.append(moment_index)
 
         # Serialize any circuit tags

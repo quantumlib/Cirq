@@ -681,6 +681,31 @@ def test_serialize_deserialize_circuit_with_duplicate_moments():
     assert deserialized_circuit[1] is deserialized_circuit[3]
 
 
+def test_serialize_repeated_moment_object_references():
+    serializer = cg.CircuitSerializer()
+    tag = cg.CalibrationTag('rep_tag')
+    m1 = cirq.Moment(cirq.X(Q0), cirq.Y(Q1)).with_tags(tag)
+    m2 = cirq.Moment(cirq.CZ(Q0, Q1))
+    m1_copy = cirq.Moment(cirq.Y(Q1), cirq.X(Q0)).with_tags(tag)
+    assert m1 is not m1_copy
+    # Circuit.__mul__ reuses the same Moment object instances across repetitions.
+    circuit = cirq.Circuit([m1, m2]) * 4 + cirq.Circuit([m1_copy, m1])
+    assert circuit[0] is circuit[2]
+
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    assert len(indices) == 10
+    assert indices == [indices[0], indices[1]] * 4 + [indices[0], indices[0]]
+    assert sum(1 for c in proto.constants if c.HasField('moment_value')) == 2
+
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert deserialized[0] is deserialized[2]
+    assert deserialized[0] is deserialized[8]
+    assert deserialized[0] is deserialized[9]
+    assert deserialized[1] is deserialized[3]
+
+
 def test_serialize_duplicate_moments_different_op_order():
     serializer = cg.CircuitSerializer()
     m1 = cirq.Moment(cirq.X(Q0), cirq.Y(Q1))
