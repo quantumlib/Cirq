@@ -9,6 +9,7 @@ from typing import Any
 
 import IPython.display
 import matplotlib.font_manager
+import matplotlib.textpath
 import numpy as np
 import pytest
 import sympy
@@ -986,3 +987,52 @@ def test_svg_classical_arrow_and_control_circles() -> None:
         xs, ys = [px for px, _ in pts], [py for _, py in pts]
         assert max(xs) - min(xs) == pytest.approx(14.0 * expected_scale)
         assert max(ys) - min(ys) == pytest.approx(12.0 * expected_scale)
+
+
+@pytest.mark.parametrize(
+    'text,fontsize',
+    [
+        ('X', 18),
+        ('I', 18),
+        ('AV', 14),
+        ('Toffoli', 14),
+        ('RX(0.5π)', 14),
+        ('×', 20),
+        ('a b', 14),
+        ("'", 14),
+    ],
+)
+def test_get_text_extents_matches_matplotlib(text: str, fontsize: int) -> None:
+    prop = svg_module.FONT.copy()
+    prop.set_size(fontsize)
+    expected = matplotlib.textpath.text_to_path.get_text_width_height_descent(
+        text.strip(), prop, ismath=False
+    )[:2]
+    assert svg_module._get_text_extents(text, fontsize=fontsize) == pytest.approx(expected)
+
+
+def test_get_text_extents_font_isolation_and_cache() -> None:
+    cache: svg_module._ExtentsCache = {}
+    sans = svg_module._get_text_extents('AV', fontsize=14, cache=cache)
+    assert len(cache) == 1
+    assert svg_module._get_text_extents('AV', fontsize=14, cache=cache) == sans
+    assert svg_module._get_text_extents('AV', fontsize=14) == sans
+
+    # Reusing the same cache with other fonts computes distinct metrics without stale hits.
+    mono = matplotlib.font_manager.FontProperties(family=['monospace'])
+    serif = matplotlib.font_manager.FontProperties(family=['serif'])
+    for alt_font in (mono, serif):
+        alt_prop = alt_font.copy()
+        alt_prop.set_size(14)
+        expected = matplotlib.textpath.text_to_path.get_text_width_height_descent(
+            'AV', alt_prop, ismath=False
+        )[:2]
+        got = svg_module._get_text_extents('AV', fontsize=14, font=alt_font, cache=cache)
+        assert got == pytest.approx(expected)
+        assert got != sans
+    assert len(cache) == 3
+
+    # Font size changes do not alter the unit-size cache key.
+    f10 = matplotlib.font_manager.FontProperties(family=['sans-serif'], size=10)
+    f24 = matplotlib.font_manager.FontProperties(family=['sans-serif'], size=24)
+    assert svg_module._font_key(f10) == svg_module._font_key(f24)
