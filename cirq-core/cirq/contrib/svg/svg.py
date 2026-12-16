@@ -7,6 +7,7 @@ import collections
 import functools
 import html
 import math
+import os
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import cast, TYPE_CHECKING
@@ -18,9 +19,19 @@ import sympy
 from cirq import protocols, value
 
 if TYPE_CHECKING:
+    from typing import Literal
+
     import cirq
 
-    _ExtentsCache = dict[tuple[str, float], tuple[float, float]]
+    _FontKey = tuple[
+        tuple[str, ...],
+        Literal['normal', 'italic', 'oblique'],
+        Literal['normal', 'small-caps'],
+        int | str,
+        int | str,
+        str | os.PathLike[str] | None,
+    ]
+    _ExtentsCache = dict[tuple[str, float, _FontKey], tuple[float, float]]
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
@@ -140,15 +151,35 @@ def _fontsize(text: str) -> int:
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
 
 
+def _font_key(font: matplotlib.font_manager.FontProperties | None = None) -> _FontKey:
+    """Return a hashable key for `font` (or module-level `FONT`) excluding size."""
+    f = font or FONT
+    return (
+        tuple(f.get_family()),
+        f.get_style(),
+        f.get_variant(),
+        f.get_weight(),
+        f.get_stretch(),
+        cast(str | os.PathLike[str] | None, f.get_file()),
+    )
+
+
 @functools.lru_cache(maxsize=16)
-def _unit_font_properties(_font_key: str) -> matplotlib.font_manager.FontProperties:
-    prop = FONT.copy()
-    prop.set_size(1.0)
-    return prop
+def _unit_font_properties(font_key: _FontKey) -> matplotlib.font_manager.FontProperties:
+    family, style, variant, weight, stretch, fname = font_key
+    return matplotlib.font_manager.FontProperties(
+        family=family,
+        style=style,
+        variant=variant,
+        weight=weight,
+        stretch=stretch,
+        size=1.0,
+        fname=fname,
+    )
 
 
 @functools.lru_cache(maxsize=2048)
-def _glyph_metrics(char: str, font_key: str) -> tuple[float, float, float]:
+def _glyph_metrics(char: str, font_key: _FontKey) -> tuple[float, float, float]:
     """Return unit-size `(advance, y_min, y_max)` for `char` via Matplotlib's `TextToPath`."""
     w, h, d = matplotlib.textpath.text_to_path.get_text_width_height_descent(
         char, _unit_font_properties(font_key), ismath=False
@@ -157,7 +188,7 @@ def _glyph_metrics(char: str, font_key: str) -> tuple[float, float, float]:
 
 
 @functools.lru_cache(maxsize=4096)
-def _pair_kerning(left: str, right: str, font_key: str) -> float:
+def _pair_kerning(left: str, right: str, font_key: _FontKey) -> float:
     """Return unit-size kerning adjustment between `left` and `right`."""
     pair_w, _, _ = matplotlib.textpath.text_to_path.get_text_width_height_descent(
         left + right, _unit_font_properties(font_key), ismath=False
@@ -165,7 +196,9 @@ def _pair_kerning(left: str, right: str, font_key: str) -> float:
     return pair_w - _glyph_metrics(left, font_key)[0] - _glyph_metrics(right, font_key)[0]
 
 
-def _measure_text_extents(normalized: str, fontsize: float, font_key: str) -> tuple[float, float]:
+def _measure_text_extents(
+    normalized: str, fontsize: float, font_key: _FontKey
+) -> tuple[float, float]:
     width = 0.0
     min_y = math.inf
     max_y = -math.inf
@@ -187,18 +220,19 @@ def _get_text_extents(
     t: str,
     fontsize: float = _MULTI_CHAR_FONTSIZE,
     *,
-    font_key: str | None = None,
+    font: matplotlib.font_manager.FontProperties | None = None,
     cache: _ExtentsCache | None = None,
 ) -> tuple[float, float]:
     """Return the measured (width, height) extents in px of normalized text `t`."""
     normalized = _normalize_text(t).strip()
     if not normalized:
         return 0.0, 0.0
+    fk = _font_key(font)
     if cache is None:
-        return _measure_text_extents(normalized, fontsize, font_key or str(FONT))
-    key = (normalized, fontsize)
+        return _measure_text_extents(normalized, fontsize, fk)
+    key = (normalized, fontsize, fk)
     if (extents := cache.get(key)) is None:
-        extents = cache[key] = _measure_text_extents(normalized, fontsize, font_key or str(FONT))
+        extents = cache[key] = _measure_text_extents(normalized, fontsize, fk)
     return extents
 
 
@@ -207,13 +241,12 @@ def _get_text_width(
     fontsize: float = _MULTI_CHAR_FONTSIZE,
     stroke_width: float = 0.0,
     *,
-    font_key: str | None = None,
     cache: _ExtentsCache | None = None,
 ) -> float:
     """Return the width in px of `t` plus `stroke_width` and `_BOX_PADDING` on each side."""
     if _normalize_text(t) == '':  # in case of an empty moment or virtual-tag-only entry
         return EMPTY_MOMENT_COLWIDTH
-    text_w, _ = _get_text_extents(t, fontsize, font_key=font_key, cache=cache)
+    text_w, _ = _get_text_extents(t, fontsize, cache=cache)
     return text_w + stroke_width + 2 * _BOX_PADDING
 
 
@@ -243,13 +276,12 @@ def _derive_box_height(
     measurements: Collection[tuple[int, int]] = (),
     classical_rows: Collection[float] = (),
     *,
-    font_key: str | None = None,
     cache: _ExtentsCache | None = None,
 ) -> float:
     """Derive a uniform gate box height in px using `_BOX_PADDING`."""
     max_text_h = max(
         (
-            _get_text_extents(text, _fontsize(text), font_key=font_key, cache=cache)[1]
+            _get_text_extents(text, _fontsize(text), cache=cache)[1]
             for (xi, yi), text in clean_texts.items()
             if (xi, yi) not in measurements
             and _is_boxed_gate(xi, yi, text, controlled_x_targets, qudit_rows, classical_rows)
@@ -469,7 +501,6 @@ def _fit_horizontal(
     qudit_rows: Collection[float] = (),
     classical_rows: Collection[float] = (),
     *,
-    font_key: str | None = None,
     cache: _ExtentsCache | None = None,
 ) -> tuple[list[float], list[float]]:
     """Figure out the horizontal spacing of columns to fit everything in.
@@ -487,17 +518,13 @@ def _fit_horizontal(
             tw = (
                 0.0
                 if key is None
-                else _get_text_width(
-                    key, fontsize=key_fontsize, stroke_width=1, font_key=font_key, cache=cache
-                )
+                else _get_text_width(key, fontsize=key_fontsize, stroke_width=1, cache=cache)
             )
         elif _is_boxed_gate(xi, yi, text, controlled_x_targets, qudit_rows, classical_rows):
-            tw = _get_text_width(
-                text, fontsize=_fontsize(text), stroke_width=1, font_key=font_key, cache=cache
-            )
+            tw = _get_text_width(text, fontsize=_fontsize(text), stroke_width=1, cache=cache)
         elif xi == 0 or text == '':
             # Qubit labels keep their fixed margin; empty moments get EMPTY_MOMENT_COLWIDTH.
-            tw = _get_text_width(text, font_key=font_key, cache=cache)
+            tw = _get_text_width(text, cache=cache)
         else:
             tw = 0.0
         col_widths[xi] = max(col_widths[xi], ref_boxwidth, tw)
@@ -667,7 +694,6 @@ def tdd_to_svg(
     }
     symbol_scale = _DEFAULT_SYMBOL_SCALE if ref_boxheight is None else ref_boxheight
     control_radius = symbol_scale / 8
-    font_key = str(FONT)
     extents_cache: _ExtentsCache = {}
     resolved_boxheight = (
         _derive_box_height(
@@ -676,7 +702,6 @@ def tdd_to_svg(
             qudit_rows=qudit_rows,
             measurements=measurements,
             classical_rows=classical_rows,
-            font_key=font_key,
             cache=extents_cache,
         )
         if ref_boxheight is None
@@ -699,7 +724,6 @@ def tdd_to_svg(
         key_fontsize=meter_key_fontsize,
         qudit_rows=qudit_rows,
         classical_rows=classical_rows,
-        font_key=font_key,
         cache=extents_cache,
     )
     col_centers = [s + w / 2 for s, w in zip(col_starts, col_widths)]
@@ -734,7 +758,7 @@ def tdd_to_svg(
 
         if xi == 0:
             # Qubits
-            tw, th = _get_text_extents(text, font_key=font_key, cache=extents_cache)
+            tw, th = _get_text_extents(text, cache=extents_cache)
             # Keep the wire-hiding mask inside the tight viewBox so it cannot
             # protrude at subpixel edges on unboxed rows.
             mask_x = x - max(tw / 2, 1.5)
@@ -786,7 +810,7 @@ def tdd_to_svg(
             continue
         if text == '×':
             entry_parts.append(_text(x, y + 1.5, '×', fontsize=20, fill=fg))
-            tw, th = _get_text_extents('×', fontsize=20, font_key=font_key, cache=extents_cache)
+            tw, th = _get_text_extents('×', fontsize=20, cache=extents_cache)
             # The +1.5 baseline offset visually centers '×' on y.
             extents.append((x - tw / 2, y - th / 2, x + tw / 2, y + th / 2))
             continue
