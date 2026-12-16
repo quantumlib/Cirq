@@ -324,8 +324,44 @@ message WaitGateWithUnit{
   repeated int32 qid_shape = 2;
 }
 
+// Representation of cirq.SetVariable
+message SetVariable {
+  // Name of the target SymPy symbol to assign to.
+  string target = 1;
+  // SymPy expression to evaluate and assign to target.
+  Arg expression = 2;
+}
+
+// Representation of cirq.If
+message IfOperation {
+  // Conditions that must all be satisfied for the sub-operation to execute.
+  repeated Arg conditions = 1;
+
+  // The operation to conditionally execute.
+  oneof sub_operation {
+    // Index of an Operation message in the enclosing Program's constants table.
+    int32 operation_constant_index = 2;
+    // CircuitOperation to conditionally execute.
+    CircuitOperation circuit_operation = 3;
+  }
+}
+
+// Representation of cirq.While
+message WhileOperation {
+  // Conditions that must all be satisfied while repeatedly executing the sub-operation.
+  repeated Arg conditions = 1;
+
+  // The operation to execute repeatedly while conditions are satisfied.
+  oneof sub_operation {
+    // Index of an Operation message in the enclosing Program's constants table.
+    int32 operation_constant_index = 2;
+    // CircuitOperation to execute repeatedly.
+    CircuitOperation circuit_operation = 3;
+  }
+}
+
 // An operation acts on a set of qubits.
-// next available id = 31
+// next available id = 34
 message Operation {
   // Previously deprecated fields.  Do not use.
   reserved 1, 2;
@@ -354,6 +390,9 @@ message Operation {
     AnalogDetuneCouplerOnly analog_detune_coupler_only = 28;
     AnalogDetuneQubit analog_detune_qubit = 29;
     WaitGateWithUnit wait_gate_with_unit = 30;
+    SetVariable set_variable = 31;
+    IfOperation if_operation = 32;
+    WhileOperation while_operation = 33;
   }
 
   // Which qubits the operation acts on.
@@ -509,6 +548,24 @@ message Gate {
   string id = 1;
 }
 
+// Representation of cirq.VariableLineQid
+message VariableLineQid {
+  // SymPy expression representing the 1D coordinate.
+  Arg x = 1;
+  // Dimension of the qid (e.g. 2 for a qubit).
+  int32 dimension = 2;
+}
+
+// Representation of cirq.VariableGridQid
+message VariableGridQid {
+  // SymPy expression or integer representing the row coordinate.
+  Arg row = 1;
+  // SymPy expression or integer representing the column coordinate.
+  Arg col = 2;
+  // Dimension of the qid (e.g. 2 for a qubit).
+  int32 dimension = 3;
+}
+
 // An identifier for a qubit.
 message Qubit {
   // Id of the qubit. These depend on the device being scheduled upon.
@@ -517,6 +574,13 @@ message Qubit {
   // while for qubits on a square grid these are integers separated by a
   // underscore, i.e. '0_1', '1_2', etc.
   string id = 2;
+
+  // Structured representation for symbolic Cirq 2.0 qids.
+  // When set, takes precedence over `id`.
+  oneof variable_qid {
+    VariableLineQid variable_line_qid = 3;
+    VariableGridQid variable_grid_qid = 4;
+  }
 }
 
 // Arguments needed to specify a gate.

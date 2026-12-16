@@ -1527,3 +1527,195 @@ def test_multi_programs_bad_function() -> None:
     sweep = cirq.Points('num_x', [1, 2])
     with pytest.raises(ValueError, match="Function returned unrecognized type"):
         _ = serializer.serialize_circuit_function(_bad_function, sweep)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    'op',
+    [
+        cirq.SetVariable(sympy.Symbol('a'), 0),
+        cirq.SetVariable(sympy.Symbol('a'), 5),
+        cirq.SetVariable(sympy.Symbol('a'), 0.25),
+        cirq.SetVariable(sympy.Symbol('a'), sympy.Symbol('b')),
+        cirq.SetVariable(sympy.Symbol('a'), sympy.Symbol('b') * 2 + 1),
+        cirq.SetVariable(sympy.Symbol('a'), sympy.IndexedBase('m')[0] + 1),
+        cirq.SetVariable(sympy.Symbol('a'), sympy.Symbol('b')).with_tags('assign'),
+        cirq.SetVariable(sympy.Symbol('a'), 1).with_classical_controls('m'),
+    ],
+)
+def test_set_variable_roundtrip(op: cirq.Operation) -> None:
+    serializer = cg.CircuitSerializer()
+    circuit = cirq.Circuit(cirq.Moment(op))
+    proto = serializer.serialize(circuit)
+    assert serializer.deserialize(proto) == circuit
+
+
+def test_set_variable_invalid_proto() -> None:
+    serializer = cg.CircuitSerializer()
+    empty_target = circuit_proto(
+        {'set_variable': {'expression': {'arg_value': {'float_value': 1.0}}}}, qubits=[]
+    )
+    with pytest.raises(ValueError, match='non-empty symbol name'):
+        serializer.deserialize(empty_target)
+
+    missing_expr = circuit_proto({'set_variable': {'target': 'a'}}, qubits=[])
+    with pytest.raises(ValueError, match='expression is missing'):
+        serializer.deserialize(missing_expr)
+
+    string_expr = circuit_proto(
+        {'set_variable': {'target': 'a', 'expression': {'arg_value': {'string_value': '1 + 1'}}}},
+        qubits=[],
+    )
+    with pytest.raises(TypeError, match='serialized SymPy argument'):
+        serializer.deserialize(string_expr)
+
+
+def test_if_operation_roundtrip() -> None:
+    serializer = cg.CircuitSerializer()
+    a, b, x, y = sympy.symbols('a b x y')
+    ops = [
+        cirq.If('m', cirq.X(Q0)),
+        cirq.If(a, cirq.Y(Q0)),
+        cirq.If(
+            ['m', sympy.Eq(b, 1), cirq.BitMaskKeyCondition('k', bitmask=3, target_value=1)],
+            cirq.Z(Q0),
+        ),
+        cirq.If('m', cirq.X(Q0), cirq.Z(Q1)),
+        cirq.If('m', cirq.SetVariable(x, y + 2)),
+        cirq.If('m', cirq.X(Q0).with_tags('inner')).with_tags('outer'),
+    ]
+    circuit = cirq.Circuit(cirq.Moment(op) for op in ops)
+    proto = serializer.serialize(circuit)
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert isinstance(deserialized[0].operations[0], cirq.If)
+    op_idx = proto.constants[-1].moment_value.operation_indices[0]
+    assert not proto.constants[op_idx].operation_value.qubit_constant_index
+
+
+def test_if_operation_deduplication_and_zero_constant_index() -> None:
+    serializer = cg.CircuitSerializer()
+    if_set = cirq.If('m', cirq.SetVariable(sympy.Symbol('x'), 1))
+    circuit = cirq.Circuit(cirq.Moment(if_set), cirq.Moment(if_set))
+    proto = serializer.serialize(circuit)
+    op_constants = [
+        c.operation_value
+        for c in proto.constants
+        if c.WhichOneof('const_value') == 'operation_value'
+    ]
+    assert len(op_constants) == 2
+    assert op_constants[1].if_operation.WhichOneof('sub_operation') == 'operation_constant_index'
+    assert op_constants[1].if_operation.operation_constant_index == 0
+    assert serializer.deserialize(proto) == circuit
+
+
+def test_while_operation_roundtrip() -> None:
+    serializer = cg.CircuitSerializer()
+    flag, count = sympy.symbols('flag count')
+    inner_circuit_op = cirq.CircuitOperation(
+        cirq.FrozenCircuit(cirq.H(Q0), cirq.Z(Q0))
+    ).with_classical_controls('gate_cond')
+    ops = [
+        cirq.While('m', cirq.measure(Q0, key='m')),
+        cirq.While(
+            [flag, count < 3, cirq.BitMaskKeyCondition('m', bitmask=1, target_value=1)],
+            cirq.If('m', cirq.X(Q0)),
+            cirq.SetVariable(count, count + 1),
+            cirq.measure(Q0, key='m'),
+        ),
+        cirq.While('outer', cirq.While('inner', cirq.measure(Q0, key='inner'))),
+        cirq.While('m', inner_circuit_op),
+        cirq.While('m', cirq.measure(Q0, key='m')).with_tags('loop_tag'),
+    ]
+    circuit = cirq.Circuit(cirq.Moment(op) for op in ops)
+    proto = serializer.serialize(circuit)
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert isinstance(deserialized[0].operations[0], cirq.While)
+
+
+def test_control_flow_invalid_proto() -> None:
+    serializer = cg.CircuitSerializer()
+    cond = {'measurement_key': {'string_key': 'm', 'index': -1}}
+
+    missing_sub = circuit_proto({'if_operation': {'conditions': [cond]}}, qubits=[])
+    with pytest.raises(ValueError, match='missing sub_operation'):
+        serializer.deserialize(missing_sub)
+
+    empty_cond = v2.program_pb2.Program(
+        circuit=v2.program_pb2.Circuit(
+            scheduling_strategy=v2.program_pb2.Circuit.MOMENT_BY_MOMENT,
+            moments=[
+                v2.program_pb2.Moment(
+                    operations=[op_proto({'while_operation': {'operation_constant_index': 0}})]
+                )
+            ],
+        ),
+        constants=[
+            v2.program_pb2.Constant(
+                operation_value=op_proto(
+                    {
+                        'set_variable': {
+                            'target': 'a',
+                            'expression': {'arg_value': {'float_value': 1.0}},
+                        }
+                    }
+                )
+            )
+        ],
+    )
+    with pytest.raises(ValueError, match='At least one condition'):
+        serializer.deserialize(empty_cond)
+
+    out_of_range = circuit_proto(
+        {'if_operation': {'conditions': [cond], 'operation_constant_index': 5}}, qubits=[]
+    )
+    with pytest.raises(ValueError, match='out of range'):
+        serializer.deserialize(out_of_range)
+
+    wrong_type = circuit_proto(
+        {'if_operation': {'conditions': [cond], 'operation_constant_index': 0}}, qubits=['0_0']
+    )
+    with pytest.raises(ValueError, match='expected to be an Operation'):
+        serializer.deserialize(wrong_type)
+
+    op_idx_proto = op_proto({'if_operation': {'conditions': [cond], 'operation_constant_index': 0}})
+    with pytest.raises(ValueError, match='deserialized_constants was not provided'):
+        serializer._deserialize_gate_op(op_idx_proto)
+
+    op_circ_proto = op_proto(
+        {
+            'while_operation': {
+                'conditions': [cond],
+                'circuit_operation': {'circuit_constant_index': 0},
+            }
+        }
+    )
+    with pytest.raises(ValueError, match='requires constants and deserialized_constants'):
+        serializer._deserialize_gate_op(op_circ_proto)
+
+
+def test_variable_qid_roundtrip() -> None:
+    serializer = cg.CircuitSerializer()
+    i, r, c = sympy.symbols('i r c')
+    vq_line = cirq.VariableLineQid(i)
+    vq_qudit = cirq.VariableLineQid(i + 1, dimension=3)
+    vq_grid = cirq.VariableGridQid(r, c + 2)
+    vq_grid_partial = cirq.VariableGridQid(0, c)
+
+    sub_circuit = cirq.FrozenCircuit(cirq.X(vq_line))
+    mapped_op = cirq.CircuitOperation(sub_circuit, qubit_map={vq_line: vq_grid})
+    circuit = cirq.Circuit(
+        cirq.Moment(cirq.SetVariable(i, 0), cirq.SetVariable(r, 1), cirq.SetVariable(c, 2)),
+        cirq.Moment(cirq.X(vq_line), cirq.IdentityGate(qid_shape=(3,))(vq_qudit)),
+        cirq.Moment(cirq.CZ(vq_grid, vq_grid_partial)),
+        cirq.Moment(cirq.If('m', cirq.X(vq_grid))),
+        cirq.Moment(mapped_op),
+    )
+    proto = serializer.serialize(circuit)
+    assert serializer.deserialize(proto) == circuit
+
+    inline_op_proto = v2.program_pb2.Operation(
+        xpowgate=v2.program_pb2.XPowGate(exponent=v2.program_pb2.FloatArg(float_value=1.0)),
+        qubits=[cg.serialization.arg_func_langs.qubit_to_proto(vq_grid)],
+    )
+    assert serializer._deserialize_gate_op(inline_op_proto) == cirq.X(vq_grid)
