@@ -1,0 +1,136 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Issue Rate Limit
+run-name: "Check issue #${{github.event.issue.number}} by ${{github.actor}} against rate limits"
+
+# Rate-limits newly opened issues per user over a sliding time window (in hours). Repo collaborators
+# / members / owners are exempt, as are Dependabot and explicitly allowlisted users. The values of
+# MAX_ISSUES, TIME_WINDOW, and EXEMPT_USERS can be set via corresponding repository variables
+# (prefixed with ISSUE_RATE_LIMIT_).
+
+on:
+  issues:
+    types: [opened]
+
+concurrency:
+  group: ${{github.workflow}}-${{github.event.issue.number}}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  enforce-rate-limit:
+    if: github.repository_owner == 'quantumlib'
+    name: Enforce issue rate limits
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write # Needed to list, comment on, and close rate-limited issues.
+    env:
+      MAX_ISSUES: "${{vars.ISSUE_RATE_LIMIT_MAX_ISSUES || '3'}}"
+      TIME_WINDOW: "${{vars.ISSUE_RATE_LIMIT_TIME_WINDOW || '24'}}"
+      EXEMPT_USERS: "${{vars.ISSUE_RATE_LIMIT_EXEMPT_USERS || ''}}"
+    steps:
+      - name: Check user issue velocity
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const author = issue.user.login;
+            const maxIssues = parseInt(process.env.MAX_ISSUES, 10);
+            const windowHours = parseFloat(process.env.TIME_WINDOW);
+            const trustedRoles = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const exemptUsers = new Set(
+              (process.env.EXEMPT_USERS || "")
+                .split(",")
+                .map((u) => u.trim().toLowerCase())
+                .filter(Boolean)
+            );
+
+            if (
+              (issue.user.type === "Bot" && author.toLowerCase() === "dependabot[bot]")
+              || trustedRoles.has(issue.author_association)
+              || exemptUsers.has(author.toLowerCase())
+            ) {
+              core.info(`Skipping rate-limit check for exempt user @${author}.`);
+              return;
+            }
+
+            const createdAtMs = Date.parse(issue.created_at);
+            const cutoff = new Date(createdAtMs - windowHours * 60 * 60 * 1000);
+
+            const priorIssues = await github.paginate(
+              github.rest.issues.listForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                creator: author,
+                state: "all",
+                sort: "created",
+                direction: "desc",
+                since: cutoff.toISOString(),
+                per_page: 100,
+              },
+              (response, done) => {
+                const withinWindow = [];
+                for (const item of response.data) {
+                  if (new Date(item.created_at) < cutoff) {
+                    done();
+                    break;
+                  }
+                  if (!item.pull_request && item.number < issue.number) {
+                    withinWindow.push(item);
+                  }
+                }
+                return withinWindow;
+              }
+            );
+
+            // Count strictly earlier issue numbers so bursts keep the first N open.
+            const issueCount = priorIssues.length + 1;
+            if (issueCount <= maxIssues) {
+              core.info(
+                `@${author} opened ${issueCount}/${maxIssues} ` +
+                  `allowed issues in the last ${windowHours}h.`
+              );
+              return;
+            }
+
+            const windowUnit = windowHours === 1 ? "hour" : "hours";
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              body: [
+                `@${author} To keep the issue tracker manageable, new issues ` +
+                  `are limited to **${maxIssues}** per **${windowHours} ${windowUnit}**.`,
+                "",
+                "This issue has been automatically closed. Please wait before " +
+                  "opening additional issues.",
+              ].join("\n"),
+            });
+
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              state: "closed",
+              state_reason: "not_planned",
+            });
+
+            core.notice(
+              `Closed issue #${issue.number} by @${author} ` +
+                `(exceeded ${maxIssues} issues in ${windowHours}h).`
+            );
