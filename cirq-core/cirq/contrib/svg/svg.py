@@ -8,21 +8,17 @@ import functools
 import html
 import math
 import re
-import threading
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import cast, TYPE_CHECKING
 
 import matplotlib.font_manager
-import matplotlib.ft2font
+import matplotlib.textpath
 import sympy
 
 from cirq import protocols, value
 
 if TYPE_CHECKING:
     import cirq
-
-    _GlyphIndex = matplotlib.ft2font.GlyphIndexType
-    _GlyphMetrics = tuple[_GlyphIndex, tuple[int, int, int, int], int]
 
 FONT = matplotlib.font_manager.FontProperties()
 EMPTY_MOMENT_COLWIDTH = float(21)  # assumed default column width
@@ -142,84 +138,54 @@ def _fontsize(text: str) -> int:
     return _MULTI_CHAR_FONTSIZE if len(_normalize_text(text)) > 1 else _SINGLE_CHAR_FONTSIZE
 
 
-# Reference size and DPI matching matplotlib.textpath.TextToPath; FreeType returns
-# unhinted metrics in 26.6 fixed-point (1/64 px) that scale linearly to any font size.
-_FONT_REF_SIZE = 100.0
-_FONT_REF_DPI = 72
-_FT2_FIXED_POINT_SCALE = 64.0
-
-
-class _FontMetrics:
-    """Caches unhinted FreeType glyph bounding boxes and kerning pairs for a font file."""
-
-    def __init__(self, font_path: str) -> None:
-        self._font = matplotlib.ft2font.FT2Font(font_path)
-        self._font.set_size(_FONT_REF_SIZE, _FONT_REF_DPI)
-        self._lock = threading.Lock()
-        self._glyphs: dict[str, _GlyphMetrics] = {}
-        self._kerning: dict[tuple[_GlyphIndex, _GlyphIndex], int] = {}
-
-    def _glyph(self, char: str) -> _GlyphMetrics:
-        entry = self._glyphs.get(char)
-        if entry is None:
-            with self._lock:
-                gid = self._font.get_char_index(ord(char))
-                glyph = self._font.load_glyph(gid, flags=matplotlib.ft2font.LoadFlags.NO_HINTING)
-                entry = (gid, glyph.bbox, glyph.horiAdvance)
-                self._glyphs[char] = entry
-        return entry
-
-    def _kern(self, left_gid: _GlyphIndex, right_gid: _GlyphIndex) -> int:
-        key = (left_gid, right_gid)
-        delta = self._kerning.get(key)
-        if delta is None:
-            with self._lock:
-                delta = self._font.get_kerning(
-                    left_gid, right_gid, matplotlib.ft2font.Kerning.UNFITTED
-                )
-                self._kerning[key] = delta
-        return delta
-
-    def extents(self, text: str, fontsize: float) -> tuple[float, float]:
-        """Return the (width, height) ink bounding box in px of `text` at `fontsize`."""
-        pen_x = 0
-        prev_gid: _GlyphIndex | None = None
-        min_x = min_y = math.inf
-        max_x = max_y = -math.inf
-        for char in text:
-            gid, (xmin, ymin, xmax, ymax), advance = self._glyph(char)
-            if prev_gid is not None:
-                pen_x += self._kern(prev_gid, gid)
-            if xmax > xmin or ymax > ymin:
-                min_x = min(min_x, pen_x + xmin)
-                max_x = max(max_x, pen_x + xmax)
-                min_y = min(min_y, ymin)
-                max_y = max(max_y, ymax)
-            pen_x += advance
-            prev_gid = gid
-        scale = fontsize / (_FT2_FIXED_POINT_SCALE * _FONT_REF_SIZE)
-        return ((max_x - min_x) * scale, (max_y - min_y) * scale) if min_x <= max_x else (0.0, 0.0)
-
-
 @functools.lru_cache(maxsize=16)
-def _font_metrics_for_path(font_path: str) -> _FontMetrics:
-    return _FontMetrics(font_path)
+def _unit_font_properties(_font_key: str) -> matplotlib.font_manager.FontProperties:
+    prop = FONT.copy()
+    prop.set_size(1.0)
+    return prop
 
 
-@functools.lru_cache(maxsize=16)
-def _font_metrics(_font_key: str) -> _FontMetrics:
-    return _font_metrics_for_path(matplotlib.font_manager.findfont(FONT))
+@functools.lru_cache(maxsize=2048)
+def _glyph_metrics(char: str, font_key: str) -> tuple[float, float, float]:
+    """Return unit-size `(advance, y_min, y_max)` for `char` via Matplotlib's `TextToPath`."""
+    w, h, d = matplotlib.textpath.text_to_path.get_text_width_height_descent(
+        char, _unit_font_properties(font_key), ismath=False
+    )
+    return w, -d, h - d
+
+
+@functools.lru_cache(maxsize=4096)
+def _pair_kerning(left: str, right: str, font_key: str) -> float:
+    """Return unit-size kerning adjustment between `left` and `right`."""
+    pair_w, _, _ = matplotlib.textpath.text_to_path.get_text_width_height_descent(
+        left + right, _unit_font_properties(font_key), ismath=False
+    )
+    return pair_w - _glyph_metrics(left, font_key)[0] - _glyph_metrics(right, font_key)[0]
 
 
 @functools.lru_cache(maxsize=1024)
 def _measure_text_extents(normalized: str, fontsize: float, font_key: str) -> tuple[float, float]:
-    return _font_metrics(font_key).extents(normalized, fontsize)
+    width = 0.0
+    min_y = math.inf
+    max_y = -math.inf
+    prev: str | None = None
+    for char in normalized:
+        advance, y_min, y_max = _glyph_metrics(char, font_key)
+        width += advance
+        if prev is not None:
+            width += _pair_kerning(prev, char, font_key)
+        if y_max > y_min:
+            min_y = min(min_y, y_min)
+            max_y = max(max_y, y_max)
+        prev = char
+    height = (max_y - min_y) if min_y <= max_y else 0.0
+    return width * fontsize, height * fontsize
 
 
 def _get_text_extents(t: str, fontsize: float = _MULTI_CHAR_FONTSIZE) -> tuple[float, float]:
-    """Return the measured (width, height) ink extents in px of normalized text `t`."""
-    normalized = _normalize_text(t)
-    if not normalized.strip():
+    """Return the measured (width, height) extents in px of normalized text `t`."""
+    normalized = _normalize_text(t).strip()
+    if not normalized:
         return 0.0, 0.0
     return _measure_text_extents(normalized, fontsize, str(FONT))
 
@@ -352,9 +318,9 @@ def _circled_plus(cx: float, cy: float, r: float, sw: float, *, stroke: str, fil
     return (
         f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="{stroke}" fill="{fill}" '
         f'stroke-width="{sw}" />'
-        f'<line x1="{round(cx - r, 2)}" y1="{cy}" x2="{round(cx + r, 2)}" y2="{cy}" '
+        f'<line x1="{cx - r}" y1="{cy}" x2="{cx + r}" y2="{cy}" '
         f'stroke="{stroke}" stroke-width="{sw}" />'
-        f'<line x1="{cx}" y1="{round(cy - r, 2)}" x2="{cx}" y2="{round(cy + r, 2)}" '
+        f'<line x1="{cx}" y1="{cy - r}" x2="{cx}" y2="{cy + r}" '
         f'stroke="{stroke}" stroke-width="{sw}" />'
     )
 
@@ -798,11 +764,10 @@ def tdd_to_svg(
             # At default 40x40 cells: diameter=18px (r=9px, matching 18px box letters), stroke=2px.
             cp_scale = min(cp_w, symbol_scale)
             r, sw = round(0.225 * cp_scale, 2), round(0.05 * cp_scale, 2)
-            cx, cy = round(x, 2), round(y, 2)
-            entry_parts.append(_circled_plus(cx, cy, r, sw, stroke=fg, fill=bg))
-            circle_occluders.append((cx, cy, r))
+            entry_parts.append(_circled_plus(x, y, r, sw, stroke=fg, fill=bg))
+            circle_occluders.append((x, y, r))
             cp_r = r + sw / 2
-            extents.append((cx - cp_r, cy - cp_r, cx + cp_r, cy + cp_r))
+            extents.append((x - cp_r, y - cp_r, x + cp_r, y + cp_r))
             continue
 
         entry_parts.append(_rect(boxx, boxy, boxwidth, boxheight, stroke=fg, fill=bg))

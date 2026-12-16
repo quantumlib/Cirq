@@ -41,12 +41,7 @@ def _crosshair_segments(
     circles: Iterable[tuple[float, float, float]],
 ) -> set[tuple[float, float, float, float]]:
     return {
-        seg
-        for cx, cy, r in circles
-        for seg in (
-            (round(cx - r, 2), cy, round(cx + r, 2), cy),
-            (cx, round(cy - r, 2), cx, round(cy + r, 2)),
-        )
+        seg for cx, cy, r in circles for seg in ((cx - r, cy, cx + r, cy), (cx, cy - r, cx, cy + r))
     }
 
 
