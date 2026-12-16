@@ -178,3 +178,5 @@ def test_serialize_multi_program(
         warmup_rounds=1,
     )
     assert len(msg.keyed_circuits) == num_circuits
+    # Unique PhasedXZ moments, plus 4 CZ moments and the measurement moment shared by all circuits.
+    assert sum(c.HasField('moment_value') for c in msg.constants) == num_circuits * num_cycles + 5
