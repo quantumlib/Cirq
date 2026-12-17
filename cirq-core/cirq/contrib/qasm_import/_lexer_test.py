@@ -98,7 +98,21 @@ def test_valid_ids(identifier: str) -> None:
 
 @pytest.mark.parametrize(
     'number',
-    ['1e2', '1e0', '3.', '4.e10', '.333', '1.0', '0.1', '2.0e-05', '1.2E+05', '123123.2132312'],
+    [
+        '1e2',
+        '1e0',
+        '3.',
+        '4.e10',
+        '.333',
+        '1.0',
+        '0.1',
+        '2.0e-05',
+        '1.2E+05',
+        '123123.2132312',
+        '12.5e-3',
+        '123.5e-3',
+        '.333e-3',
+    ],
 )
 def test_numbers(number: str) -> None:
     lexer = QasmLexer()
