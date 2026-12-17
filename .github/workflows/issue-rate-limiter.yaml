@@ -13,10 +13,12 @@
 # limitations under the License.
 
 name: Issue Rate Limit
-run-name: "Check issue #${{github.event.issue.number}} by ${{github.actor}} against rate limits"
+run-name: >-
+  Check issue #${{github.event.issue.number}} by ${{github.event.issue.user.login}}
+  against rate limits
 
-# Rate-limits newly opened issues per user over a sliding time window (in hours). Repo collaborators
-# / members / owners are exempt, as are Dependabot and explicitly allowlisted users. The values of
+# Rate-limits newly opened issues per user over a sliding time window (in hours). Repo
+# collaborators, members, and owners are exempt, as are explicitly allowlisted users. The values of
 # MAX_ISSUES, TIME_WINDOW, and EXEMPT_USERS can be set via corresponding repository variables
 # (prefixed with ISSUE_RATE_LIMIT_).
 
@@ -37,7 +39,7 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
-      issues: write # Needed to list, comment on, and close rate-limited issues.
+      issues: write # Needed to inspect, list, comment on, and close rate-limited issues.
     env:
       MAX_ISSUES: "${{vars.ISSUE_RATE_LIMIT_MAX_ISSUES || '3'}}"
       TIME_WINDOW: "${{vars.ISSUE_RATE_LIMIT_TIME_WINDOW || '24'}}"
@@ -49,19 +51,36 @@ jobs:
           script: |
             const issue = context.payload.issue;
             const author = issue.user.login;
-            const maxIssues = parseInt(process.env.MAX_ISSUES, 10);
-            const windowHours = parseFloat(process.env.TIME_WINDOW);
+            const rawMaxIssues = (process.env.MAX_ISSUES || "").trim();
+            const rawWindowHours = (process.env.TIME_WINDOW || "").trim();
+            const maxIssues = Number(rawMaxIssues);
+            const windowHours = Number(rawWindowHours);
+
+            if (!rawMaxIssues || !Number.isInteger(maxIssues) || maxIssues < 1) {
+              core.setFailed(
+                `Invalid ISSUE_RATE_LIMIT_MAX_ISSUES value: "${process.env.MAX_ISSUES}". ` +
+                  "Expected a positive integer."
+              );
+              return;
+            }
+            if (!rawWindowHours || !Number.isFinite(windowHours) || windowHours <= 0) {
+              core.setFailed(
+                `Invalid ISSUE_RATE_LIMIT_TIME_WINDOW value: "${process.env.TIME_WINDOW}". ` +
+                  "Expected a positive number."
+              );
+              return;
+            }
+
             const trustedRoles = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
             const exemptUsers = new Set(
               (process.env.EXEMPT_USERS || "")
-                .split(",")
-                .map((u) => u.trim().toLowerCase())
+                .split(/[\s,]+/)
+                .map((u) => u.replace(/^@/, "").toLowerCase())
                 .filter(Boolean)
             );
 
             if (
-              (issue.user.type === "Bot" && author.toLowerCase() === "dependabot[bot]")
-              || trustedRoles.has(issue.author_association)
+              trustedRoles.has(issue.author_association)
               || exemptUsers.has(author.toLowerCase())
             ) {
               core.info(`Skipping rate-limit check for exempt user @${author}.`);
@@ -69,9 +88,12 @@ jobs:
             }
 
             const createdAtMs = Date.parse(issue.created_at);
-            const cutoff = new Date(createdAtMs - windowHours * 60 * 60 * 1000);
+            const cutoffMs = createdAtMs - windowHours * 60 * 60 * 1000;
+            const cutoff = new Date(cutoffMs);
 
-            const priorIssues = await github.paginate(
+            // Count strictly earlier issue numbers so bursts keep the first N open.
+            let priorCount = 0;
+            await github.paginate(
               github.rest.issues.listForRepo,
               {
                 owner: context.repo.owner,
@@ -84,27 +106,40 @@ jobs:
                 per_page: 100,
               },
               (response, done) => {
-                const withinWindow = [];
                 for (const item of response.data) {
-                  if (new Date(item.created_at) < cutoff) {
+                  if (Date.parse(item.created_at) < cutoffMs) {
                     done();
                     break;
                   }
                   if (!item.pull_request && item.number < issue.number) {
-                    withinWindow.push(item);
+                    priorCount++;
+                    if (priorCount >= maxIssues) {
+                      done();
+                      break;
+                    }
                   }
                 }
-                return withinWindow;
+                return [];
               }
             );
 
-            // Count strictly earlier issue numbers so bursts keep the first N open.
-            const issueCount = priorIssues.length + 1;
+            const issueCount = priorCount + 1;
             if (issueCount <= maxIssues) {
               core.info(
                 `@${author} opened ${issueCount}/${maxIssues} ` +
                   `allowed issues in the last ${windowHours}h.`
               );
+              return;
+            }
+
+            // Re-fetch live state so re-runs don't comment on or mutate already-closed issues.
+            const { data: currentIssue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+            });
+            if (currentIssue.state === "closed") {
+              core.info(`Issue #${issue.number} is already closed; skipping.`);
               return;
             }
 
@@ -114,11 +149,11 @@ jobs:
               repo: context.repo.repo,
               issue_number: issue.number,
               body: [
-                `@${author} To keep the issue tracker manageable, new issues ` +
+                `@${author}, to keep the issue tracker manageable, new issues ` +
                   `are limited to **${maxIssues}** per **${windowHours} ${windowUnit}**.`,
                 "",
                 "This issue has been automatically closed. Please wait before " +
-                  "opening additional issues.",
+                  "opening additional issues (closed attempts also count toward the limit).",
               ].join("\n"),
             });
 
