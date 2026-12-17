@@ -12,15 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Summary: rate-limits newly opened issues per user over a sliding time window (in hours).
+# Configuration is done via repository variables:
+#
+# - ISSUE_RATE_LIMIT_TIME_WINDOW: time window (in hours) used for evaluation.
+#
+# - ISSUE_RATE_LIMIT_MAX_ISSUES: how many issues can be opened in the time window before
+#     additional issues from the same account are closed.
+#
+# - ISSUE_RATE_LIMIT_EXEMPT_USERS: users who are exempt (in addition to users who are
+#     repository collaborators, members, and owners).
+
 name: Issue Rate Limit
 run-name: >-
   Check issue #${{github.event.issue.number}} by ${{github.event.issue.user.login}}
   against rate limits
-
-# Rate-limits newly opened issues per user over a sliding time window (in hours). Repo
-# collaborators, members, and owners are exempt, as are explicitly allowlisted users. The values of
-# MAX_ISSUES, TIME_WINDOW, and EXEMPT_USERS can be set via corresponding repository variables
-# (prefixed with ISSUE_RATE_LIMIT_).
 
 on:
   issues:
