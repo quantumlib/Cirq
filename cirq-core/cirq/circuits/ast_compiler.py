@@ -18,16 +18,16 @@ from __future__ import annotations
 
 import ast
 import builtins
-from collections.abc import Callable, Iterable, Sequence
 import dataclasses
 import inspect
 import operator
 import textwrap
-from typing import Any, overload, TYPE_CHECKING, get_args, get_origin, get_type_hints
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, get_args, get_origin, get_type_hints, overload, TYPE_CHECKING
 
 import sympy
 
-from cirq import devices, ops
+from cirq import _compat, devices, ops
 from cirq.circuits.call_function_operation import CallFunctionOperation
 from cirq.circuits.circuit import Circuit
 from cirq.circuits.circuit_function import CircuitFunction
@@ -626,17 +626,20 @@ class CompiledCircuitFunction(CircuitFunction):
     def __init__(
         self,
         name: str,
-        circuit: Circuit,
-        function_params: Sequence[sympy.Symbol],
+        circuit: cirq.AbstractCircuit,
+        function_params: Sequence[sympy.Symbol] | None = None,
         *,
-        param_specs: Sequence[_ParamSpec],
-        defaults: dict[str, Any],
+        param_specs: Sequence[_ParamSpec | tuple[str, str, Sequence[sympy.Symbol]]] = (),
+        defaults: Mapping[str, Any] | None = None,
         inline: bool = False,
         specialize_fn: Callable[[tuple[int, ...]], CompiledCircuitFunction] | None = None,
     ) -> None:
         super().__init__(name=name, circuit=circuit, function_params=function_params)
-        self._param_specs = tuple(param_specs)
-        self._defaults = dict(defaults)
+        self._param_specs = tuple(
+            s if isinstance(s, _ParamSpec) else _ParamSpec(s[0], s[1], tuple(s[2]))
+            for s in param_specs
+        )
+        self._defaults = dict(defaults or {})
         self._inline = inline
         self._specialize_fn = specialize_fn
         self._specializations: dict[tuple[int, ...], CompiledCircuitFunction] = {}
@@ -644,6 +647,65 @@ class CompiledCircuitFunction(CircuitFunction):
             i
             for i, s in enumerate(self._param_specs)
             if s.kind in ("line_qubit_seq", "grid_qubit_seq")
+        )
+
+    def _value_equality_values_(self) -> Any:
+        return (
+            self._name,
+            self._circuit,
+            self._function_params,
+            self._param_specs,
+            tuple(sorted(self._defaults.items())),
+            self._inline,
+        )
+
+    def _json_dict_(self) -> dict[str, Any]:
+        return {
+            "name": self._name,
+            "circuit": self._circuit,
+            "function_params": self._function_params,
+            "param_specs": [[s.name, s.kind, list(s.symbols)] for s in self._param_specs],
+            "defaults": list(self._defaults.items()),
+            "inline": self._inline,
+        }
+
+    @classmethod
+    def _from_json_dict_(
+        cls,
+        name: str,
+        circuit: cirq.FrozenCircuit,
+        function_params: Sequence[sympy.Symbol],
+        param_specs: Sequence[tuple[str, str, Sequence[sympy.Symbol]]] = (),
+        defaults: Sequence[tuple[str, Any]] = (),
+        inline: bool = False,
+        **kwargs: Any,
+    ) -> CompiledCircuitFunction:
+        return cls(
+            name=name,
+            circuit=circuit,
+            function_params=function_params,
+            param_specs=[(n, k, tuple(syms)) for n, k, syms in param_specs],
+            defaults=dict(defaults),
+            inline=inline,
+        )
+
+    def __repr__(self) -> str:
+        param_items = ", ".join(_compat.proper_repr(p) for p in self._function_params)
+        spec_strs: list[str] = []
+        for s in self._param_specs:
+            syms = ", ".join(_compat.proper_repr(sym) for sym in s.symbols)
+            tuple_str = f"({syms},)" if len(s.symbols) == 1 else f"({syms})"
+            spec_strs.append(f"({s.name!r}, {s.kind!r}, {tuple_str})")
+        spec_items = ", ".join(spec_strs)
+        return (
+            f"cirq.CompiledCircuitFunction("
+            f"name={self._name!r}, "
+            f"circuit={self._circuit!r}, "
+            f"function_params=[{param_items}], "
+            f"param_specs=[{spec_items}], "
+            f"defaults={_compat.proper_repr(self._defaults)}, "
+            f"inline={self._inline!r}"
+            f")"
         )
 
     @property
@@ -810,10 +872,7 @@ def circuit_function(
 
 
 def circuit_function(
-    func: Callable[..., Any] | None = None,
-    *,
-    name: str | None = None,
-    inline: bool = False,
+    func: Callable[..., Any] | None = None, *, name: str | None = None, inline: bool = False
 ) -> CompiledCircuitFunction | Callable[[Callable[..., Any]], CompiledCircuitFunction]:
     """Decorator that compiles a Python function into a `CompiledCircuitFunction`.
 
