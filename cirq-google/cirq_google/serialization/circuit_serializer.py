@@ -324,6 +324,8 @@ class CircuitSerializer(serializer.Serializer):
                 msg.moment_indices.append(cached_moment[1])
                 continue
             op_indices: list[int] = []
+            zero_qubit_op_indices: list[int] = []
+            has_zero_qubit_circuit_op = False
             moment_proto: v2.program_pb2.Moment | None = None
 
             for op in moment.operations:
@@ -341,6 +343,8 @@ class CircuitSerializer(serializer.Serializer):
                         op_index = len(constants) - 1
                         op_constants[op_key] = op_index
                     op_indices.append(op_index)
+                    if not op.qubits:
+                        zero_qubit_op_indices.append(op_index)
                     continue
 
                 untagged_op = op.untagged
@@ -361,6 +365,8 @@ class CircuitSerializer(serializer.Serializer):
                     )
                     for control in op.classical_controls:
                         arg_func_langs.condition_to_proto(control, out=op_pb_c.conditioned_on.add())
+                    if not op.qubits:
+                        has_zero_qubit_circuit_op = True
                 else:
                     op_index = raw_constants.get(op)
                     if op_index is None:
@@ -381,6 +387,8 @@ class CircuitSerializer(serializer.Serializer):
                         op_index = len(constants) - 1
                         raw_constants[op] = op_index
                     op_indices.append(op_index)
+                    if not op.qubits:
+                        zero_qubit_op_indices.append(op_index)
 
             tag_indices: list[int] = []
             if moment.tags:
@@ -395,14 +403,16 @@ class CircuitSerializer(serializer.Serializer):
             # instead of hashing cirq.Moment, which sorts Operations and hashes each op.
             sorted_op_indices = tuple(sorted(op_indices))
             if moment_proto is not None:
+                c_ops = [c.SerializeToString() for c in moment_proto.circuit_operations]
                 moment_key: Any = (
                     b'c',
                     sorted_op_indices,
+                    tuple(zero_qubit_op_indices),
                     tuple(tag_indices),
-                    tuple(sorted(c.SerializeToString() for c in moment_proto.circuit_operations)),
+                    tuple(c_ops) if has_zero_qubit_circuit_op else tuple(sorted(c_ops)),
                 )
-            elif tag_indices:
-                moment_key = (sorted_op_indices, tuple(tag_indices))
+            elif zero_qubit_op_indices or tag_indices:
+                moment_key = (sorted_op_indices, tuple(zero_qubit_op_indices), tuple(tag_indices))
             else:
                 moment_key = sorted_op_indices
 

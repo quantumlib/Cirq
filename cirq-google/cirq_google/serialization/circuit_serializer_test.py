@@ -1664,6 +1664,44 @@ def test_stimcirq_gates():
     assert deserialized_circuit == c
 
 
+def test_stimcirq_zero_qubit_op_order():
+    stimcirq = pytest.importorskip("stimcirq")
+    serializer = cg.CircuitSerializer()
+    q = cirq.q(0, 0)
+    shift = stimcirq.ShiftCoordsAnnotation([1.0])
+    det = stimcirq.DetAnnotation(parity_keys=['m'], coordinate_metadata=[0.0])
+    c = cirq.Circuit(
+        cirq.Moment(cirq.measure(q, key='m')),
+        cirq.Moment(shift, det),
+        cirq.Moment(det, shift),
+        cirq.Moment(shift, cirq.X(q), det),
+        cirq.Moment(cirq.X(q), shift, det),
+    )
+    proto = serializer.serialize(c)
+    indices = list(proto.circuit.moment_indices)
+    assert indices[1] != indices[2]
+    assert indices[3] == indices[4]
+    assert serializer.deserialize(proto) == c
+
+
+def test_zero_qubit_circuit_op_order():
+    serializer = cg.CircuitSerializer()
+    cop1 = cirq.CircuitOperation(cirq.FrozenCircuit(), repetitions=2)
+    cop2 = cirq.CircuitOperation(cirq.FrozenCircuit(), repetitions=3)
+    id0 = cirq.IdentityGate(0)()
+    id0_tagged = id0.with_tags('t')
+    c = cirq.Circuit(
+        cirq.Moment(cop1, cop2),
+        cirq.Moment(cop2, cop1),
+        cirq.Moment(id0, id0_tagged),
+        cirq.Moment(id0_tagged, id0),
+    )
+    proto = serializer.serialize(c)
+    assert proto.circuit.moment_indices[0] != proto.circuit.moment_indices[1]
+    assert proto.circuit.moment_indices[2] != proto.circuit.moment_indices[3]
+    assert serializer.deserialize(proto) == c
+
+
 def _create_circuit(num_x: int, exponent: float) -> cirq.Circuit:
     q = cirq.q(1, 2)
     circuit = cirq.Circuit()
