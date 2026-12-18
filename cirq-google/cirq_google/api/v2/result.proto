@@ -14,6 +14,11 @@ message Result {
   // as the parameter_sweeps repeated field in the RunContext that generated
   // these results.
   repeated SweepResult sweep_results = 1;
+
+  // If true, the server omitted ParameterizedResult.params.assignments (in
+  // response to RunContext.omit_result_params) and clients should reconstruct
+  // them from the job's RunContext sweeps.
+  bool params_omitted = 2;
 }
 
 // The result of a process which determines optimal values for a subset of the parameters in a given

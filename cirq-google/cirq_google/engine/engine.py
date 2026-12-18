@@ -96,6 +96,7 @@ class EngineContext:
         # TODO(#5996) Remove enable_streaming once the feature is stable.
         enable_streaming: bool = True,
         compress_run_context: bool = False,
+        omit_result_params: bool = False,
     ) -> None:
         """Context and client for using Quantum Engine.
 
@@ -117,6 +118,9 @@ class EngineContext:
             compress_run_context:  If true, the run context (i.e. sweep information)
                 will be compressed using gzip in transit.  This will save on data transfer size
                 but will add a small overhead client-side.
+            omit_result_params: If true, asks the server to omit
+                `ParameterizedResult.params.assignments` in the returned `Result`
+                proto and reconstructs them client-side from the sweep.
 
         Raises:
             ValueError: If either `service_args` and `verbose` were supplied
@@ -131,6 +135,7 @@ class EngineContext:
         self.serializer = serializer
         self.enable_streaming = enable_streaming
         self.compress_run_context = compress_run_context
+        self.omit_result_params = omit_result_params
 
         if not client:
             client = engine_client.EngineClient(service_args=service_args, verbose=verbose)
@@ -138,7 +143,15 @@ class EngineContext:
         self.timeout = timeout
 
     def copy(self) -> EngineContext:
-        return EngineContext(proto_version=self.proto_version, client=self.client)
+        return EngineContext(
+            proto_version=self.proto_version,
+            client=self.client,
+            timeout=self.timeout,
+            serializer=self.serializer,
+            enable_streaming=self.enable_streaming,
+            compress_run_context=self.compress_run_context,
+            omit_result_params=self.omit_result_params,
+        )
 
     def _value_equality_values_(self):
         return self.proto_version, self.client
@@ -170,7 +183,12 @@ class EngineContext:
         if self.proto_version != ProtoVersion.V2:
             raise ValueError(f'invalid run context proto version: {self.proto_version}')
         return util.pack_any(
-            v2.run_context_to_proto(sweeps, repetitions, compress_proto=self.compress_run_context)
+            v2.run_context_to_proto(
+                sweeps,
+                repetitions,
+                compress_proto=self.compress_run_context,
+                omit_result_params=self.omit_result_params,
+            )
         )
 
 
@@ -400,6 +418,8 @@ class Engine(abstract_engine.AbstractEngine):
                 `processor_id` is empty.
         """
 
+        sweeps = cirq.to_sweeps(params)
+
         async def create_program_and_job() -> engine_job.EngineJob:
             try:
                 engine_program = await self.create_program_async(
@@ -417,7 +437,7 @@ class Engine(abstract_engine.AbstractEngine):
 
             return await engine_program.run_sweep_async(
                 job_id=job_id,
-                params=params,
+                params=sweeps,
                 repetitions=repetitions,
                 processor_id=processor_id,
                 description=job_description,
@@ -432,7 +452,7 @@ class Engine(abstract_engine.AbstractEngine):
                 program_id = _make_random_id('prog-')
             if not job_id:
                 job_id = _make_random_id('job-')
-            run_context = self.context._serialize_run_context(params, repetitions)
+            run_context = self.context._serialize_run_context(sweeps, repetitions)
 
             if isinstance(program, cirq.AbstractCircuit):
                 code = self.context._serialize_program(program)
@@ -461,6 +481,7 @@ class Engine(abstract_engine.AbstractEngine):
                 self.context,
                 job_result_future=job_result_future,
                 recreate_job=create_program_and_job,
+                sweeps=sweeps if self.context.omit_result_params else None,
             )
 
         return await create_program_and_job()
