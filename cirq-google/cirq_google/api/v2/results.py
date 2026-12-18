@@ -134,8 +134,7 @@ def results_to_proto(
     """
     if out is None:
         out = result_pb2.Result()
-    if omit_params:
-        out.params_omitted = True
+    out.params_omitted = omit_params
     for trial_sweep in trial_sweeps:
         sweep_result = out.sweep_results.add()
         for i, trial_result in enumerate(trial_sweep):

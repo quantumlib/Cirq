@@ -1068,7 +1068,7 @@ def test_mapping_results_batch_job(get_job_results, mock_is_batch, mock_batch_ke
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
-def test_results_with_omitted_params_uses_stashed_sweeps(get_job_results):
+def test_results_with_omitted_params_uses_stashed_sweeps(get_job_results: mock.MagicMock) -> None:
     sweep = cirq.Points('x', [0.0, 1.0])
     proto = v2.result_pb2.Result(params_omitted=True)
     sr = proto.sweep_results.add()
@@ -1100,7 +1100,9 @@ def test_results_with_omitted_params_uses_stashed_sweeps(get_job_results):
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_async')
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
-def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_results, get_job):
+def test_results_with_omitted_params_cold_lookup_fetches_run_context(
+    get_job_results: mock.MagicMock, get_job: mock.MagicMock
+) -> None:
     sweep = cirq.Points('x', [0.25, 0.75])
     proto = v2.result_pb2.Result(params_omitted=True)
     sr = proto.sweep_results.add()
@@ -1176,7 +1178,9 @@ def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_res
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_async')
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
-def test_results_with_omitted_params_cold_lookup_compressed_run_context(get_job_results, get_job):
+def test_results_with_omitted_params_cold_lookup_compressed_run_context(
+    get_job_results: mock.MagicMock, get_job: mock.MagicMock
+) -> None:
     sweep = cirq.Points('x', [0.25, 0.75])
     proto = v2.result_pb2.Result(params_omitted=True)
     sr = proto.sweep_results.add()

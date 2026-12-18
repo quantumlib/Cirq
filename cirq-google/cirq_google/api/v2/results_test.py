@@ -416,7 +416,7 @@ def test_results_from_proto_default_ordering():
     )
 
 
-def test_results_to_and_from_proto_omit_params():
+def test_results_to_and_from_proto_omit_params() -> None:
     measurements = [v2.MeasureInfo('m', [q(0, 0)], instances=1, invert_mask=[False], tags=[])]
     sweep = cirq.Points('x', [0.0, 0.5, 1.0])
     trial_results = [
@@ -440,19 +440,14 @@ def test_results_to_and_from_proto_omit_params():
 
     reconstructed = v2.results_from_proto(proto, measurements, sweeps=[sweep])
     assert len(reconstructed) == 1
-    assert len(reconstructed[0]) == 3
-    for got, expected in zip(reconstructed[0], trial_results):
-        assert got.params == expected.params
-        np.testing.assert_array_equal(got.measurements['m'], expected.measurements['m'])
+    assert reconstructed[0] == trial_results
 
     # Single sweep broadcasts across multiple sweep_results (e.g., keyed multi-circuit batches).
     multi_proto = v2.results_to_proto(
         [trial_results, trial_results], measurements, omit_params=True
     )
     reconstructed_multi = v2.results_from_proto(multi_proto, measurements, sweeps=[sweep])
-    assert len(reconstructed_multi) == 2
-    for sweep_res in reconstructed_multi:
-        assert [r.params for r in sweep_res] == [r.params for r in trial_results]
+    assert reconstructed_multi == [trial_results, trial_results]
 
     # Mismatched sweep count raises ValueError.
     with pytest.raises(ValueError, match='Number of sweeps'):

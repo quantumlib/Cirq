@@ -175,7 +175,7 @@ def mock_grpc_client_async():
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient')
-def test_create_context(client):
+def test_create_context(client: mock.MagicMock) -> None:
     with pytest.raises(ValueError, match='specify service_args and verbose or client'):
         EngineContext(cg.engine.engine.ProtoVersion.V1, {'args': 'test'}, True, mock.Mock())
     with pytest.raises(ValueError, match='no longer supported'):
@@ -1453,7 +1453,9 @@ def test_engine_calibrate_for_circuit_no_results_raises(client_mock):
 
 @pytest.mark.parametrize('enable_streaming', [True, False])
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
-def test_run_sweep_generator_params_with_omit_result_params(client, enable_streaming):
+def test_run_sweep_generator_params_with_omit_result_params(
+    client: mock.MagicMock, enable_streaming: bool
+) -> None:
     proto = v2.result_pb2.Result(params_omitted=True)
     for _ in range(2):
         sr = proto.sweep_results.add()
@@ -1487,7 +1489,9 @@ def test_run_sweep_generator_params_with_omit_result_params(client, enable_strea
 
 @pytest.mark.parametrize('enable_streaming', [True, False])
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
-def test_run_sweep_does_not_stash_sweeps_when_omit_result_params_false(client, enable_streaming):
+def test_run_sweep_does_not_stash_sweeps_when_omit_result_params_false(
+    client: mock.MagicMock, enable_streaming: bool
+) -> None:
     setup_run_circuit_with_result_(client, _RESULTS_V2)
     engine = cg.Engine(
         project_id='proj',

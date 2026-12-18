@@ -449,8 +449,7 @@ def run_context_to_proto(
     if compress_proto:
         uncompressed_wrapper = out
         out = run_context_pb2.RunContext()
-    if omit_result_params:
-        out.omit_result_params = True
+    out.omit_result_params = omit_result_params
 
     sweeps_list = cirq.to_sweeps(sweepable)
     if isinstance(repetitions, Sequence) and not isinstance(repetitions, str):
@@ -474,7 +473,6 @@ def run_context_to_proto(
     if compress_proto:
         raw_bytes = out.SerializeToString()
         uncompressed_wrapper.compressed_run_context = gzip.compress(raw_bytes)
-        if omit_result_params:
-            uncompressed_wrapper.omit_result_params = True
+        uncompressed_wrapper.omit_result_params = omit_result_params
         return uncompressed_wrapper
     return out

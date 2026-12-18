@@ -91,6 +91,11 @@ class EngineJob(abstract_job.AbstractJob):
             job_result_future: A future to be completed when the job result is available.
                 If set, EngineJob will await this future when a caller asks for the job result. If
                 the future is completed with a `QuantumJob`, it is assumed that the job has failed.
+            recreate_job: Optional async callable used to recreate the job via unary RPCs if a
+                streamed job fails with a retryable `StreamError`.
+            sweeps: Optional sequence of local `cirq.Sweep` objects submitted with the job, used to
+                reconstruct trial parameters when `Result.params_omitted` is set without fetching
+                the `RunContext` from the server.
         """
         self.project_id = project_id
         self.program_id = program_id
