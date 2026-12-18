@@ -1457,7 +1457,7 @@ class MutablePauliString(Generic[TKey]):
         return self._imul_helper(other, sign)
 
     def inplace_left_multiply_by(self, other: cirq.PAULI_STRING_LIKE) -> cirq.MutablePauliString:
-        """Left-multiplies this Pauli string with other Pauli string in place.
+        """Multiplies this Pauli string with other Pauli string in place.
 
         Updates this Pauli string to the product of `self * other`.
 
@@ -1487,7 +1487,7 @@ class MutablePauliString(Generic[TKey]):
         return cls(pauli_int_dict=dict(pauli_int_dict), coefficient=coefficient)
 
     def inplace_right_multiply_by(self, other: cirq.PAULI_STRING_LIKE) -> cirq.MutablePauliString:
-        """Right-multiplies this Pauli string with other Pauli string in place.
+        """Multiplies other Pauli string with this Pauli string in place.
 
         Updates this Pauli string to the product of `other * self`.
 
@@ -1539,7 +1539,9 @@ class MutablePauliString(Generic[TKey]):
         return result
 
     def __imul__(self, other: cirq.PAULI_STRING_LIKE) -> cirq.MutablePauliString:
-        """Left-multiplies a Pauli string into this Pauli string.
+        """Multiplies other Pauli string with this Pauli string in place.
+
+        Updates this Pauli string to the product of `other * self`.
 
         Args:
             other: A Pauli string or `cirq.PAULI_STRING_LIKE` to left-multiply
