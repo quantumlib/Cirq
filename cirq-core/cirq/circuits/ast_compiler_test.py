@@ -92,13 +92,13 @@ def test_parameter_annotation_and_call_validation() -> None:
     with pytest.raises(TypeError, match="Expected LineQubit"):
         simple_line("bad", 0.5)
     with pytest.raises(TypeError, match="takes at most 2"):
-        simple_line(0, 0.5, 1.0)
+        simple_line(0, 0.5, 1.0)  # pylint: disable=too-many-function-args
     with pytest.raises(TypeError, match="duplicate parameters"):
-        simple_line(0, q=1)
+        simple_line(0, q=1)  # pylint: disable=no-value-for-parameter
     with pytest.raises(TypeError, match="unrecognized keyword arguments"):
         simple_line(0, 0.5, extra=1)
     with pytest.raises(TypeError, match="missing required argument"):
-        simple_line(0)
+        simple_line(0)  # pylint: disable=no-value-for-parameter
     with pytest.raises(ValueError, match="no sequence parameters to specialize"):
         simple_line.specialize(2)
 
@@ -135,10 +135,12 @@ def test_measurement_auto_key_and_if_statement() -> None:
 
 
 def test_if_else_and_static_if() -> None:
+    apply_x = True
+
     @cirq.circuit_function
     def branch_prog(q0: cirq.LineQubit, q1: cirq.LineQubit):  # pragma: no cover
         pass  # noqa: PIE790
-        if True:
+        if apply_x:
             cirq.X(q0)
         else:
             cirq.Z(q0)
@@ -219,7 +221,7 @@ def test_while_loop_repeat_until_success() -> None:
     assert len(while_ops) == 2
 
     c_rus_only = cirq.Circuit(
-        [op for op in c.all_operations() if not isinstance(op, cirq.While) or len(op.qubits) == 2],
+        [op for op in c.all_operations() if not isinstance(op, cirq.While) or len(op.qubits) == 2]
     )
     assert len(c_rus_only) >= 1
 
