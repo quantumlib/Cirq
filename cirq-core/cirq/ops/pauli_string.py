@@ -1544,8 +1544,7 @@ class MutablePauliString(Generic[TKey]):
         Updates this Pauli string to the product of `other * self`.
 
         Args:
-            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to left-multiply
-                into `self`.
+            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to multiply into `self`.
 
         Returns:
             The `self` mutable Pauli string that was successfully mutated.
