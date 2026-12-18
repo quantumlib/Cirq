@@ -65,10 +65,14 @@ _SERIALIZER_NAME = 'v2_5'
 
 
 def _is_circuit_op(op: cirq.Operation) -> bool:
-    return isinstance(op.untagged, cirq.CircuitOperation) or (
-        isinstance(op.untagged, cirq.ClassicallyControlledOperation)
-        and isinstance(op.untagged.without_classical_controls(), cirq.CircuitOperation)
-    )
+    if isinstance(op.untagged, cirq.CircuitOperation):
+        return True
+    if isinstance(op.untagged, cirq.ClassicallyControlledOperation):
+        try:
+            return isinstance(op.untagged.without_classical_controls(), cirq.CircuitOperation)
+        except NotImplementedError:
+            return False
+    return False
 
 
 class CircuitSerializer(serializer.Serializer):
@@ -1140,11 +1144,11 @@ class CircuitSerializer(serializer.Serializer):
             target_name = operation_proto.set_variable.target
             if not target_name:
                 raise ValueError('SetVariable target must be a non-empty symbol name.')
-            expr = arg_func_langs._check_sympy_arg(
-                arg_func_langs.arg_from_proto(
-                    operation_proto.set_variable.expression, required_arg_name='expression'
-                )
+            expr = arg_func_langs.arg_from_proto(
+                operation_proto.set_variable.expression, required_arg_name='expression'
             )
+            if not isinstance(expr, (sympy.Basic, *arg_func_langs.FLOAT_TYPES)):
+                raise TypeError(f'Expected a serialized SymPy argument, got {type(expr)}.')
             sympy_expr = expr if isinstance(expr, sympy.Basic) else sympy.sympify(expr)
             op = cirq.SetVariable(target=sympy.Symbol(target_name), expression=sympy_expr)
         elif which_gate_type == 'if_operation':
