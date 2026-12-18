@@ -410,7 +410,8 @@ def test_amplitude_damp_consistency(gamma: float) -> None:
 
 @pytest.mark.parametrize('gamma', [0.0, 0.1, 0.5, 0.9, 1.0])
 @pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
-def test_amplitude_damping_apply_channel_dtype(gamma: float, dtype) -> None:
+@pytest.mark.parametrize('qubit_axis', [0, 1])
+def test_amplitude_damping_apply_channel_dtype(gamma: float, dtype, qubit_axis: int) -> None:
     channel = cirq.amplitude_damp(gamma)
     rng = np.random.default_rng(0)
     state = rng.normal(size=4) + 1j * rng.normal(size=4)
@@ -423,13 +424,16 @@ def test_amplitude_damping_apply_channel_dtype(gamma: float, dtype) -> None:
         out_buffer=np.zeros_like(rho_tensor),
         auxiliary_buffer0=np.zeros_like(rho_tensor),
         auxiliary_buffer1=np.zeros_like(rho_tensor),
-        left_axes=[1],
-        right_axes=[3],
+        left_axes=[qubit_axis],
+        right_axes=[qubit_axis + 2],
     )
     actual = channel._apply_channel_(args)
     assert actual is args.out_buffer
     actual = actual.reshape(4, 4)
-    kraus_ops = [np.kron(np.eye(2), k) for k in cirq.kraus(channel)]
+    if qubit_axis == 0:
+        kraus_ops = [np.kron(k, np.eye(2)) for k in cirq.kraus(channel)]
+    else:
+        kraus_ops = [np.kron(np.eye(2), k) for k in cirq.kraus(channel)]
     expected = sum(k @ rho @ k.conj().T for k in kraus_ops)
 
     np.testing.assert_allclose(actual, expected, atol=1e-6)
