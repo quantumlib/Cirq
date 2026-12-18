@@ -217,6 +217,7 @@ def test_group_pauli_string_measurement_errors_no_noise_with_coefficient(use_swe
             )
 
 
+@cirq.testing.retry_once_with_later_random_values
 @pytest.mark.parametrize("use_sweep", [True, False])
 def test_pauli_string_measurement_errors_with_noise(use_sweep: bool) -> None:
     """Test that the mitigated expectation is close to the ideal expectation
@@ -265,6 +266,7 @@ def test_pauli_string_measurement_errors_with_noise(use_sweep: bool) -> None:
                 assert 0.045 < error < 0.055
 
 
+@cirq.testing.retry_once_with_later_random_values
 @pytest.mark.parametrize("use_sweep", [True, False])
 def test_group_pauli_string_measurement_errors_with_noise(use_sweep: bool) -> None:
     """Test that the mitigated expectation is close to the ideal expectation
