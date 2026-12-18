@@ -1070,7 +1070,7 @@ def test_mapping_results_batch_job(get_job_results, mock_is_batch, mock_batch_ke
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
 def test_results_with_omitted_params_uses_stashed_sweeps(get_job_results):
     sweep = cirq.Points('x', [0.0, 1.0])
-    proto = v2.result_pb2.Result()
+    proto = v2.result_pb2.Result(params_omitted=True)
     sr = proto.sweep_results.add()
     sr.repetitions = 1
     for bit in (0, 1):
@@ -1102,7 +1102,7 @@ def test_results_with_omitted_params_uses_stashed_sweeps(get_job_results):
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
 def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_results, get_job):
     sweep = cirq.Points('x', [0.25, 0.75])
-    proto = v2.result_pb2.Result()
+    proto = v2.result_pb2.Result(params_omitted=True)
     sr = proto.sweep_results.add()
     sr.repetitions = 1
     for bit in (0, 1):
@@ -1133,9 +1133,9 @@ def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_res
             value=proto.SerializeToString(),
         )
     )
-    job = cg.EngineJob(
-        'a', 'b', 'steve', EngineContext(omit_result_params=True), _job=qjob_without_rc
-    )
+    # Cold lookup with a default EngineContext (omit_result_params=False) still fetches run_context
+    # because Result.params_omitted is True.
+    job = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_without_rc)
     results = job.results()
     assert [r.params for r in results] == list(sweep)
     get_job.assert_called_once_with('a', 'b', 'steve', True)
@@ -1146,9 +1146,28 @@ def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_res
     assert [r.params for r in job_with_rc.results()] == list(sweep)
     get_job.assert_not_called()
 
-    # When omit_result_params is False and no run_context/sweeps are cached, return empty params.
-    job_no_rc = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_without_rc)
-    assert [r.params for r in job_no_rc.results()] == [
+    # When params_omitted is True but get_job returns no run_context, return empty params.
+    get_job.return_value = qjob_without_rc
+    job_missing_rc = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_without_rc)
+    assert [r.params for r in job_missing_rc.results()] == [
+        cirq.ParamResolver({}),
+        cirq.ParamResolver({}),
+    ]
+    get_job.assert_called_once_with('a', 'b', 'steve', True)
+
+    # When params_omitted is False (e.g., unparameterized job), do not call get_job.
+    get_job.reset_mock()
+    proto_not_omitted = v2.result_pb2.Result()
+    proto_not_omitted.CopyFrom(proto)
+    proto_not_omitted.params_omitted = False
+    get_job_results.return_value = quantum.QuantumResult(
+        result=any_pb2.Any(
+            type_url='type.googleapis.com/cirq.google.api.v2.Result',
+            value=proto_not_omitted.SerializeToString(),
+        )
+    )
+    job_not_omitted = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_without_rc)
+    assert [r.params for r in job_not_omitted.results()] == [
         cirq.ParamResolver({}),
         cirq.ParamResolver({}),
     ]
@@ -1159,7 +1178,7 @@ def test_results_with_omitted_params_cold_lookup_fetches_run_context(get_job_res
 @mock.patch('cirq_google.engine.engine_client.EngineClient.get_job_results_async')
 def test_results_with_omitted_params_cold_lookup_compressed_run_context(get_job_results, get_job):
     sweep = cirq.Points('x', [0.25, 0.75])
-    proto = v2.result_pb2.Result()
+    proto = v2.result_pb2.Result(params_omitted=True)
     sr = proto.sweep_results.add()
     sr.repetitions = 1
     for bit in (0, 1):
@@ -1192,9 +1211,7 @@ def test_results_with_omitted_params_cold_lookup_compressed_run_context(get_job_
             value=proto.SerializeToString(),
         )
     )
-    job = cg.EngineJob(
-        'a', 'b', 'steve', EngineContext(omit_result_params=True), _job=qjob_without_rc
-    )
+    job = cg.EngineJob('a', 'b', 'steve', EngineContext(), _job=qjob_without_rc)
     results = job.results()
     assert [r.params for r in results] == list(sweep)
     get_job.assert_called_once_with('a', 'b', 'steve', True)

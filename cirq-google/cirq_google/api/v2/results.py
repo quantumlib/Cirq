@@ -126,14 +126,16 @@ def results_to_proto(
         measurements: List of info about measurements in the program.
         out: Optional message to populate. If not given, create a new message.
         omit_params: If true, omit `ParameterDict.assignments` from each
-            `ParameterizedResult` to reduce response payload size and speed up
-            overall execution.
+            `ParameterizedResult` and set `out.params_omitted = True` to reduce
+            response payload size and speed up overall execution.
 
     Raises:
         ValueError: If the number of repetitions in trial results were not all the same.
     """
     if out is None:
         out = result_pb2.Result()
+    if omit_params:
+        out.params_omitted = True
     for trial_sweep in trial_sweeps:
         sweep_result = out.sweep_results.add()
         for i, trial_result in enumerate(trial_sweep):
@@ -171,11 +173,23 @@ def results_from_proto(
             measurement config is provided, then all results will be returned
             in the order specified within the result.
         sweeps: Optional sequence of sweeps corresponding to `msg.sweep_results`.
-            Used to populate `Result.params` when the server omitted
-            `ParameterizedResult.params.assignments` (via `omit_result_params`).
+            Used to populate `Result.params` when
+            `ParameterizedResult.params.assignments` is empty (for example, when
+            omitted via `omit_result_params`). Non-empty
+            `ParameterizedResult.params.assignments` always take precedence. If
+            `len(sweeps) == 1` and `len(msg.sweep_results) > 1`, the single sweep
+            is broadcast across all sweep results; otherwise `len(sweeps)` must
+            equal `len(msg.sweep_results)` and each sweep's length must match
+            its `SweepResult.parameterized_results`.
 
     Returns:
         A list containing a list of trial results for each sweep.
+
+    Raises:
+        ValueError: If `sweeps` is provided and its length does not match
+            `msg.sweep_results` (other than 1-to-N broadcasting), if a sweep's
+            length does not match `SweepResult.parameterized_results`, or if a
+            qubit already exists in the measurement results.
     """
 
     measure_map = {m.key: m for m in measurements} if measurements else None
@@ -186,7 +200,10 @@ def results_from_proto(
         elif len(sweeps) == len(msg.sweep_results):
             sweep_list = sweeps
         else:
-            sweep_list = [None] * len(msg.sweep_results)
+            raise ValueError(
+                f'Number of sweeps ({len(sweeps)}) does not match number of '
+                f'sweep_results ({len(msg.sweep_results)}).'
+            )
     else:
         sweep_list = [None] * len(msg.sweep_results)
     return [
@@ -209,18 +226,26 @@ def _trial_sweep_from_proto(
             provided, then all results will be returned in the order specified
             within the result.
         sweep: Optional sweep used to populate `Result.params` when
-            `ParameterizedResult.params.assignments` is empty.
+            `ParameterizedResult.params.assignments` is empty. Non-empty
+            `ParameterizedResult.params.assignments` take precedence.
 
     Returns:
         A list containing a list of trial results for the sweep.
 
     Raises:
-        ValueError: If a qubit already exists in the measurement results.
+        ValueError: If `sweep` is provided and its length does not match
+            `msg.parameterized_results`, or if a qubit already exists in the
+            measurement results.
     """
 
-    resolvers = (
-        list(sweep) if sweep is not None and len(sweep) == len(msg.parameterized_results) else None
-    )
+    resolvers: list[cirq.ParamResolver] | None = None
+    if sweep is not None:
+        if len(sweep) != len(msg.parameterized_results):
+            raise ValueError(
+                f'Sweep length ({len(sweep)}) does not match number of '
+                f'parameterized_results ({len(msg.parameterized_results)}).'
+            )
+        resolvers = list(sweep)
     trial_sweep: list[cirq.Result] = []
     for idx, pr in enumerate(msg.parameterized_results):
         records: dict[str, np.ndarray] = {}

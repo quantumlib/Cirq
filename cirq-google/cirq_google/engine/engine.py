@@ -146,6 +146,9 @@ class EngineContext:
         return EngineContext(
             proto_version=self.proto_version,
             client=self.client,
+            timeout=self.timeout,
+            serializer=self.serializer,
+            enable_streaming=self.enable_streaming,
             compress_run_context=self.compress_run_context,
             omit_result_params=self.omit_result_params,
         )
@@ -478,7 +481,7 @@ class Engine(abstract_engine.AbstractEngine):
                 self.context,
                 job_result_future=job_result_future,
                 recreate_job=create_program_and_job,
-                sweeps=sweeps,
+                sweeps=sweeps if self.context.omit_result_params else None,
             )
 
         return await create_program_and_job()

@@ -38,7 +38,8 @@ class RunContext(_message.Message):
     omit_result_params: _builtins.bool
     """If true, the server may omit ParameterizedResult.params.assignments in the
     returned Result proto, since the client already holds the sweep parameters
-    and results are returned in 1:1 order with the expanded sweep.
+    and results are returned in 1:1 order with the expanded sweep. When a
+    server omits them, it should set Result.params_omitted to true.
     """
     @_builtins.property
     def parameter_sweeps(self) -> _containers.RepeatedCompositeFieldContainer[Global___ParameterSweep]:

@@ -426,7 +426,15 @@ def test_results_to_and_from_proto_omit_params():
         for i, resolver in enumerate(sweep)
     ]
 
+    proto_with_params = v2.results_to_proto([trial_results], measurements)
+    assert proto_with_params.params_omitted is False
+    # Non-empty assignments in the proto take precedence over supplied sweeps.
+    other_sweep = cirq.Points('x', [9.0, 8.0, 7.0])
+    preserved = v2.results_from_proto(proto_with_params, measurements, sweeps=[other_sweep])
+    assert [r.params for r in preserved[0]] == [r.params for r in trial_results]
+
     proto = v2.results_to_proto([trial_results], measurements, omit_params=True)
+    assert proto.params_omitted is True
     for pr in proto.sweep_results[0].parameterized_results:
         assert len(pr.params.assignments) == 0
 
@@ -446,6 +454,14 @@ def test_results_to_and_from_proto_omit_params():
     for sweep_res in reconstructed_multi:
         assert [r.params for r in sweep_res] == [r.params for r in trial_results]
 
-    # Mismatched sweep count falls back safely without raising.
-    fallback = v2.results_from_proto(proto, measurements, sweeps=[])
-    assert all(r.params == cirq.ParamResolver({}) for r in fallback[0])
+    # Mismatched sweep count raises ValueError.
+    with pytest.raises(ValueError, match='Number of sweeps'):
+        v2.results_from_proto(proto, measurements, sweeps=[])
+    with pytest.raises(ValueError, match='Number of sweeps'):
+        v2.results_from_proto(proto, measurements, sweeps=[sweep, sweep])
+    with pytest.raises(ValueError, match='Number of sweeps'):
+        v2.results_from_proto(v2.result_pb2.Result(), measurements, sweeps=[sweep])
+
+    # Mismatched per-sweep length raises ValueError.
+    with pytest.raises(ValueError, match='Sweep length'):
+        v2.results_from_proto(proto, measurements, sweeps=[cirq.Points('x', [0.0, 0.5])])
