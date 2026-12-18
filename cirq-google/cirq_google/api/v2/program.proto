@@ -325,6 +325,9 @@ message WaitGateWithUnit{
 }
 
 // Representation of cirq.SetVariable
+//
+// EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+// change or removal in future versions without backwards compatibility.
 message SetVariable {
   // Name of the target SymPy symbol to assign to.
   string target = 1;
@@ -333,6 +336,9 @@ message SetVariable {
 }
 
 // Representation of cirq.If
+//
+// EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+// change or removal in future versions without backwards compatibility.
 message IfOperation {
   // Conditions that must all be satisfied for the sub-operation to execute.
   repeated Arg conditions = 1;
@@ -347,6 +353,9 @@ message IfOperation {
 }
 
 // Representation of cirq.While
+//
+// EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+// change or removal in future versions without backwards compatibility.
 message WhileOperation {
   // Conditions that must all be satisfied while repeatedly executing the sub-operation.
   repeated Arg conditions = 1;
@@ -390,6 +399,9 @@ message Operation {
     AnalogDetuneCouplerOnly analog_detune_coupler_only = 28;
     AnalogDetuneQubit analog_detune_qubit = 29;
     WaitGateWithUnit wait_gate_with_unit = 30;
+
+    // EXPERIMENTAL (Cirq 2.0): The following control-flow / variable fields
+    // are not currently supported and may change in the future.
     SetVariable set_variable = 31;
     IfOperation if_operation = 32;
     WhileOperation while_operation = 33;
@@ -549,6 +561,9 @@ message Gate {
 }
 
 // Representation of cirq.VariableLineQid
+//
+// EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+// change or removal in future versions without backwards compatibility.
 message VariableLineQid {
   // SymPy expression representing the 1D coordinate.
   Arg x = 1;
@@ -557,6 +572,9 @@ message VariableLineQid {
 }
 
 // Representation of cirq.VariableGridQid
+//
+// EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+// change or removal in future versions without backwards compatibility.
 message VariableGridQid {
   // SymPy expression or integer representing the row coordinate.
   Arg row = 1;
@@ -577,6 +595,9 @@ message Qubit {
 
   // Structured representation for symbolic Cirq 2.0 qids.
   // When set, takes precedence over `id`.
+  //
+  // EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+  // change or removal in future versions without backwards compatibility.
   oneof variable_qid {
     VariableLineQid variable_line_qid = 3;
     VariableGridQid variable_grid_qid = 4;

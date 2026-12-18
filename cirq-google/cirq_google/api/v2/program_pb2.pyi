@@ -972,7 +972,11 @@ Global___WaitGateWithUnit: _TypeAlias = WaitGateWithUnit  # noqa: Y015
 
 @_typing.final
 class SetVariable(_message.Message):
-    """Representation of cirq.SetVariable"""
+    """Representation of cirq.SetVariable
+
+    EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+    change or removal in future versions without backwards compatibility.
+    """
 
     DESCRIPTOR: _descriptor.Descriptor
 
@@ -1000,7 +1004,11 @@ Global___SetVariable: _TypeAlias = SetVariable  # noqa: Y015
 
 @_typing.final
 class IfOperation(_message.Message):
-    """Representation of cirq.If"""
+    """Representation of cirq.If
+
+    EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+    change or removal in future versions without backwards compatibility.
+    """
 
     DESCRIPTOR: _descriptor.Descriptor
 
@@ -1036,7 +1044,11 @@ Global___IfOperation: _TypeAlias = IfOperation  # noqa: Y015
 
 @_typing.final
 class WhileOperation(_message.Message):
-    """Representation of cirq.While"""
+    """Representation of cirq.While
+
+    EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+    change or removal in future versions without backwards compatibility.
+    """
 
     DESCRIPTOR: _descriptor.Descriptor
 
@@ -1164,7 +1176,11 @@ class Operation(_message.Message):
     @_builtins.property
     def wait_gate_with_unit(self) -> Global___WaitGateWithUnit: ...
     @_builtins.property
-    def set_variable(self) -> Global___SetVariable: ...
+    def set_variable(self) -> Global___SetVariable:
+        """EXPERIMENTAL (Cirq 2.0): The following control-flow / variable fields
+        are not currently supported and may change in the future.
+        """
+
     @_builtins.property
     def if_operation(self) -> Global___IfOperation: ...
     @_builtins.property
@@ -1650,7 +1666,11 @@ Global___Gate: _TypeAlias = Gate  # noqa: Y015
 
 @_typing.final
 class VariableLineQid(_message.Message):
-    """Representation of cirq.VariableLineQid"""
+    """Representation of cirq.VariableLineQid
+
+    EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+    change or removal in future versions without backwards compatibility.
+    """
 
     DESCRIPTOR: _descriptor.Descriptor
 
@@ -1678,7 +1698,11 @@ Global___VariableLineQid: _TypeAlias = VariableLineQid  # noqa: Y015
 
 @_typing.final
 class VariableGridQid(_message.Message):
-    """Representation of cirq.VariableGridQid"""
+    """Representation of cirq.VariableGridQid
+
+    EXPERIMENTAL (Cirq 2.0): Not currently supported on hardware and subject to
+    change or removal in future versions without backwards compatibility.
+    """
 
     DESCRIPTOR: _descriptor.Descriptor
 
