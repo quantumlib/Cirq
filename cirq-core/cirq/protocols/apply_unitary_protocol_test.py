@@ -809,6 +809,28 @@ def test_apply_unitary_from_decompose_does_not_mutate_on_non_unitary() -> None:
         assert np.isclose(np.trace(rho), 1.0, atol=1e-6)
 
 
+def test_measure_single_paulistring_density_matrix_simulator() -> None:
+    a, b = cirq.LineQubit.range(2)
+    sim = cirq.DensityMatrixSimulator(seed=0)
+
+    # Built-in reproducer for #8653: measure_single_paulistring decomposes into
+    # basis-change unitaries followed by a measurement.
+    for pauli_string in [cirq.X(a) * cirq.X(b), -cirq.X(a) * cirq.X(b)]:
+        circuit = cirq.Circuit(cirq.measure_single_paulistring(pauli_string, key='p'))
+        result = sim.run(circuit, repetitions=20)
+        assert result.measurements['p'].shape == (20, 1)
+
+    bell_prep = [cirq.H(a), cirq.CNOT(a, b)]
+    pos_bell = cirq.Circuit(
+        bell_prep, cirq.measure_single_paulistring(cirq.X(a) * cirq.X(b), key='p')
+    )
+    neg_bell = cirq.Circuit(
+        bell_prep, cirq.measure_single_paulistring(-cirq.X(a) * cirq.X(b), key='p')
+    )
+    assert np.all(sim.run(pos_bell, repetitions=5).measurements['p'] == 0)
+    assert np.all(sim.run(neg_bell, repetitions=5).measurements['p'] == 1)
+
+
 def test_unitary_construction() -> None:
     with pytest.raises(TypeError):
         _ = cirq.ApplyUnitaryArgs.for_unitary()
