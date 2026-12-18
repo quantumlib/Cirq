@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import time
-import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -53,7 +52,7 @@ class Job:
         '(subsequent calls will return not found).',
     )
 
-    NON_TERMINAL_STATES = ('ready', 'submitted', 'running')
+    NON_TERMINAL_STATES = ('ready', 'submitted', 'started')
     document(
         NON_TERMINAL_STATES, 'States of the IonQ API job which can transition to other states.'
     )
@@ -116,7 +115,7 @@ class Job:
         """Returns the target where the job is to be run, or was run.
 
         Returns:
-            'qpu' or 'simulator' depending on where the job was run or is running.
+            Where the job was run or is running, for example 'simulator' or 'qpu.forte-1'.
 
         Raises:
             IonQUnsuccessfulJob: If the job has failed, been canceled, or deleted.
@@ -168,20 +167,20 @@ class Job:
         """Returns a dictionary of measurement keys to target qubit index."""
         measurement_dict: dict[str, Sequence[int]] = {}
         if 'metadata' in self._job:
-            measurement_matadata = None
+            measurement_metadata = None
             if 'measurements' in self._job['metadata'].keys():
                 measurements = json.loads(self._job['metadata']['measurements'])
                 for index, measurement in enumerate(measurements):
                     if index == circuit_index:
-                        measurement_matadata = measurement
+                        measurement_metadata = measurement
                         break
             else:
-                measurement_matadata = self._job['metadata']
+                measurement_metadata = self._job['metadata']
 
-            if measurement_matadata is not None:
+            if measurement_metadata is not None:
                 full_str = ''.join(
                     value
-                    for key, value in measurement_matadata.items()
+                    for key, value in measurement_metadata.items()
                     if key.startswith('measurement')
                 )
                 if full_str == '':
@@ -204,12 +203,12 @@ class Job:
         | list[results.QPUResult]
         | list[results.SimulatorResult]
     ):
-        """Polls the IonQ api for results.
+        """Polls the IonQ API for results.
 
         Args:
             timeout_seconds: The total number of seconds to poll for.
             polling_seconds: The interval with which to poll.
-            sharpen: A boolean that determines how to aggregate error mitigated.
+            sharpen: A Boolean that determines how to aggregate error mitigated.
                 If True, apply majority vote mitigation; if False, apply average mitigation.
             extra_query_params: Specify any parameters to include in the request.
 
@@ -243,27 +242,24 @@ class Job:
                 break
             time.sleep(polling_seconds)
             time_waited_seconds += polling_seconds
-        if 'warning' in self._job and 'messages' in self._job['warning']:
-            for warning in self._job['warning']['messages']:
-                warnings.warn(warning)
 
         if self.status() != 'completed':
-            if 'failure' in self._job and 'error' in self._job['failure']:
-                error = self._job['failure']['error']
-                raise RuntimeError(f'Job failed. Error message: {error}')
+            # `failure` is null unless the job failed, and absent after `cancel` or `delete`.
+            if failure := self._job.get('failure'):
+                raise RuntimeError(f"Job failed with {failure['code']}: {failure['message']}")
             if time_waited_seconds >= timeout_seconds:
                 raise TimeoutError(f'Job timed out after waiting {time_waited_seconds} seconds.')
             raise RuntimeError(
                 f'Job was not completed successfully. Instead had status: {self.status()}'
             )
 
+        is_batch = self._job['type'] == 'ionq.multi-circuit.v1'
         backend_results = self._client.get_results(
-            job_id=self.job_id(), sharpen=sharpen, extra_query_params=extra_query_params
+            job_id=self.job_id(),
+            sharpen=sharpen,
+            extra_query_params=extra_query_params,
+            batch_mode=is_batch,
         )
-
-        # is this a batch run (dict-of-dicts) or a single circuit?
-        some_inner_value = next(iter(backend_results.values()))
-        is_batch = isinstance(some_inner_value, dict)
         histograms = list(backend_results.values()) if is_batch else [backend_results]
 
         # IonQ returns results in little endian, but

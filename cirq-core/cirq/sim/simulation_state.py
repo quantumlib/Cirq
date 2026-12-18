@@ -19,9 +19,7 @@ from __future__ import annotations
 import abc
 import copy
 from collections.abc import Iterator, Sequence
-from typing import Any, cast, Generic, Self, TYPE_CHECKING, TypeVar
-
-import numpy as np
+from typing import Any, Generic, Self, TYPE_CHECKING, TypeVar
 
 from cirq import ops, protocols, value
 from cirq.sim.simulation_state_base import SimulationStateBase
@@ -29,6 +27,8 @@ from cirq.sim.simulation_state_base import SimulationStateBase
 TState = TypeVar('TState', bound='cirq.QuantumStateRepresentation')
 
 if TYPE_CHECKING:
+    import numpy as np
+
     import cirq
 
 
@@ -39,7 +39,7 @@ class SimulationState(SimulationStateBase, Generic[TState], metaclass=abc.ABCMet
         self,
         *,
         state: TState,
-        prng: np.random.RandomState | None = None,
+        prng: cirq.RANDOM_STATE_OR_SEED_LIKE = None,
         qubits: Sequence[cirq.Qid] | None = None,
         classical_data: cirq.ClassicalDataStore | None = None,
         param_resolver: cirq.ParamResolver | None = None,
@@ -47,8 +47,8 @@ class SimulationState(SimulationStateBase, Generic[TState], metaclass=abc.ABCMet
         """Inits SimulationState.
 
         Args:
-            prng: The pseudo random number generator to use for probabilistic
-                effects.
+            prng: The pseudo random number generator (or seed) to use for
+                probabilistic effects.
             qubits: Determines the canonical ordering of the qubits. This
                 is often used in specifying the initial state, i.e. the
                 ordering of the computational basis states.
@@ -63,13 +63,11 @@ class SimulationState(SimulationStateBase, Generic[TState], metaclass=abc.ABCMet
         super().__init__(
             qubits=qubits, classical_data=classical_data, param_resolver=param_resolver
         )
-        if prng is None:
-            prng = cast(np.random.RandomState, np.random)
-        self._prng = prng
+        self._prng = value.parse_random_generator(prng)
         self._state = state
 
     @property
-    def prng(self) -> np.random.RandomState:
+    def prng(self) -> np.random.Generator:
         return self._prng
 
     def measure(
@@ -118,7 +116,7 @@ class SimulationState(SimulationStateBase, Generic[TState], metaclass=abc.ABCMet
     ):
         """Applies confusion matrices to measured results.
 
-        Compare with _confuse_results in cirq-core/cirq/sim/simulator.py.
+        Compare with `_confuse_results` in cirq-core/cirq/sim/simulator.py.
         """
         confused = list(bits)
         dims = [q.dimension for q in qubits]
@@ -160,25 +158,14 @@ class SimulationState(SimulationStateBase, Generic[TState], metaclass=abc.ABCMet
         """Creates a final merged state."""
         return self
 
-    def add_qubits(self: Self, qubits: Sequence[cirq.Qid]) -> Self:
-        """Add `qubits` in the `|0>` state to a new state space and take the kron product.
-
-        Args:
-            qubits: Sequence of qubits to be added.
-
-        Returns:
-            NotImplemented: If the subclass does not implement this method.
-            Self: A `cirq.SimulationState` with qubits added or `self` if there are no qubits to
-                add.
-        """
-        if not qubits:
-            return self
-        return NotImplemented
+    def create_empty_state(self, qubits: Sequence[cirq.Qid]) -> Self:
+        """Creates a new state with the given qubits in the |0⟩ state"""
+        raise NotImplementedError("This simulation state does not implement create_empty_state.")
 
     def remove_qubits(self: Self, qubits: Sequence[cirq.Qid]) -> Self:
         """Remove `qubits` from the state space.
 
-        The qubits to be removed should be untangled from rest of the system and in the |0> state.
+        The qubits to be removed should be untangled from rest of the system and in the |0⟩ state.
 
         Args:
             qubits: Sequence of qubits to be removed.

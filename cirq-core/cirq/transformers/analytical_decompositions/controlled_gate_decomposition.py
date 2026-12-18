@@ -101,7 +101,7 @@ def _ccnot_congruent(c0: cirq.Qid, c1: cirq.Qid, target: cirq.Qid) -> list[cirq.
     """Implements 3-qubit gate 'congruent' to CCNOT.
 
     Returns sequence of operations which is equivalent to applying
-    CCNOT(c0, c1, target) and multiplying phase of |101> state by -1.
+    CCNOT(c0, c1, target) and multiplying phase of |101⟩ state by -1.
     See lemma 6.2 in [1]."""
     return [
         ops.ry(-np.pi / 4).on(target),
@@ -239,7 +239,7 @@ def decompose_multi_controlled_rotation(
             https://arxiv.org/pdf/quant-ph/9503016.pdf
 
     Args:
-        matrix - 2x2 numpy unitary matrix (of real or complex dtype).
+        matrix - 2x2 NumPy unitary matrix (of real or complex dtype).
         controls - control qubits.
         targets - target qubits.
 

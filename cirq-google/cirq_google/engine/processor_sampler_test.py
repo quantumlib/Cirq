@@ -70,7 +70,7 @@ def test_run_batch(run_name, device_config_name, snapshot_id):
 
     expected_calls = [
         mock.call(
-            program=circuit1,
+            program=[circuit1],
             params=params1,
             repetitions=5,
             run_name=run_name,
@@ -79,12 +79,48 @@ def test_run_batch(run_name, device_config_name, snapshot_id):
         ),
         mock.call().results_async(),
         mock.call(
-            program=circuit2,
+            program=[circuit2],
             params=params2,
             repetitions=5,
             run_name=run_name,
             snapshot_id=snapshot_id,
             device_config_name=device_config_name,
+        ),
+        mock.call().results_async(),
+    ]
+    processor.run_sweep_async.assert_has_calls(expected_calls)
+
+
+@pytest.mark.parametrize('use_mapping', [True, False])
+def test_run_batch_circuits_per_job_one(use_mapping: bool):
+    processor = mock.create_autospec(AbstractProcessor, instance=True)
+    sampler = cg.ProcessorSampler(processor=processor, circuits_per_job=1)
+    a = cirq.LineQubit(0)
+    circuit1 = cirq.Circuit(cirq.X(a))
+    circuit2 = cirq.Circuit(cirq.Y(a))
+    params1 = [cirq.ParamResolver({'t': 1})]
+    params2 = [cirq.ParamResolver({'t': 2})]
+    batch = {'a': circuit1, 'b': circuit2} if use_mapping else [circuit1, circuit2]
+
+    sampler.run_batch(batch, [params1, params2], 5)
+
+    expected_calls = [
+        mock.call(
+            program=circuit1,
+            params=params1,
+            repetitions=5,
+            run_name='',
+            snapshot_id='',
+            device_config_name='',
+        ),
+        mock.call().results_async(),
+        mock.call(
+            program=circuit2,
+            params=params2,
+            repetitions=5,
+            run_name='',
+            snapshot_id='',
+            device_config_name='',
         ),
         mock.call().results_async(),
     ]
@@ -110,7 +146,7 @@ def test_run_batch_identical_repetitions(run_name, device_config_name, snapshot_
 
     expected_calls = [
         mock.call(
-            program=circuit1,
+            program=[circuit1],
             params=params1,
             repetitions=5,
             run_name=run_name,
@@ -119,7 +155,7 @@ def test_run_batch_identical_repetitions(run_name, device_config_name, snapshot_
         ),
         mock.call().results_async(),
         mock.call(
-            program=circuit2,
+            program=[circuit2],
             params=params2,
             repetitions=5,
             run_name=run_name,
@@ -166,7 +202,7 @@ def test_run_batch_differing_repetitions():
     sampler.run_batch(circuits, params_list, repetitions)
     processor.run_sweep_async.assert_called_with(
         params=params2,
-        program=circuit2,
+        program=[circuit2],
         repetitions=2,
         run_name=run_name,
         snapshot_id='',
@@ -329,7 +365,7 @@ def test_run_batch_with_circuits_per_job_different_repetitions():
 @duet.sync
 async def test_sampler_with_full_job_queue_blocks():
     processor = mock.create_autospec(AbstractProcessor, instance=True)
-    sampler = cg.ProcessorSampler(processor=processor, max_concurrent_jobs=2)
+    sampler = cg.ProcessorSampler(processor=processor, max_concurrent_jobs=2, circuits_per_job=1)
 
     async def wait_forever(**kwargs):
         await duet.AwaitableFuture[None]()
@@ -349,7 +385,7 @@ async def test_sampler_with_full_job_queue_blocks():
 @duet.sync
 async def test_sampler_with_job_queue_availability_runs_all():
     processor = mock.create_autospec(AbstractProcessor, instance=True)
-    sampler = cg.ProcessorSampler(processor=processor, max_concurrent_jobs=3)
+    sampler = cg.ProcessorSampler(processor=processor, max_concurrent_jobs=3, circuits_per_job=1)
 
     async def wait_forever(**kwargs):
         await duet.AwaitableFuture[None]()
@@ -369,7 +405,7 @@ async def test_sampler_with_job_queue_availability_runs_all():
 @duet.sync
 async def test_sampler_with_full_job_queue_unblocks_when_available():
     processor = mock.create_autospec(AbstractProcessor, instance=True)
-    sampler = cg.ProcessorSampler(processor=processor, max_concurrent_jobs=2)
+    sampler = cg.ProcessorSampler(processor=processor, max_concurrent_jobs=2, circuits_per_job=1)
 
     job = mock.AsyncMock(EngineJob)
     processor.run_sweep_async.return_value = job
@@ -384,6 +420,10 @@ async def test_sampler_with_full_job_queue_unblocks_when_available():
 
 def test_processor_sampler_processor_property():
     processor = mock.create_autospec(AbstractProcessor, instance=True)
+    sampler_default = cg.ProcessorSampler(processor=processor)
+    assert sampler_default.processor is processor
+    assert sampler_default.circuits_per_job == 100
+
     sampler = cg.ProcessorSampler(processor=processor, circuits_per_job=3)
     assert sampler.processor is processor
     assert sampler.circuits_per_job == 3

@@ -36,7 +36,7 @@ def test_unitary_fallback() -> None:
     args = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     cirq.act_on(UnitaryXGate(), args, [cirq.LineQubit(1)])
@@ -45,13 +45,13 @@ def test_unitary_fallback() -> None:
     args = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
     cirq.act_on(UnitaryYGate(), args, [cirq.LineQubit(1)])
     expected_args = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
     cirq.act_on(cirq.Y, expected_args, [cirq.LineQubit(1)])
     assert args.tableau == expected_args.tableau
@@ -67,7 +67,7 @@ def test_cannot_act() -> None:
     args = cirq.CliffordTableauSimulationState(
         tableau=cirq.CliffordTableau(num_qubits=3),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     with pytest.raises(TypeError, match="no _num_qubits_ or _qid_shape_"):
@@ -81,7 +81,7 @@ def test_copy() -> None:
     args = cirq.CliffordTableauSimulationState(
         tableau=cirq.CliffordTableau(num_qubits=3),
         qubits=cirq.LineQubit.range(3),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
     args1 = args.copy()
     assert isinstance(args1, cirq.CliffordTableauSimulationState)

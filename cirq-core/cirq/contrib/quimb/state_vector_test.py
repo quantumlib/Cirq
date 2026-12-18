@@ -32,7 +32,7 @@ def test_tensor_state_vector_implicit_qubits() -> None:
 
 def test_tensor_state_vector_2() -> None:
     q = cirq.LineQubit.range(2)
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     for _ in range(10):
         g = cirq.MatrixGate(cirq.testing.random_unitary(dim=2 ** len(q), random_state=rs))
         c = cirq.Circuit(g.on(*q))
@@ -75,7 +75,7 @@ def _random_pauli_string(qubits, rs, coefficients=False):
 
 
 def test_sandwich_operator_expect_val() -> None:
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     qubits = cirq.LineQubit.range(5)
     for _ in range(10):  # try a bunch of different ones
         circuit = cirq.testing.random_circuit(
@@ -90,7 +90,7 @@ def test_sandwich_operator_expect_val() -> None:
 
 
 def test_tensor_unitary() -> None:
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     for _ in range(10):
         qubits = cirq.LineQubit.range(5)
         circuit = cirq.testing.random_circuit(
@@ -105,7 +105,7 @@ def test_tensor_unitary() -> None:
 
 
 def test_tensor_unitary_implicit_qubits() -> None:
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     for _ in range(10):
         qubits = cirq.LineQubit.range(5)
         circuit = cirq.testing.random_circuit(
@@ -120,7 +120,7 @@ def test_tensor_unitary_implicit_qubits() -> None:
 
 
 def test_tensor_expectation_value() -> None:
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     for _ in range(10):
         for n_qubit in [2, 7]:
             qubits = cirq.LineQubit.range(n_qubit)

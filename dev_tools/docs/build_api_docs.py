@@ -15,7 +15,7 @@
 """Tool to generate external api_docs for Cirq.
 
 In order to publish to our site, devsite runs two jobs for us: stable and nightly.
-The stable one downloads the latest cirq release from pypi and uses that to generate the reference
+The stable one downloads the latest cirq release from PyPI and uses that to generate the reference
 API docs.
 The nightly one downloads the latest cirq pre-release (pip install --upgrade cirq~=1.0.dev) and
 uses that to generate the "nightly diff".
@@ -25,14 +25,18 @@ This script needs to cater for both of these cases.
 
 from __future__ import annotations
 
+import ast
 import os
+import textwrap
 import types
+from typing import Any
 
 import networkx
 from absl import app, flags
-from tensorflow_docs.api_generator import doc_controls, generate_lib, public_api
+from tensorflow_docs.api_generator import doc_controls, generate_lib, public_api, signature
 
 import cirq
+import cirq.contrib.quantikz
 import cirq_aqt
 import cirq_google
 import cirq_ionq
@@ -53,6 +57,10 @@ flags.DEFINE_bool("search_hints", True, "Include metadata search hints in the ge
 flags.DEFINE_string("site_path", "reference/python", "Path prefix in the _toc.yaml")
 
 FLAGS = flags.FLAGS
+
+# cirq.contrib submodules that should be documented, but
+# are not imported from cirq.contrib.__init__
+EXTRA_CONTRIB_SUBMODULES = (cirq.contrib.quantikz,)
 
 
 def filter_unwanted_inherited_methods(path, parent, children):
@@ -80,7 +88,108 @@ def filter_type_checking(path, parent, children):
     return filtered_children
 
 
+def add_cirq_contrib_submodules(
+    path: tuple[str, ...], parent: Any, children: public_api.Children
+) -> public_api.Children:
+    """Extend `cirq.contrib` with `EXTRA_CONTRIB_SUBMODULES` so they get documented.
+
+    path: A tuple of name parts forming the attribute-lookup path to this object.
+        For `cirq.contrib.json` the path is ``("cirq", "contrib", "json")``.
+    parent: The parent object.
+    children: A list of (name, value) pairs.  The attributes of the patent.
+
+    Returns:
+        The adjusted list of children.  For the `cirq.contrib` parent this is
+        extended with `EXTRA_CONTRIB_SUBMODULES`.  Otherwise return the `children`
+        argument as is.
+    """
+    if path == ("cirq", "contrib"):
+        known_names = frozenset(name for name, _ in children)
+        extra_names = [mod.__name__.rpartition(".")[-1] for mod in EXTRA_CONTRIB_SUBMODULES]
+        extra_children = {
+            name: mod
+            for name, mod in zip(extra_names, EXTRA_CONTRIB_SUBMODULES)
+            if name not in known_names
+        }
+        children = [*children, *extra_children.items()]
+        children.sort()
+    return children
+
+
+def _cirq_visit_function_def(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    """Visits a `FunctionDef` or `AsyncFunctionDef` AST node to extract type hints and defaults.
+
+    Works around a limitation in `tensorflow_docs.api_generator.signature` (see
+    https://github.com/quantumlib/Cirq/issues/4657) where annotations on `*args`, `**kwargs`,
+    positional-only (`/`) parameters, and `async def` functions are ignored.
+    """
+    if node.returns:
+        self.return_annotation = signature._source_from_ast(node.returns)
+
+    pos_args = node.args.posonlyargs + node.args.args
+    for arg in (*pos_args, *node.args.kwonlyargs, node.args.vararg, node.args.kwarg):
+        if arg and arg.annotation:
+            self.annotations[arg.arg] = signature._source_from_ast(arg.annotation)
+
+    for arg, default in zip(reversed(pos_args), reversed(node.args.defaults)):
+        self.defaults[arg.arg] = self._preprocess_default(default)
+
+    for arg, kw_default in zip(node.args.kwonlyargs, node.args.kw_defaults):
+        if kw_default is not None:
+            self.defaults[arg.arg] = self._preprocess_default(kw_default)
+
+
+def _cirq_signature_str(self) -> str:
+    """Formats a `TfSignature` into a string, preserving all parameter annotations and defaults.
+
+    Works around limitations in `tensorflow_docs.api_generator.signature.TfSignature.__str__`
+    by formatting all parameters (including positional-only, `*args`, and `**kwargs`) via
+    `format_kwargs` to preserve defaults and type annotations, then assembling them in
+    canonical parameter-kind order.
+    """
+    formatter = signature.FormatArguments(parser_config=self.parser_config)
+    params = list(self.parameters.values())
+    pairs = list(zip(params, formatter.format_kwargs(params)))
+
+    pos_only = [f for p, f in pairs if p.kind == p.POSITIONAL_ONLY]
+    pos_or_kw = [f for p, f in pairs if p.kind == p.POSITIONAL_OR_KEYWORD]
+    varargs = [f'*{f}' for p, f in pairs if p.kind == p.VAR_POSITIONAL]
+    kw_only = [f for p, f in pairs if p.kind == p.KEYWORD_ONLY]
+    varkw = [f'**{f}' for p, f in pairs if p.kind == p.VAR_KEYWORD]
+
+    all_args_list = [
+        *([*pos_only, '/'] if pos_only else []),
+        *pos_or_kw,
+        *(varargs or (['*'] if kw_only else [])),
+        *kw_only,
+        *varkw,
+    ]
+
+    arguments_signature = ''
+    if all_args_list:
+        str_signature = ',\n'.join(all_args_list)
+        # An expectation of 80 characters is built into the DevSite formatter.
+        if len(str_signature) + 4 < 80:
+            str_signature = textwrap.fill(str_signature, width=80)
+        arguments_signature = '\n' + textwrap.indent(str_signature, prefix='    ') + '\n'
+
+    if (
+        self.return_annotation is not signature.EMPTY
+        and signature.EMPTY not in self.return_annotation
+    ):
+        return f'({arguments_signature}) -> {formatter.format_return(self.return_annotation)}'
+    return f'({arguments_signature})'
+
+
+def _patch_tf_docs_signature_handlers() -> None:
+    """Patches `tensorflow_docs.api_generator.signature` to preserve `*args`/`**kwargs` types."""
+    signature._ArgDefaultAndAnnotationExtractor.visit_FunctionDef = _cirq_visit_function_def
+    signature._ArgDefaultAndAnnotationExtractor.visit_AsyncFunctionDef = _cirq_visit_function_def
+    signature.TfSignature.__str__ = _cirq_signature_str
+
+
 def main(unused_argv):
+    _patch_tf_docs_signature_handlers()
     generate_cirq()
     generate_cirq_google()
     generate_cirq_aqt()
@@ -98,6 +207,7 @@ def generate_cirq():
         search_hints=FLAGS.search_hints,
         site_path=FLAGS.site_path,
         callbacks=[
+            add_cirq_contrib_submodules,
             public_api.local_definitions_filter,
             filter_unwanted_inherited_methods,
             filter_type_checking,

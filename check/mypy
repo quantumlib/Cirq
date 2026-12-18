@@ -9,7 +9,7 @@
 
 echo "Warning: 'check/mypy' is deprecated." \
     "Please use 'check/typecheck' instead." >&2
-echo "Warning: 'check/mypy' will be removed in cirq v1.8." >&2
+echo "Warning: 'check/mypy' will be removed in cirq v1.9." >&2
 echo >&2
 
 # Get the working directory to the repo root.

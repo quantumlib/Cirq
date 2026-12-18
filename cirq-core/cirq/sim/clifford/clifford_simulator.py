@@ -12,15 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""An efficient simulator for Clifford circuits.
+r"""An efficient simulator for Clifford circuits.
 
 Allowed operations include:
     - X,Y,Z,H,S,CNOT,CZ
     - measurements in the computational basis
 
 The quantum state is specified in two forms:
-    1. In terms of stabilizer generators. These are a set of n Pauli operators
-    {S_1,S_2,...,S_n} such that S_i |psi> = |psi>.
+    1. In terms of stabilizer generators. These are a set of $n$ Pauli operators
+    $\{S_1, S_2, \ldots, S_n\}$ such that $S_i |\psi\rangle = |\psi\rangle$.
 
     This implementation is based on Aaronson and Gottesman,
     2004 (arXiv:quant-ph/0406196).
@@ -173,7 +173,7 @@ class CliffordSimulatorStepResult(
         if len(results) == 0:
             measurements = ''
         else:
-            measurements = ' '.join([f'{key}={val}' for key, val in results]) + '\n'
+            measurements = ' '.join(f'{key}={val}' for key, val in results) + '\n'
 
         final = self.state
 
@@ -246,7 +246,7 @@ class CliffordState:
 
     def apply_unitary(self, op: cirq.Operation) -> None:
         ch_form_args = clifford.StabilizerChFormSimulationState(
-            prng=np.random.RandomState(), qubits=self.qubit_map.keys(), initial_state=self.ch_form
+            prng=np.random.default_rng(), qubits=self.qubit_map.keys(), initial_state=self.ch_form
         )
         try:
             act_on(op, ch_form_args)
@@ -257,7 +257,7 @@ class CliffordState:
         self,
         op: cirq.Operation,
         measurements: dict[str, list[int]],
-        prng: np.random.RandomState,
+        prng: cirq.RANDOM_STATE_OR_SEED_LIKE,
         collapse_state_vector=True,
     ) -> None:
         if not isinstance(op.gate, cirq.MeasurementGate):

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 class Qasm:
-    """Qasm stores the final result of the Qasm parsing."""
+    """Qasm stores the final result of the QASM parsing."""
 
     def __init__(
         self,
@@ -83,6 +83,9 @@ def _generate_op_qubits(args: list[list[ops.Qid]], lineno: int) -> list[list[ops
         cast(Callable[[list['cirq.Qid'], list['cirq.Qid']], list['cirq.Qid']], np.broadcast), args
     )
     op_qubits = [[q] if isinstance(q, ops.Qid) else q for q in op_qubits_gen]
+    # special case for `gphase` which has zero qubit arguments, i.e., an empty list
+    if not op_qubits:
+        op_qubits = [[]]
     if any(len(set(q)) < len(q) for q in op_qubits):
         raise QasmException(f"Overlapping qubits in arguments at line {lineno}")
     return op_qubits
@@ -104,7 +107,7 @@ class QasmGateStatement:
         num_params: int,
         num_args: int,
     ):
-        """Initializes a Qasm gate statement.
+        """Initializes a QASM gate statement.
 
         Args:
             qasm_gate: The symbol of the QASM gate.
@@ -189,7 +192,7 @@ class QasmParser:
     """
 
     def __init__(self) -> None:
-        """Initializes the Qasm parser.
+        """Initializes the QASM parser.
 
         Attributes:
             gate_set: The gates available to use in the circuit, including those from
@@ -252,6 +255,12 @@ class QasmParser:
             num_args=1,
             # QasmUGate expects half turns
             cirq_gate=(lambda params: QasmUGate(*[p / np.pi for p in params])),
+        ),
+        'gphase': QasmGateStatement(
+            qasm_gate='gphase',
+            num_params=1,
+            num_args=1,
+            cirq_gate=(lambda params: ops.GlobalPhaseGate(1j ** (params[0] * 2 / np.pi))),
         ),
     }
 
@@ -950,6 +959,7 @@ class QasmParser:
     # gate operations
     # gate_op : ID qargs
     #         | ID ( params ) qargs
+    #         | GPHASE ( params ) ;
 
     def p_gate_op_no_params(self, p):
         """gate_op :  ID qargs"""
@@ -958,6 +968,10 @@ class QasmParser:
     def p_gate_op_with_params(self, p):
         """gate_op :  ID '(' params ')' qargs"""
         self._resolve_gate_operation(args=p[5], gate=p[1], p=p, params=p[3])
+
+    def p_gate_op_gphase(self, p):
+        """gate_op : GPHASE '(' params ')' ';'"""
+        self._resolve_gate_operation(args=[[]], gate=p[1], p=p, params=p[3])
 
     def _resolve_gate_operation(
         self, args: list[list[ops.Qid]], gate: str, p: Any, params: list[value.TParamVal]
@@ -1059,7 +1073,7 @@ class QasmParser:
             # Both "/" and "^" can raise this, for different reasons, so the
             # message distinguishes them by operator. It deliberately does not
             # reuse Python's own text: CPython rewords ZeroDivisionError
-            # between releases (3.11 says "0.0 cannot be raised to a negative
+            # between releases (3.12 says "0.0 cannot be raised to a negative
             # power" where 3.14 says "zero to a negative power"), which would
             # make this parser's user-visible error depend on the interpreter.
             reason = "zero to a negative power" if p[2] == '^' else "division by zero"
@@ -1220,7 +1234,10 @@ class QasmParser:
             for i, key in enumerate(carg):
                 v = (val >> i) & 1
                 conditions.append(sympy.Eq(sympy.Symbol(key), v))
-        p[0] = [ops.ClassicallyControlledOperation(conditions=conditions, sub_operation=next(p[5]))]
+        p[0] = [
+            ops.ClassicallyControlledOperation(conditions=conditions, sub_operation=operation)
+            for operation in p[5]
+        ]
 
     def p_gate_params_multiple(self, p):
         """gate_params : ID ',' gate_params"""

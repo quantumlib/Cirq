@@ -42,7 +42,7 @@ class AnnealSequenceSearch:
         """
         self._c = device.metadata.qubit_set
         self._c_adj = chip_as_adjacency_list(device)
-        self._rand = np.random.RandomState(seed)
+        self._rand = np.random.default_rng(seed)
 
     def search(
         self,
@@ -57,7 +57,7 @@ class AnnealSequenceSearch:
             annealing step with arguments: solution candidate (list of linear
             sequences on the chip), current temperature (float), candidate cost
             (float), probability of accepting candidate (float), and acceptance
-            decision (boolean).
+            decision (Boolean).
 
         Returns:
           List of linear sequences on the chip found by this method.
@@ -74,7 +74,7 @@ class AnnealSequenceSearch:
             self._create_initial_solution(),
             self._quadratic_sum_cost,
             self._force_edges_active_move,
-            self._rand.random_sample,
+            self._rand.random,
             trace_func=search_trace,
         )
         return seqs
@@ -100,7 +100,7 @@ class AnnealSequenceSearch:
         return -cost
 
     def _force_edges_active_move(self, state: _STATE) -> _STATE:
-        """Move function which repeats _force_edge_active_move a few times.
+        """Move function which repeats `_force_edge_active_move` a few times.
 
         Args:
           state: Search state, not mutated.
@@ -109,7 +109,7 @@ class AnnealSequenceSearch:
           New search state which consists of incremental changes of the
           original state.
         """
-        for _ in range(self._rand.randint(1, 4)):
+        for _ in range(self._rand.integers(1, 4)):
             state = self._force_edge_active_move(state)
         return state
 
@@ -139,7 +139,7 @@ class AnnealSequenceSearch:
         if not edge:
             return seqs, edges
 
-        return (self._force_edge_active(seqs, edge, lambda: bool(self._rand.randint(2))), edges)
+        return (self._force_edge_active(seqs, edge, lambda: bool(self._rand.integers(2))), edges)
 
     def _force_edge_active(
         self, seqs: list[list[cirq.GridQubit]], edge: EDGE, sample_bool: Callable[[], bool]
@@ -315,7 +315,7 @@ class AnnealSequenceSearch:
           Random edge from the supplied set, or None for empty set.
         """
         if edges:
-            index = self._rand.randint(len(edges))
+            index = self._rand.integers(len(edges))
             for e in edges:
                 if not index:
                     return e
@@ -344,7 +344,7 @@ class AnnealSequenceSearchStrategy(place_strategy.LinePlacementStrategy):
                         candidate (list of linear sequences on the chip),
                         current temperature (float), candidate cost (float),
                         probability of accepting candidate (float), and
-                        acceptance decision (boolean).
+                        acceptance decision (Boolean).
             seed: Optional seed value for random number generator.
 
         Returns:

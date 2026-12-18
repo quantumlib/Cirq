@@ -10,7 +10,7 @@ To work in Azure Quantum, you need an Azure subscription. If you don't have an A
 
 ## 2. Create an Azure Quantum Workspace
 
-Create an Azure Quantum Workspace and enable the hardware providers you would like to use (IonQ and/or Honeywell). For more information, see [Create an Azure Quantum workspace](https://docs.microsoft.com/azure/quantum/quickstart-microsoft-qc?pivots=platform-ionq#create-an-azure-quantum-workspace).
+Create an Azure Quantum Workspace and enable the hardware providers you would like to use (IonQ and/or Honeywell). For more information, see [Create an Azure Quantum workspace](https://learn.microsoft.com/en-us/azure/quantum/how-to-create-workspace).
 
 ## 3. Install the `azure-quantum` Python client
 

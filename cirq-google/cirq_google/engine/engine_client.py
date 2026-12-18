@@ -111,7 +111,7 @@ class EngineClient:
 
     @cached_property
     def grpc_client(self) -> quantum.QuantumEngineServiceAsyncClient:
-        """Creates an async grpc client for the Quantum Engine service."""
+        """Creates an async gRPC client for the Quantum Engine service."""
 
         async def make_client():
             # Suppress warnings about using Application Default Credentials.
@@ -1114,13 +1114,13 @@ class EngineClient:
         config_name: str = 'default',
         device_config_revision: DeviceConfigRevision = Run(id='default'),
     ) -> quantum.QuantumProcessorConfig | None:
-        """Returns the QuantumProcessorConfig for the given snapshot id.
+        """Returns the QuantumProcessorConfig for the given automation run or snapshot.
 
         Args:
             project_id: A project_id of the parent Google Cloud Project.
             processor_id: The processor unique identifier.
-            device_config_revision: Specifies either the snapshot_id or the run_name.
             config_name: The id of the quantum processor config.
+            device_config_revision: Specifies either the snapshot_id or the run_name.
 
         Returns:
             The quantum processor config or None if it does not exist.
@@ -1153,7 +1153,7 @@ class EngineClient:
         processor_id: str,
         device_config_revision: DeviceConfigRevision = Run(id='default'),
     ) -> list[quantum.QuantumProcessorConfig]:
-        """Returns the QuantumProcessorConfig for the given snapshot id.
+        """Returns a list of QuantumProcessorConfigs for the given automation run or snapshot.
 
         Args:
             project_id: A project_id of the parent Google Cloud Project.
@@ -1227,7 +1227,7 @@ class EngineClient:
         project_id: str,
         qec_circuit: cirq.Circuit,
         processor_id: str,
-        device_config_revision: DeviceConfigRevision = Run(id='current'),
+        device_config_revision: DeviceConfigRevision = Run(id='default'),
         config_name: str = 'default',
     ) -> quantum.QuantumJob:
         """Calibrates the given QEC circuit on Quantum Engine.

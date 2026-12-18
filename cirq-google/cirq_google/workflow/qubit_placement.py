@@ -29,8 +29,6 @@ from cirq.protocols import obj_to_dict_helper
 from cirq_google.workflow._device_shim import _Device_dot_get_nx_graph
 
 if TYPE_CHECKING:
-    import numpy as np
-
     import cirq_google as cg
 
 
@@ -45,7 +43,7 @@ class QubitPlacer(metaclass=abc.ABCMeta):
         circuit: cirq.AbstractCircuit,
         problem_topology: cirq.NamedTopology,
         shared_rt_info: cg.SharedRuntimeInfo,
-        rs: np.random.RandomState,
+        rs: cirq.RANDOM_STATE_OR_SEED_LIKE,
     ) -> tuple[cirq.FrozenCircuit, dict[Any, cirq.Qid]]:
         """Place a circuit with a given topology.
 
@@ -54,7 +52,7 @@ class QubitPlacer(metaclass=abc.ABCMeta):
             problem_topology: The topologies (i.e. connectivity) of the circuit.
             shared_rt_info: A `cg.SharedRuntimeInfo` object that may contain additional info
                 to inform placement.
-            rs: A `RandomState` to enable pseudo-random placement strategies.
+            rs: A random number generator or seed to enable pseudo-random placement strategies.
 
         Returns:
             A tuple of a new frozen circuit with the qubits placed and a mapping from input
@@ -71,7 +69,7 @@ class NaiveQubitPlacer(QubitPlacer):
         circuit: cirq.AbstractCircuit,
         problem_topology: cirq.NamedTopology,
         shared_rt_info: cg.SharedRuntimeInfo,
-        rs: np.random.RandomState,
+        rs: cirq.RANDOM_STATE_OR_SEED_LIKE,
     ) -> tuple[cirq.FrozenCircuit, dict[Any, cirq.Qid]]:
         return circuit.freeze(), {q: q for q in circuit.all_qubits()}
 
@@ -142,7 +140,7 @@ class HardcodedQubitPlacer(QubitPlacer):
         circuit: cirq.AbstractCircuit,
         problem_topology: NamedTopology,
         shared_rt_info: cg.SharedRuntimeInfo,
-        rs: np.random.RandomState,
+        rs: cirq.RANDOM_STATE_OR_SEED_LIKE,
     ) -> tuple[cirq.FrozenCircuit, dict[Any, cirq.Qid]]:
         """Place a circuit according to the hardcoded placements.
 
@@ -151,7 +149,7 @@ class HardcodedQubitPlacer(QubitPlacer):
             problem_topology: The topologies (i.e. connectivity) of the circuit, use to look
                 up the placement in `self.mapping`.
             shared_rt_info: A `cg.SharedRuntimeInfo` object; ignored for hardcoded placement.
-            rs: A `RandomState`; ignored for hardcoded placement.
+            rs: A random number generator or seed; ignored for hardcoded placement.
 
         Returns:
             A tuple of a new frozen circuit with the qubits placed and a mapping from input
@@ -222,7 +220,7 @@ def _cached_get_placements(
 def _get_random_placement(
     problem_topology: cirq.NamedTopology,
     device: cirq.Device,
-    rs: np.random.RandomState,
+    rs: cirq.RANDOM_STATE_OR_SEED_LIKE,
     topo_node_to_qubit_func: Callable[[Any], cirq.Qid] = default_topo_node_to_qubit,
 ) -> dict[cirq.Qid, cirq.Qid]:
     """Place `problem_topology` randomly onto a device.
@@ -232,7 +230,7 @@ def _get_random_placement(
     placements = _cached_get_placements(problem_topology, device)
     if len(placements) == 0:
         raise CouldNotPlaceError
-    random_i = rs.randint(len(placements))
+    random_i = cirq.value.parse_random_generator(rs).integers(len(placements))
     placement = placements[random_i]
     placement_gq = {topo_node_to_qubit_func(k): v for k, v in placement.items()}
     return placement_gq
@@ -263,7 +261,7 @@ class RandomDevicePlacer(QubitPlacer):
         circuit: cirq.AbstractCircuit,
         problem_topology: cirq.NamedTopology,
         shared_rt_info: cg.SharedRuntimeInfo,
-        rs: np.random.RandomState,
+        rs: cirq.RANDOM_STATE_OR_SEED_LIKE,
     ) -> tuple[cirq.FrozenCircuit, dict[Any, cirq.Qid]]:
         """Place a circuit with a given topology onto a device via `cirq.get_placements` with
         randomized selection of the placement each time.
@@ -275,7 +273,8 @@ class RandomDevicePlacer(QubitPlacer):
             problem_topology: The topologies (i.e. connectivity) of the circuit.
             shared_rt_info: A `cg.SharedRuntimeInfo` object that contains a `device` attribute
                 of type `cirq.Device` to enable placement.
-            rs: A `RandomState` as a source of randomness for random placements.
+            rs: A random number generator or seed as a source of randomness for random
+                placements.
 
         Returns:
             A tuple of a new frozen circuit with the qubits placed and a mapping from input

@@ -158,7 +158,7 @@ class Heatmap:
             + self._extra_valid_kwargs()
         )
         if any(k not in valid_kwargs for k in kwargs):
-            invalid_args = ", ".join([k for k in kwargs if k not in valid_kwargs])
+            invalid_args = ", ".join(k for k in kwargs if k not in valid_kwargs)
             raise ValueError(f"Received invalid argument(s): {invalid_args}")
 
     def update_config(self, **kwargs) -> Heatmap:
@@ -282,10 +282,10 @@ class Heatmap:
                 plotted on, and shown.
             **kwargs: The optional keyword arguments are used to temporarily
                 override the values present in the heatmap config. See
-                __init__ for more details on the allowed arguments.
+                `__init__` for more details on the allowed arguments.
         Returns:
-            A 2-tuple ``(ax, collection)``. ``ax`` is the `plt.Axes` that
-            is plotted on. ``collection`` is the collection of paths drawn and filled.
+            A 2-tuple `(ax, collection)`. `ax` is the `plt.Axes` that
+            is plotted on. `collection` is the collection of paths drawn and filled.
         """
         show_plot = not ax
         if ax is None:
@@ -399,10 +399,10 @@ class TwoQubitInteractionHeatmap(Heatmap):
                 plotted on, and shown.
             **kwargs: The optional keyword arguments are used to temporarily
                 override the values present in the heatmap config. See
-                __init__ for more details on the allowed arguments.
+                `__init__` for more details on the allowed arguments.
         Returns:
-            A 2-tuple ``(ax, collection)``. ``ax`` is the `plt.Axes` that
-            is plotted on. ``collection`` is the collection of paths drawn and filled.
+            A 2-tuple `(ax, collection)`. `ax` is the `plt.Axes` that
+            is plotted on. `collection` is the collection of paths drawn and filled.
         """
         show_plot = not ax
         if ax is None:

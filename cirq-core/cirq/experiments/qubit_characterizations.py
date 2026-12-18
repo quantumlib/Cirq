@@ -24,7 +24,7 @@ import attrs
 import numpy as np
 from matplotlib import pyplot as plt
 
-# this is for older systems with matplotlib <3.2 otherwise 3d projections fail
+# this is for older systems with Matplotlib <3.2 otherwise 3d projections fail
 from scipy.optimize import curve_fit
 
 import cirq.vis.heatmap as cirq_heatmap
@@ -295,10 +295,10 @@ class RBParameters:
         repetitions: The number of repetitions of each circuit.
         use_xy_basis: Determines if the Clifford gates are built with x and y
             rotations (True) or x and z rotations (False).
-        strict_basis: whether to use only cliffords that can be represented by at
-            most 2 gates of the choses basis. For example,
-            if True and use_xy_basis is True, this excludes $I, Z, \sqrt(Z), \-sqrt(Z)^\dagger$.
-            if True and use_xy_basis is False, this excludes $I, Y, \sqrt(Y), -\sqrt(Y)^\dagger$.
+        strict_basis: whether to use only Cliffords that can be represented by at
+            most 2 gates of the chosen basis. For example,
+            if True and `use_xy_basis` is True, this excludes $I, Z, \sqrt{Z}, -\sqrt{Z}^\dagger$.
+            if True and `use_xy_basis` is False, this excludes $I, Y, \sqrt{Y}, -\sqrt{Y}^\dagger$.
     """
 
     num_clifford_range: Sequence[int] = tuple(np.logspace(np.log10(5), 3, 5, dtype=int))
@@ -337,14 +337,14 @@ def single_qubit_randomized_benchmarking(
     contains a fixed number of single-qubit Clifford gates plus one
     additional Clifford that inverts the whole sequence and a measurement in
     the z-basis. Each circuit is repeated a number of times and the average
-    |0> state population is determined from the measurement outcomes of all
+    |0⟩ state population is determined from the measurement outcomes of all
     of the circuits.
 
     The above process is done for different circuit lengths specified by the
     integers in num_clifford_range. For example, an integer 10 means the
     random circuits will contain 10 Clifford gates each plus one inverting
     Clifford. The user may use the result to extract an average gate fidelity,
-    by analyzing the change in the average |0> state population at different
+    by analyzing the change in the average |0⟩ state population at different
     circuit lengths. For actual experiments, one should choose
     num_clifford_range such that a clear exponential decay is observed in the
     results.
@@ -516,14 +516,14 @@ def two_qubit_randomized_benchmarking(
     contains a fixed number of two-qubit Clifford gates plus one additional
     Clifford that inverts the whole sequence and a measurement in the
     z-basis. Each circuit is repeated a number of times and the average
-    |00> state population is determined from the measurement outcomes of all
+    |00⟩ state population is determined from the measurement outcomes of all
     of the circuits.
 
     The above process is done for different circuit lengths specified by the
     integers in num_clifford_range. For example, an integer 10 means the
     random circuits will contain 10 Clifford gates each plus one inverting
     Clifford. The user may use the result to extract an average gate fidelity,
-    by analyzing the change in the average |00> state population at different
+    by analyzing the change in the average |00⟩ state population at different
     circuit lengths. For actual experiments, one should choose
     num_clifford_range such that a clear exponential decay is observed in the
     results.

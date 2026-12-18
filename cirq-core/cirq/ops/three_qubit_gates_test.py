@@ -164,6 +164,13 @@ def test_unitary() -> None:
     )
 
 
+def test_all_permutations_three_qubit_diagonal() -> None:
+    qubits = cirq.LineQubit.range(3)
+    gate = cirq.ThreeQubitDiagonalGate([2, 3, 5, 7, 11, 13, 17, 19])
+    for qubit_list in itertools.permutations(qubits):
+        cirq.testing.assert_decompose_is_consistent_with_unitary(gate(*qubit_list))
+
+
 def test_str() -> None:
     assert str(cirq.CCX) == 'TOFFOLI'
     assert str(cirq.TOFFOLI) == 'TOFFOLI'
@@ -357,6 +364,25 @@ def test_diagram() -> None:
 2: ---#3---------------------------------
 """,
         use_unicode_characters=False,
+    )
+
+
+def test_parameterized_diagram() -> None:
+    a, b, c = cirq.LineQubit.range(3)
+    s = sympy.Symbol('s')
+
+    parameterized_circuit = cirq.Circuit(
+        cirq.ThreeQubitDiagonalGate([0.12345, 1, 2.0, 3, 4.0, 5, 6.0, 2 * s])(a, b, c)
+    )
+    cirq.testing.assert_has_diagram(
+        parameterized_circuit,
+        """
+0: ───diag(0.123, 1, 2.0, 3, 4.0, 5, 6.0, sympy.Mul(sympy.Integer(2), sympy.Symbol('s')))───
+      │
+1: ───#2────────────────────────────────────────────────────────────────────────────────────
+      │
+2: ───#3────────────────────────────────────────────────────────────────────────────────────
+""",
     )
 
 

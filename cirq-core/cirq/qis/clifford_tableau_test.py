@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests for clifford tableau."""
+"""Tests for Clifford tableau."""
 
 from __future__ import annotations
 
@@ -104,11 +104,11 @@ def test_stabilizers() -> None:
 def test_destabilizers() -> None:
     # Note: Like stabilizers, the destabilizers are not unique for one state, too.
     # We just use the one produced by the tableau algorithm.
-    # Under the clifford tableau algorithm, there are several properties that the
-    # destablizers have to satisfy:
-    #    1. destablizers[i] anti-commutes with stabilizers[i]
-    #    2. destablizers[i] commutes with destablizers[j] for j!= i
-    #    3. destablizers[i] commutes with stabilizers[j] for j!= i
+    # Under the Clifford tableau algorithm, there are several properties that the
+    # destabilizers have to satisfy:
+    #    1. destabilizers[i] anti-commutes with stabilizers[i]
+    #    2. destabilizers[i] commutes with destabilizers[j] for j!= i
+    #    3. destabilizers[i] commutes with stabilizers[j] for j!= i
 
     # 1. Final state is |1>: Stabilized by -Z.
     t = cirq.CliffordTableau(num_qubits=1, initial_state=1)
@@ -136,8 +136,8 @@ def test_destabilizers() -> None:
 
 
 def test_measurement() -> None:
-    repetitions = 500
-    prng = np.random.RandomState(seed=123456)
+    repetitions = 5000
+    prng = cirq.value.parse_random_generator(None)
 
     # 1. The final state is |0>
     res = []
@@ -389,16 +389,16 @@ def test_tableau_then() -> None:
     assert expected_t != t2.then(t1)
 
     def random_circuit(num_ops, num_qubits, seed=12345):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         candidate_op = [_H, _S, _X, _Z]
         if num_qubits > 1:
             candidate_op = [_H, _S, _X, _Z, _CNOT]
 
         seq_op = []
         for _ in range(num_ops):
-            op = prng.randint(len(candidate_op))
+            op = prng.integers(len(candidate_op))
             if op != 4:
-                args = (prng.randint(num_qubits),)
+                args = (prng.integers(num_qubits),)
             else:
                 args = prng.choice(num_qubits, 2, replace=False)
             seq_op.append((candidate_op[op], args))
@@ -489,7 +489,7 @@ def test_inverse() -> None:
     assert t.inverse().then(t) == cirq.CliffordTableau(num_qubits=2)
 
     def random_circuit_and_its_inverse(num_ops, num_qubits, seed=12345):
-        prng = np.random.RandomState(seed)
+        prng = np.random.default_rng(seed)
         candidate_op = [_H, _S, _X, _Z]
         if num_qubits > 1:
             candidate_op = [_H, _S, _X, _Z, _CNOT]
@@ -497,9 +497,9 @@ def test_inverse() -> None:
         seq_op = []
         inv_seq_ops = []
         for _ in range(num_ops):
-            op = prng.randint(len(candidate_op))
+            op = prng.integers(len(candidate_op))
             if op != 4:
-                args = (prng.randint(num_qubits),)
+                args = (prng.integers(num_qubits),)
             else:
                 args = prng.choice(num_qubits, 2, replace=False)
             seq_op.append((candidate_op[op], args))

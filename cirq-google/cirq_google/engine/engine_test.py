@@ -258,7 +258,10 @@ def test_run_circuit_with_unary_rpcs(client, compress_run_context):
             compress_run_context=compress_run_context,
         ),
     )
-    result = engine.run(program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim')
+    job = engine.run_sweep(
+        program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim'
+    )
+    result = job.results()[0]
     if compress_run_context:
         expected_sweep = util.pack_any(
             v2.run_context_to_proto(cirq.UnitSweep, 1, compress_proto=True)
@@ -292,6 +295,14 @@ def test_run_circuit_with_unary_rpcs(client, compress_run_context):
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_deprecated(client: cirq_google.engine.engine_client.EngineClient) -> None:
+    setup_run_circuit_with_result_(client, _A_RESULT)
+    engine = cg.Engine(project_id='proj', context=EngineContext(enable_streaming=False))
+    with cirq.testing.assert_deprecated('Engine.run was used', deadline='v1.9'):
+        _ = engine.run(program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim')
+
+
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
 def test_engine_get_sampler_with_snapshot_id_passes_to_unary_rpc(client):
     setup_run_circuit_with_result_(client, _A_RESULT)
     engine = cg.Engine(
@@ -320,7 +331,10 @@ def test_run_circuit_with_stream_rpcs_passes(client):
         project_id='proj',
         context=EngineContext(service_args={'client_info': 1}, enable_streaming=True),
     )
-    result = engine.run(program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim')
+    job = engine.run_sweep(
+        program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim'
+    )
+    result = job.results()[0]
 
     assert result.repetitions == 1
     assert result.params.param_dict == {'a': 1}
@@ -355,7 +369,7 @@ def test_run_circuit_snapshot_id_with_stream_rpcs(client):
         project_id='proj',
         context=EngineContext(service_args={'client_info': 1}, enable_streaming=True),
     )
-    result = engine.run(
+    job = engine.run_sweep(
         program=_CIRCUIT,
         program_id='prog',
         job_id='job-id',
@@ -363,6 +377,7 @@ def test_run_circuit_snapshot_id_with_stream_rpcs(client):
         snapshot_id="123",
         device_config_name="config",
     )
+    result = job.results()[0]
 
     assert result.repetitions == 1
     assert result.params.param_dict == {'a': 1}
@@ -397,7 +412,9 @@ def test_no_gate_set():
 def test_unsupported_program_type():
     engine = cg.Engine(project_id='project-id')
     with pytest.raises(TypeError, match='program'):
-        engine.run(program="this isn't even the right type of thing!", processor_id='processor0')
+        engine.run_sweep(
+            program="this isn't even the right type of thing!", processor_id='processor0'
+        )
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -427,7 +444,7 @@ def test_run_circuit_failed_with_unary_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' myqc failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -450,7 +467,7 @@ def test_run_circuit_failed_with_stream_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' myqc failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -479,7 +496,7 @@ def test_run_circuit_failed_missing_processor_name_with_unary_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' UNKNOWN failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -501,7 +518,7 @@ def test_run_circuit_failed_missing_processor_name_with_stream_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' UNKNOWN failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -524,7 +541,7 @@ def test_run_circuit_cancelled_with_unary_rpcs(client):
     with pytest.raises(
         RuntimeError, match='Job projects/proj/programs/prog/jobs/job-id failed in state CANCELLED.'
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -540,7 +557,7 @@ def test_run_circuit_cancelled_with_stream_rpcs(client):
     with pytest.raises(
         RuntimeError, match='Job projects/proj/programs/prog/jobs/job-id failed in state CANCELLED.'
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -917,8 +934,8 @@ def test_get_sampler_initializes_max_concurrent_jobs():
 def test_get_sampler_initializes_circuits_per_job():
     engine = cg.Engine(project_id='proj')
     sampler_default = engine.get_sampler(processor_id='tmp')
-    assert sampler_default._circuits_per_job == 1
-    assert sampler_default.circuits_per_job == 1
+    assert sampler_default._circuits_per_job == 100
+    assert sampler_default.circuits_per_job == 100
 
     circuits_per_job = 5
     sampler = engine.get_sampler(processor_id='tmp', circuits_per_job=circuits_per_job)
@@ -1079,9 +1096,9 @@ def test_get_processor_config_from_snapshot(get_quantum_config_async):
         f'configSnapshots/{snapshot.id}/'
         f'configs/{config_name}'
     )
-    quantum_confg = quantum.QuantumProcessorConfig(name=resource_name)
+    quantum_config = quantum.QuantumProcessorConfig(name=resource_name)
 
-    get_quantum_config_async.return_value = quantum_confg
+    get_quantum_config_async.return_value = quantum_config
 
     result = cg.Engine(project_id=project_id).get_processor_config(
         processor_id=processor_id, device_config_revision=snapshot, config_name=config_name
@@ -1112,9 +1129,9 @@ def test_get_processor_config_from_run(get_quantum_config_async):
         f'configSnapshots/{snapshot_id}/'
         f'configs/{config_name}'
     )
-    quantum_confg = quantum.QuantumProcessorConfig(name=resource_name)
+    quantum_config = quantum.QuantumProcessorConfig(name=resource_name)
 
-    get_quantum_config_async.return_value = quantum_confg
+    get_quantum_config_async.return_value = quantum_config
 
     result = cg.Engine(project_id=project_id).get_processor_config(
         processor_id=processor_id, device_config_revision=run, config_name=config_name
@@ -1396,7 +1413,7 @@ def test_engine_calibrate_for_circuit_defaults(client_mock):
         project_id='proj',
         qec_circuit=qec_circuit,
         processor_id=processor_id,
-        device_config_revision=Run(id='current'),
+        device_config_revision=Run(id='default'),
         config_name="default",
     )
     client_mock().get_job_async.assert_called_once_with('proj', 'test_prog', 'test_job', False)

@@ -60,7 +60,7 @@ class AbstractProgram(abc.ABC):
             job_id: Unique ID of the job within the parent program.
 
         Returns:
-            A AbstractJob for this program.
+            An AbstractJob for this program.
         """
 
     @abc.abstractmethod

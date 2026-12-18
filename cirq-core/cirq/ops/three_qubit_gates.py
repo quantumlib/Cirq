@@ -29,6 +29,7 @@ from cirq.ops import (
     common_gates,
     control_values as cv,
     controlled_gate,
+    diagonal_gate,
     eigen_gate,
     gate_features,
     global_phase_op,
@@ -90,13 +91,13 @@ class CCZPowGate(gate_features.InterchangeableQubitsGate, eigen_gate.EigenGate):
     def _decompose_(self, qubits):
         """An adjacency-respecting decomposition.
 
-        0: ───p───@──────────────@───────@──────────@──────────
-                  │              │       │          │
-        1: ───p───X───@───p^-1───X───@───X──────@───X──────@───
-                      │              │          │          │
-        2: ───p───────X───p──────────X───p^-1───X───p^-1───X───
+            0: ───p───@──────────────@───────@──────────@──────────
+                      │              │       │          │
+            1: ───p───X───@───p^-1───X───@───X──────@───X──────@───
+                          │              │          │          │
+            2: ───p───────X───p──────────X───p^-1───X───p^-1───X───
 
-        where p = T**self._exponent
+        where p = `T**self._exponent`
         """
         a, b, c = qubits
 
@@ -259,9 +260,7 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
         return args.target_tensor
 
     def _circuit_diagram_info_(self, args: cirq.CircuitDiagramInfoArgs) -> cirq.CircuitDiagramInfo:
-        rounded_angles = np.array(self._diag_angles_radians)
-        if args.precision is not None:
-            rounded_angles = rounded_angles.round(args.precision)
+        rounded_angles = diagonal_gate._round_angles(self._diag_angles_radians, args.precision)
         diag_str = f"diag({', '.join(proper_repr(angle) for angle in rounded_angles)})"
         return protocols.CircuitDiagramInfo((diag_str, '#2', '#3'))
 
@@ -275,11 +274,11 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
     def _decompose_(self, qubits):
         """An adjacency-respecting decomposition.
 
-        0: ───p_0───@──────────────@───────@──────────@──────────
-                    │              │       │          │
-        1: ───p_1───X───@───p_3────X───@───X──────@───X──────@───
-                        │              │          │          │
-        2: ───p_2───────X───p_4────────X───p_5────X───p_6────X───
+            0: ───p_0───@──────────────@───────@──────────@──────────
+                        │              │       │          │
+            1: ───p_1───X───@───p_3────X───@───X──────@───X──────@───
+                            │              │          │          │
+            2: ───p_2───────X───p_4────────X───p_5────X───p_6────X───
 
         where p_i = T**(4*x_i) and x_i solve the system of equations
                     [0, 0, 1, 0, 1, 1, 1][x_0]   [r_1]
@@ -289,19 +288,22 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
                     [1, 0, 1, 1, 0, 0, 1][x_4]   [r_5]
                     [1, 1, 0, 0, 0, 1, 1][x_5]   [r_6]
                     [1, 1, 1, 0, 1, 0, 0][x_6]   [r_7]
-        where r_i is self._diag_angles_radians[i].
+        where r_i is `self._diag_angles_radians[i]`.
 
         The above system was created by equating the composition of the gates
-        in the circuit diagram to np.diag(self._diag_angles) (shifted by a
-        global phase of np.exp(-1j * self._diag_angles[0])).
+        in the circuit diagram to `np.diag(self._diag_angles)` (shifted by a
+        global phase of `np.exp(-1j * self._diag_angles[0])`).
         """
 
         a, b, c = qubits
+        diag_angles = self._diag_angles_radians
         if hasattr(b, 'is_adjacent'):
             if not b.is_adjacent(a):
                 b, c = c, b
+                diag_angles = tuple(diag_angles[i] for i in (0, 2, 1, 3, 4, 6, 5, 7))
             elif not b.is_adjacent(c):
                 a, b = b, a
+                diag_angles = tuple(diag_angles[i] for i in (0, 1, 4, 5, 2, 3, 6, 7))
         sweep_abc = [common_gates.CNOT(a, b), common_gates.CNOT(b, c)]
         phase_matrix_inverse = 0.25 * np.array(
             [
@@ -314,9 +316,7 @@ class ThreeQubitDiagonalGate(raw_types.Gate):
                 [1, 1, -1, -1, 1, 1, -1],
             ]
         )
-        shifted_angles_tail = [
-            angle - self._diag_angles_radians[0] for angle in self._diag_angles_radians[1:]
-        ]
+        shifted_angles_tail = [angle - diag_angles[0] for angle in diag_angles[1:]]
         phase_solutions = phase_matrix_inverse.dot(shifted_angles_tail)
         p_gates = [pauli_gates.Z ** (solution / np.pi) for solution in phase_solutions]
         global_phase = 1j ** (2 * self._diag_angles_radians[0] / np.pi)
@@ -848,7 +848,7 @@ CCNotPowGate = CCXPowGate
 CCX = TOFFOLI = CCNOT = CCXPowGate()
 document(
     CCX,
-    r"""The Tofolli gate, also known as the Controlled-Controlled-X gate.
+    r"""The Toffoli gate, also known as the Controlled-Controlled-X gate.
 
     If the first two qubits are in the |11⟩ state, this flips the third qubit
     in the computational basis, otherwise this applies identity to the third qubit.

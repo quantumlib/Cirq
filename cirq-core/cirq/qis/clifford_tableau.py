@@ -132,7 +132,7 @@ class StabilizerState(
 
 
 class CliffordTableau(StabilizerState):
-    """Tableau representation of a stabilizer state
+    r"""Tableau representation of a stabilizer state
 
     References:
         - [Aaronson and Gottesman](https://arxiv.org/abs/quant-ph/0406196)
@@ -140,8 +140,8 @@ class CliffordTableau(StabilizerState):
     The tableau stores the stabilizer generators of
     the state using three binary arrays: xs, zs, and rs.
 
-    Each row of the arrays represents a Pauli string, P, that is
-    an eigenoperator of the state vector with eigenvalue one: P|psi> = |psi>.
+    Each row of the arrays represents a Pauli string, $P$, that is
+    an eigenoperator of the state vector with eigenvalue one: $P|\psi\rangle = |\psi\rangle$.
     """
 
     def __init__(
@@ -271,7 +271,7 @@ class CliffordTableau(StabilizerState):
         return state
 
     def _validate(self) -> bool:
-        """Check if the Clifford Tabluea satisfies the symplectic property."""
+        """Check if the Clifford Tableau satisfies the symplectic property."""
         table = np.concatenate([self.xs, self.zs], axis=1)
         perm = list(range(self.n, 2 * self.n)) + list(range(self.n))
         skew_eye = np.eye(2 * self.n, dtype=int)[perm]
@@ -394,7 +394,7 @@ class CliffordTableau(StabilizerState):
 
         # The following computation is based on Theorem 36 in
         # https://arxiv.org/pdf/2009.03218.pdf.
-        # Any pauli string (one stabilizer) in Clifford Tableau should be able to be expressed as
+        # Any Pauli string (one stabilizer) in Clifford Tableau should be able to be expressed as
         #    (1i)^p (-1)^s X^(mx) Z^(mz)
         # where p and s are binary scalar and mx and mz are binary vectors.
         num_ys1 = np.sum(m1[:, : self.n] * m1[:, self.n :], axis=1)
@@ -443,7 +443,7 @@ class CliffordTableau(StabilizerState):
         ret_table.zs[self.n :] = self.xs[: self.n].T
 
         # Update the sign -- rs.
-        # The idea is noting the sign of tabluea `a` contributes to the composed tableau
+        # The idea is noting the sign of tableau `a` contributes to the composed tableau
         # `a.then(b)` directly. (While the sign in `b` need take very complicated transformation.)
         # Refer above `then` function implementation for more details.
         ret_table.rs = ret_table.then(self).rs
@@ -509,8 +509,8 @@ class CliffordTableau(StabilizerState):
         return DensePauliString("".join(pauli_mask), coefficient=coefficient)
 
     def stabilizers(self) -> list[cirq.DensePauliString]:
-        """Returns the stabilizer generators of the state. These
-        are n operators {S_1,S_2,...,S_n} such that S_i |psi> = |psi>"""
+        r"""Returns the stabilizer generators of the state. These
+        are $n$ operators $\{S_1, S_2, \ldots, S_n\}$ such that $S_i |\psi\rangle = |\psi\rangle$"""
         return [self._row_to_dense_pauli(i) for i in range(self.n, 2 * self.n)]
 
     def destabilizers(self) -> list[cirq.DensePauliString]:
@@ -519,7 +519,7 @@ class CliffordTableau(StabilizerState):
         generators above generate the full Pauli group on n qubits."""
         return [self._row_to_dense_pauli(i) for i in range(self.n)]
 
-    def _measure(self, q, prng: np.random.RandomState) -> int:
+    def _measure(self, q, prng: np.random.Generator) -> int:
         """Performs a projective measurement on the q'th qubit.
 
         Returns: the result (0 or 1) of the measurement.
@@ -554,7 +554,7 @@ class CliffordTableau(StabilizerState):
 
         self.zs[p, q] = True
 
-        self.rs[p] = bool(prng.randint(2))
+        self.rs[p] = bool(prng.integers(2))
 
         return int(self.rs[p])
 
@@ -657,7 +657,8 @@ class CliffordTableau(StabilizerState):
     def measure(
         self, axes: Sequence[int], seed: cirq.RANDOM_STATE_OR_SEED_LIKE = None
     ) -> list[int]:
-        return [self._measure(axis, random_state.parse_random_state(seed)) for axis in axes]
+        prng = random_state.parse_random_generator(seed)
+        return [self._measure(axis, prng) for axis in axes]
 
     @cached_method
     def __hash__(self) -> int:

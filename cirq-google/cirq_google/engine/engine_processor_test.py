@@ -390,8 +390,8 @@ def test_get_sampler_initializes_circuits_per_job() -> None:
         ),
     )
     sampler_default = processor.get_sampler()
-    assert sampler_default._circuits_per_job == 1
-    assert sampler_default.circuits_per_job == 1
+    assert sampler_default._circuits_per_job == 100
+    assert sampler_default.circuits_per_job == 100
 
     circuits_per_job = 5
     sampler = processor.get_sampler(circuits_per_job=circuits_per_job)
@@ -759,7 +759,7 @@ def test_get_schedule_filter_by_time_slot(list_time_slots):
     list_time_slots.assert_called_once_with(
         'proj',
         'p0',
-        'start_time < 1000050000 AND end_time > 1000000000 AND ' + 'time_slot_type = MAINTENANCE',
+        'start_time < 1000050000 AND end_time > 1000000000 AND time_slot_type = MAINTENANCE',
     )
 
 
@@ -1014,7 +1014,7 @@ def test_get_config_from_run(client):
         valid_qubits=["0_0", "1_1", "2_2"],
         valid_targets=[
             v2.device_pb2.TargetSet(
-                name="2_quibit_targets",
+                name="2_qubit_targets",
                 target_ordering=v2.device_pb2.TargetSet.SYMMETRIC,
                 targets=[v2.device_pb2.Target(ids=["0_0", "1_1"])],
             )
@@ -1066,7 +1066,7 @@ def test_get_default_config(client):
     )
     client().get_quantum_processor_config_async.return_value = quantum_config
 
-    default_run = 'current'
+    default_run = 'default'
     default_config = 'config_alias'
     processor = cg.EngineProcessor(
         project_id=project_id,
@@ -1106,7 +1106,7 @@ def test_get_config_from_snapshot(client):
         valid_qubits=["0_0", "1_1", "2_2"],
         valid_targets=[
             v2.device_pb2.TargetSet(
-                name="2_quibit_targets",
+                name="2_qubit_targets",
                 target_ordering=v2.device_pb2.TargetSet.SYMMETRIC,
                 targets=[v2.device_pb2.Target(ids=["0_0", "1_1"])],
             )
@@ -1148,7 +1148,7 @@ def test_get_config_from_snapshot(client):
 def test_get_config_not_found(client):
     project_id = "test_project_id"
     processor_id = "test_proc_id"
-    default_run = Run(id="current")
+    default_run = Run(id="default")
     config_name = "default"
 
     client().get_quantum_processor_config_async.return_value = None

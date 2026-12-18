@@ -49,7 +49,7 @@ def test_protocols() -> None:
 @pytest.mark.parametrize('phase', [1, 1j, -1])
 def test_act_on_tableau(phase) -> None:
     original_tableau = cirq.CliffordTableau(0)
-    args = cirq.CliffordTableauSimulationState(original_tableau.copy(), np.random.RandomState())
+    args = cirq.CliffordTableauSimulationState(original_tableau.copy(), np.random.default_rng())
     cirq.act_on(cirq.global_phase_operation(phase), args, allow_decompose=False)
     assert args.tableau == original_tableau
 
@@ -58,7 +58,7 @@ def test_act_on_tableau(phase) -> None:
 def test_act_on_ch_form(phase) -> None:
     state = cirq.StabilizerStateChForm(0)
     args = cirq.StabilizerChFormSimulationState(
-        qubits=[], prng=np.random.RandomState(), initial_state=state
+        qubits=[], prng=np.random.default_rng(), initial_state=state
     )
     cirq.act_on(cirq.global_phase_operation(phase), args, allow_decompose=False)
     assert state.state_vector() == [[phase]]
@@ -228,7 +228,7 @@ def test_gate_protocols() -> None:
 @pytest.mark.parametrize('phase', [1, 1j, -1])
 def test_gate_act_on_tableau(phase) -> None:
     original_tableau = cirq.CliffordTableau(0)
-    args = cirq.CliffordTableauSimulationState(original_tableau.copy(), np.random.RandomState())
+    args = cirq.CliffordTableauSimulationState(original_tableau.copy(), np.random.default_rng())
     cirq.act_on(cirq.GlobalPhaseGate(phase), args, qubits=(), allow_decompose=False)
     assert args.tableau == original_tableau
 
@@ -237,7 +237,7 @@ def test_gate_act_on_tableau(phase) -> None:
 def test_gate_act_on_ch_form(phase) -> None:
     state = cirq.StabilizerStateChForm(0)
     args = cirq.StabilizerChFormSimulationState(
-        qubits=[], prng=np.random.RandomState(), initial_state=state
+        qubits=[], prng=np.random.default_rng(), initial_state=state
     )
     cirq.act_on(cirq.GlobalPhaseGate(phase), args, qubits=(), allow_decompose=False)
     assert state.state_vector() == [[phase]]

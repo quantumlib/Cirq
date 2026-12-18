@@ -27,7 +27,7 @@ then this job is held in a queue before being scheduled to run on the appropriat
 hardware (QPU) or simulator. Once a job is created (but not necessarily yet run)
 on the scheduler, the job is assigned an id and then you can query this
 job via the API. The job has a status on it, which describes what state the job is in
-`running`, `completed`, `failed`, etc. From a users perspective, this is abstracted
+`started`, `completed`, `failed`, etc. From a users perspective, this is abstracted
 mostly away in Cirq. A job can be run in either block modes, or non-blocking mode,
 as described below.
 
@@ -44,7 +44,7 @@ circuit = cirq.Circuit(
     cirq.measure(qubit, key='x'),  # Measurement store in key 'x'
 )
 
-result = service.run(circuit=circuit, repetitions=100, target='qpu')
+result = service.run(circuit=circuit, repetitions=100, target='qpu.forte-1')
 print(result)
 ```
 
@@ -66,14 +66,14 @@ in an order corresponding to the temporal order of the measurements.
 
 When calling run, you will need to include the number of `repetitions` or shots
 for the given circuit. In addition, if there is no `default_target` set on the
-service, then a `target` needs to be specified. Currently the supported targets
-are `qpu` and `simulator`.
+service, then a `target` needs to be specified. The supported targets are
+`simulator` and the QPUs, for example `qpu.forte-1`.
 
 ### Via a sampler
 
 Another method to get results from the IonQ API is to use a sampler. A sampler
 is specifically design to be a lightweight interface for obtaining results
-in a [pandas](https://pandas.pydata.org/) dataframe and is the interface
+in a [pandas](https://pandas.pydata.org/) DataFrame and is the interface
 used by other classes in Cirq for objects that process data. Here is a
 simple example showing how to get a sampler and use it.
 
@@ -89,7 +89,7 @@ circuit = cirq.Circuit(
     cirq.X(qubit)**0.5,            # Square root of NOT.
     cirq.measure(qubit, key='x')   # Measurement store in key 'x'
 )
-sampler = service.sampler(target='qpu')
+sampler = service.sampler(target='qpu.forte-1')
 result = sampler.run(program=circuit, repetitions=100)
 print(result)
 ```
@@ -98,7 +98,7 @@ print(result)
 
 The above two methods, using run and the sampler, both block waiting for
 results. This can be problematic when the queueing time for the service
-is long. Instead, it is recommended that you use the job api directly.
+is long. Instead, it is recommended that you use the job API directly.
 In this pattern, you can first create the job with the quantum circuit you
 wish to run, and the service immediately returns an object that has
 the id of the job. This job id can be recorded, and at any time in
@@ -116,7 +116,7 @@ circuit = cirq.Circuit(
     cirq.X(qubit)**0.5,            # Square root of NOT.
     cirq.measure(qubit, key='x')   # Measurement store in key 'x'
 )
-job = service.create_job(circuit=circuit, target='qpu', repetitions=100)
+job = service.create_job(circuit=circuit, target='qpu.forte-1', repetitions=100)
 print(job)
 ```
 

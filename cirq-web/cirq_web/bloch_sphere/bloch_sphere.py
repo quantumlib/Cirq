@@ -24,10 +24,10 @@ class BlochSphere(widget.Widget):
     def __init__(self, sphere_radius: int = 5, state_vector: cirq.STATE_VECTOR_LIKE | None = None):
         """Initializes a BlochSphere.
 
-        Also initializes it's parent class Widget with the bundle file provided.
+        Also initializes its parent class Widget with the bundle file provided.
 
         Args:
-            sphere_radius: the radius of the bloch sphere in the three.js diagram.
+            sphere_radius: the radius of the Bloch sphere in the three.js diagram.
                 The default value is 5.
             state_vector: a state vector to pass in to be represented.
 

@@ -37,6 +37,7 @@ import duet
 import google.auth
 
 import cirq
+from cirq import _compat
 from cirq_google.api import v2
 from cirq_google.engine import (
     abstract_engine,
@@ -246,6 +247,11 @@ class Engine(abstract_engine.AbstractEngine):
     def __str__(self) -> str:
         return f'Engine(project_id={self.project_id!r})'
 
+    @_compat.deprecated(
+        deadline='v1.9',
+        fix='Use Engine.run_sweep() to get a non-blocking EngineJob, or use '
+        'Engine.get_sampler(processor_id).run() to block and get a Result.',
+    )
     def run(
         self,
         program: cirq.AbstractCircuit,
@@ -670,7 +676,7 @@ class Engine(abstract_engine.AbstractEngine):
         device_config_name: str | None = None,
         device_config_revision: processor_config.DeviceConfigRevision | None = None,
         max_concurrent_jobs: int = 100,
-        circuits_per_job: int = 1,
+        circuits_per_job: int = 100,
     ) -> cirq_google.ProcessorSampler:
         """Returns a sampler backed by the engine.
 
@@ -684,9 +690,10 @@ class Engine(abstract_engine.AbstractEngine):
                 concurrently to the Engine. This client-side throttle can be
                 used to proactively reduce load to the backends and avoid quota
                 violations when pipelining circuit executions.
-            circuits_per_job:  If set to greater than 1, this will batch multiple
+            circuits_per_job: If set to greater than 1, this will batch multiple
                 circuits within the same API call when calling run_batch() or
                 run_batch_async() up to a maximum of `circuits_per_job`.
+                Defaults to 100. Set to 1 to submit one circuit per job.
                 Note that actual hardware execution order is not guaranteed
                 if circuits_per_job > 1. (For instance, the hardware may run
                 all circuits for the first sweep point, then the second point, etc.).
@@ -702,7 +709,7 @@ class Engine(abstract_engine.AbstractEngine):
         if not isinstance(processor_id, str):
             raise ValueError(
                 f'Passing a list of processors ({processor_id}) '
-                'to get_sampler() no longer supported. Use Engine.run() instead if '
+                'to get_sampler() no longer supported. Use Engine.run_sweep() instead if '
                 'you need to specify a list.'
             )
 
@@ -721,8 +728,8 @@ class Engine(abstract_engine.AbstractEngine):
     ) -> processor_config.ProcessorConfig | None:
         """Returns a ProcessorConfig from this project and the given processor id.
 
-        If no `run_name` and `config_name` are specified, the internally configured default config
-        is returned.
+        If `device_config_revision` or `config_name` is not specified, the internally configured
+        default value is used.
 
         Args:
             processor_id: The processor unique identifier.
@@ -730,7 +737,7 @@ class Engine(abstract_engine.AbstractEngine):
             config_name: The identifier for the config.
 
         Returns:
-            The ProcessorConfig from this project and processor.
+            The ProcessorConfig from this project and processor, or None if not found.
         """
         quantum_config = await self.context.client.get_quantum_processor_config_async(
             project_id=self.project_id,
@@ -753,7 +760,7 @@ class Engine(abstract_engine.AbstractEngine):
         processor_id: str,
         device_config_revision: processor_config.DeviceConfigRevision = Run(id='default'),
     ) -> list[processor_config.ProcessorConfig]:
-        """Returns list of ProcessorConfigs from an automation run.
+        """Returns a list of ProcessorConfigs from an automation run or snapshot.
 
         Args:
             processor_id: The processor unique identifier.
@@ -815,7 +822,7 @@ class Engine(abstract_engine.AbstractEngine):
         qec_circuit: cirq.Circuit,
         processor_id: str,
         device_config_revision: processor_config.DeviceConfigRevision = processor_config.Run(
-            id='current'
+            id='default'
         ),
         config_name: str = 'default',
     ) -> cirq.ParamResolver:

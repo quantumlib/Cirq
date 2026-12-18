@@ -37,7 +37,7 @@ def sample_density_matrix(
     repetitions: int = 1,
     seed: cirq.RANDOM_STATE_OR_SEED_LIKE = None,
 ) -> np.ndarray:
-    """Samples repeatedly from measurements in the computational basis.
+    r"""Samples repeatedly from measurements in the computational basis.
 
     Note that this does not modify the density_matrix.
 
@@ -56,10 +56,10 @@ def sample_density_matrix(
         seed: A seed for the pseudorandom number generator.
 
     Returns:
-        Measurement results with True corresponding to the ``|1⟩`` state.
+        Measurement results with True corresponding to the $|1\rangle$ state.
         The outer list is for repetitions, and the inner corresponds to
         measurements ordered by the supplied qubits. These lists
-        are wrapped as a numpy ndarray.
+        are wrapped as a NumPy ndarray.
 
     Raises:
         ValueError: ``repetitions`` is less than one or size of ``matrix`` is
@@ -79,7 +79,7 @@ def sample_density_matrix(
     if repetitions == 0 or len(indices) == 0:
         return np.zeros(shape=(repetitions, len(indices)), dtype=np.int8)
 
-    prng = value.parse_random_state(seed)
+    prng = value.parse_random_generator(seed)
 
     # Calculate the measurement probabilities.
     probs = _probs(density_matrix, indices, qid_shape)
@@ -128,9 +128,9 @@ def measure_density_matrix(
         seed: A seed for the pseudorandom number generator.
 
     Returns:
-        A tuple of a list and a numpy array. The list is an array of booleans
+        A tuple of a list and a NumPy array. The list is an array of Booleans
         corresponding to the measurement values (ordered by the indices). The
-        numpy array is the post measurement matrix. This matrix has the same
+        NumPy array is the post measurement matrix. This matrix has the same
         shape and dtype as the input matrix.
 
     Raises:
@@ -158,7 +158,7 @@ def measure_density_matrix(
     if len(indices) == 0:
         return ([], arrout)
 
-    prng = value.parse_random_state(seed)
+    prng = value.parse_random_generator(seed)
 
     # Calculate the measurement probabilities and then make the measurement.
     probs = _probs(density_matrix, indices, qid_shape)

@@ -87,11 +87,16 @@ def test_construct_from_repeated_measurements() -> None:
             'b': np.array([[[0, 0, 0]], [[1, 1, 1]]]),
         },
     )
-    with pytest.raises(ValueError):
-        _ = r.measurements
+    assert list(r.measurements) == ['a[0]', 'a[1]', 'b']
+    np.testing.assert_array_equal(r.measurements['a[0]'], [[0, 0], [1, 0]])
+    np.testing.assert_array_equal(r.measurements['a[1]'], [[0, 1], [1, 1]])
+    np.testing.assert_array_equal(r.measurements['b'], [[0, 0, 0], [1, 1, 1]])
     assert np.all(r.records['a'] == np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]))
     assert np.all(r.records['b'] == np.array([[[0, 0, 0]], [[1, 1, 1]]]))
     assert r.repetitions == 2
+    pd.testing.assert_frame_equal(
+        r.data, pd.DataFrame({'a[0]': [0, 2], 'a[1]': [1, 3], 'b': [0, 7]}, dtype=np.int64)
+    )
 
     r2 = cirq.ResultDict(
         params=None,
@@ -102,6 +107,21 @@ def test_construct_from_repeated_measurements() -> None:
     assert np.all(r2.records['a'] == np.array([[[0, 0]], [[1, 1]]]))
     assert np.all(r2.records['b'] == np.array([[[0, 0, 0]], [[1, 1, 1]]]))
     assert r2.repetitions == 2
+
+
+def test_repeated_measurements_ambiguous_key() -> None:
+    r = cirq.ResultDict(
+        params=None,
+        records={
+            'a': np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]),
+            'a[0]': np.array([[[0, 0]], [[1, 1]]]),
+        },
+    )
+    with pytest.raises(ValueError, match=r"collision for measurement key\(s\) \['a\[0\]'\]"):
+        _ = r.measurements
+    with pytest.raises(ValueError, match=r"collision for measurement key\(s\) \['a\[0\]'\]"):
+        _ = r.data
+    assert r.records.keys() == {'a', 'a[0]'}
 
 
 def test_empty_measurements() -> None:
@@ -394,9 +414,9 @@ def test_text_diagram_jupyter() -> None:
 def test_json_bit_packing_and_dtype(use_records: bool) -> None:
     shape = (256, 3, 256) if use_records else (256, 256)
 
-    prng = np.random.RandomState(1234)
-    bits = prng.randint(2, size=shape).astype(np.uint8)
-    digits = prng.randint(256, size=shape).astype(np.uint8)
+    prng = np.random.default_rng(1234)
+    bits = prng.integers(2, size=shape).astype(np.uint8)
+    digits = prng.integers(256, size=shape).astype(np.uint8)
 
     params = cirq.ParamResolver({})
     if use_records:
@@ -443,7 +463,7 @@ def test_json_bit_packing_force() -> None:
 
 
 def test_json_unpack_compat() -> None:
-    """Test reading old json with serialized measurements array."""
+    """Test reading old JSON with serialized measurements array."""
     old_json = """
         {
             "cirq_type": "ResultDict",
