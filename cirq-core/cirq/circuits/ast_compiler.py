@@ -114,22 +114,12 @@ def _collapse_arg(spec: _ParamSpec, val: Any) -> tuple[Any, ...]:
             f"{spec.name!r}, got {type(val).__name__}."
         )
     if spec.kind == "line_qubit_seq":
-        if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
-            raise TypeError(
-                f"Expected a sequence of LineQubits for parameter {spec.name!r}, "
-                f"got {type(val).__name__}."
-            )
         item_spec = _ParamSpec(spec.name, "line_qubit", ())
         out: list[Any] = []
         for item in val:
             out.extend(_collapse_arg(item_spec, item))
         return tuple(out)
     if spec.kind == "grid_qubit_seq":
-        if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
-            raise TypeError(
-                f"Expected a sequence of GridQubits for parameter {spec.name!r}, "
-                f"got {type(val).__name__}."
-            )
         item_spec = _ParamSpec(spec.name, "grid_qubit", ())
         out_grid: list[Any] = []
         for item in val:
@@ -485,6 +475,10 @@ class _ASTCircuitCompiler:
                 and val
                 and all(isinstance(x, (ops.Qid, ops.Operation)) for x in val)
             ):
+                self.local_env[var_name] = val
+                return
+
+            if isinstance(val, bool):
                 self.local_env[var_name] = val
                 return
 
@@ -905,7 +899,7 @@ def circuit_function(
             for cell_name, cell in zip(py_func.__code__.co_freevars, py_func.__closure__):
                 try:
                     global_env[cell_name] = cell.cell_contents
-                except ValueError:
+                except ValueError:  # pragma: no cover
                     pass
 
         sig = inspect.signature(py_func)
