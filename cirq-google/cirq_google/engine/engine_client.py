@@ -88,7 +88,8 @@ class EngineClient:
                 true.
             max_retry_delay_seconds: Total time in seconds allowed for retries, not
                 the delay between attempts. Defaults to 3600 seconds (one hour),
-                which is also the maximum. Time spent on requests and backoff counts
+                which is also the maximum. Larger values trigger a warning and are
+                capped at one hour. The window includes request time and backoff
                 from the start of the first attempt. If the next retry would start
                 at or after the deadline, the client raises TimeoutError instead
                 of waiting. The deadline does not cancel in-flight requests.
@@ -102,6 +103,22 @@ class EngineClient:
             service_args = {}
 
         self._service_args = service_args
+
+    @property
+    def max_retry_delay_seconds(self) -> float:
+        """Total retry window in seconds, capped at one hour."""
+        return self._max_retry_delay_seconds
+
+    @max_retry_delay_seconds.setter
+    def max_retry_delay_seconds(self, value: float) -> None:
+        if value > _MAX_RETRY_SECONDS:
+            warnings.warn(
+                f'max_retry_delay_seconds={value} exceeds the maximum of '
+                f'{_MAX_RETRY_SECONDS} seconds; using {_MAX_RETRY_SECONDS} seconds instead.',
+                stacklevel=2,
+            )
+            value = _MAX_RETRY_SECONDS
+        self._max_retry_delay_seconds = value
 
     @property
     def _executor(self) -> AsyncioExecutor:
@@ -146,7 +163,7 @@ class EngineClient:
 
     async def _run_retry_async(self, func: Callable[[_M], Awaitable[_R]], request: _M) -> _R:
         """Retries with exponential backoff until the per-request deadline."""
-        deadline = monotonic() + min(_MAX_RETRY_SECONDS, self.max_retry_delay_seconds)
+        deadline = monotonic() + self.max_retry_delay_seconds
         current_delay = 0.1
 
         while True:
