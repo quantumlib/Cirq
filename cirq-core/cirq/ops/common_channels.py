@@ -583,6 +583,35 @@ class AmplitudeDampingChannel(raw_types.Gate):
     def _has_kraus_(self) -> bool:
         return True
 
+    def _apply_channel_(self, args: cirq.ApplyChannelArgs):
+        left_axis = args.left_axes[0]
+        right_axis = args.right_axes[0]
+        sqrt_1_minus_gamma = np.sqrt(1 - self._gamma)
+        # (left_source, left_target, right_source, right_target, scale)
+        moves = [
+            (0, 0, 0, 0, 1),
+            (1, 0, 1, 0, self._gamma),
+            (0, 0, 1, 1, sqrt_1_minus_gamma),
+            (1, 1, 0, 0, sqrt_1_minus_gamma),
+            (1, 1, 1, 1, 1 - self._gamma),
+        ]
+        configs = [
+            transformations._BuildFromSlicesArgs(
+                slices=(
+                    transformations._SliceConfig(
+                        axis=left_axis, source_index=left_source, target_index=left_target
+                    ),
+                    transformations._SliceConfig(
+                        axis=right_axis, source_index=right_source, target_index=right_target
+                    ),
+                ),
+                scale=scale,
+            )
+            for left_source, left_target, right_source, right_target, scale in moves
+        ]
+        transformations._build_from_slices(configs, args.target_tensor, out=args.out_buffer)
+        return args.out_buffer
+
     def _value_equality_values_(self):
         return self._gamma
 
