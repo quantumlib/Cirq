@@ -26,7 +26,7 @@ from google.protobuf import json_format
 import cirq
 import cirq_google as cg
 from cirq_google.api import v2
-from cirq_google.serialization.circuit_serializer import _SERIALIZER_NAME
+from cirq_google.serialization.circuit_serializer import _op_cache_key, _SERIALIZER_NAME
 from cirq_google.serialization.op_deserializer import OpDeserializer
 from cirq_google.serialization.op_serializer import OpSerializer
 from cirq_google.serialization.tag_deserializer import TagDeserializer
@@ -681,6 +681,164 @@ def test_serialize_deserialize_circuit_with_duplicate_moments():
     assert deserialized_circuit[1] is deserialized_circuit[3]
 
 
+def test_serialize_repeated_moment_object_references():
+    serializer = cg.CircuitSerializer()
+    tag = cg.CalibrationTag('rep_tag')
+    m1 = cirq.Moment(cirq.X(Q0), cirq.Y(Q1)).with_tags(tag)
+    m2 = cirq.Moment(cirq.CZ(Q0, Q1))
+    m1_copy = cirq.Moment(cirq.Y(Q1), cirq.X(Q0)).with_tags(tag)
+    assert m1 is not m1_copy
+    # Circuit.__mul__ reuses the same Moment object instances across repetitions.
+    circuit = cirq.Circuit([m1, m2]) * 4 + cirq.Circuit([m1_copy, m1])
+    assert circuit[0] is circuit[2]
+
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    assert len(indices) == 10
+    assert indices == [indices[0], indices[1]] * 4 + [indices[0], indices[0]]
+    assert sum(1 for c in proto.constants if c.HasField('moment_value')) == 2
+
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert deserialized[0] is deserialized[2]
+    assert deserialized[0] is deserialized[8]
+    assert deserialized[0] is deserialized[9]
+    assert deserialized[1] is deserialized[3]
+
+
+def test_serialize_duplicate_moments_different_op_order():
+    serializer = cg.CircuitSerializer()
+    m1 = cirq.Moment(cirq.X(Q0), cirq.Y(Q1))
+    m2 = cirq.Moment(cirq.Y(Q1), cirq.X(Q0))
+    circuit = cirq.Circuit([m1, m2])
+    proto = serializer.serialize(circuit)
+    assert len(proto.circuit.moment_indices) == 2
+    assert proto.circuit.moment_indices[0] == proto.circuit.moment_indices[1]
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert deserialized[0] is deserialized[1]
+
+
+def test_serialize_duplicate_moments_with_different_tags():
+    serializer = cg.CircuitSerializer()
+    tag1 = cg.CalibrationTag('tag1')
+    tag2 = cg.CalibrationTag('tag2')
+    circuit = cirq.Circuit(
+        [
+            cirq.Moment(cirq.X(Q0)).with_tags(tag1),
+            cirq.Moment(cirq.X(Q0)).with_tags(tag2),
+            cirq.Moment(cirq.X(Q0)),
+            cirq.Moment(cirq.X(Q0)).with_tags(tag1),
+        ]
+    )
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    assert indices[0] == indices[3]
+    assert len({indices[0], indices[1], indices[2]}) == 3
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert deserialized[0].tags == (tag1,)
+    assert deserialized[1].tags == (tag2,)
+    assert deserialized[2].tags == ()
+    assert deserialized[0] is deserialized[3]
+
+
+def test_serialize_duplicate_moments_with_circuit_operations_and_tags():
+    serializer = cg.CircuitSerializer()
+    fcircuit = cirq.FrozenCircuit(cirq.X(Q0))
+    cop = cirq.CircuitOperation(fcircuit)
+    tag = cg.CalibrationTag('sub_tag')
+    circuit = cirq.Circuit(
+        [
+            cirq.Moment(cirq.Y(Q1), cop).with_tags(tag),
+            cirq.Moment(cop, cirq.Y(Q1)).with_tags(tag),
+            cirq.Moment(cirq.Y(Q1), cop),
+        ]
+    )
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    assert indices[0] == indices[1]
+    assert indices[0] != indices[2]
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+    assert deserialized[0].tags == (tag,)
+    assert deserialized[1].tags == (tag,)
+    assert deserialized[2].tags == ()
+    assert deserialized[0] is deserialized[1]
+
+
+def test_serialize_fast_path_op_deduplication():
+    serializer = cg.CircuitSerializer()
+    circuit = cirq.Circuit(
+        [
+            cirq.Moment(cirq.X(Q0), cirq.Y(Q1)),
+            cirq.Moment(cirq.XPowGate(exponent=1)(Q0), cirq.YPowGate(exponent=1)(Q1)),
+            cirq.Moment(cirq.Z(Q0), cirq.I(Q1)),
+            cirq.Moment(cirq.ZPowGate(exponent=1)(Q0), cirq.IdentityGate(1)(Q1)),
+            cirq.Moment(cirq.CZ(Q0, Q1)),
+            cirq.Moment(cirq.CZPowGate(exponent=1)(Q0, Q1)),
+            cirq.Moment(
+                cirq.PhasedXZGate(x_exponent=0.25, z_exponent=0.5, axis_phase_exponent=0.125)(Q0)
+            ),
+            cirq.Moment(
+                cirq.PhasedXZGate(x_exponent=0.25, z_exponent=0.5, axis_phase_exponent=0.125)(Q0)
+            ),
+            cirq.Moment(cirq.PhasedXPowGate(phase_exponent=0.25, exponent=0.5)(Q0)),
+            cirq.Moment(cirq.PhasedXPowGate(phase_exponent=0.25, exponent=0.5)(Q0)),
+            cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1)),
+            cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1)),
+            cirq.Moment(cirq.XPowGate(exponent=3)(Q0)),
+            cirq.Moment(cirq.Z(Q0).with_tags(cg.PhysicalZTag())),
+            cirq.Moment(cirq.ZPowGate(exponent=1)(Q0).with_tags(cg.PhysicalZTag())),
+            cirq.Moment(cirq.Z(Q0).with_tags(cg.CalibrationTag('cal1'))),
+            cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1).with_tags(cg.FSimViaModelTag())),
+            cirq.Moment(cirq.FSimGate(theta=0.5, phi=0.25)(Q0, Q1).with_tags(cg.FSimViaModelTag())),
+            cirq.Moment(cirq.MeasurementGate(2, key='m', invert_mask=(True, False))(Q0, Q1)),
+            cirq.Moment(cirq.MeasurementGate(2, key='m', invert_mask=(True, False))(Q0, Q1)),
+            cirq.Moment(cirq.MeasurementGate(2, key='m', invert_mask=(False, False))(Q0, Q1)),
+        ]
+    )
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    assert indices[0] == indices[1]
+    assert indices[2] == indices[3]
+    assert indices[4] == indices[5]
+    assert indices[6] == indices[7]
+    assert indices[8] == indices[9]
+    assert indices[10] == indices[11]
+    assert indices[12] != indices[0]
+    assert indices[13] == indices[14]
+    assert indices[13] != indices[15]
+    assert indices[16] == indices[17]
+    assert indices[16] != indices[10]
+    assert indices[18] == indices[19]
+    assert indices[18] != indices[20]
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == circuit
+
+
+def test_op_cache_key_tagged_fallbacks():
+    # Unhashable tag falls back to None rather than raising TypeError.
+    unhashable_tag = cg.InternalTag(name='t', package='p', bad=[1, 2])
+    assert _op_cache_key(cirq.X(Q0).with_tags(unhashable_tag)) is None
+    # Tagged op wrapping an unsupported sub-operation (e.g. CircuitOperation) falls back to None.
+    fcircuit = cirq.FrozenCircuit(cirq.X(Q0))
+    assert _op_cache_key(cirq.CircuitOperation(fcircuit).with_tags(cg.CalibrationTag('c'))) is None
+
+
+def test_serialize_moment_with_noop_tag():
+    class NoOpTag:
+        def to_proto(self, msg: v2.program_pb2.Tag) -> None:
+            pass
+
+    serializer = cg.CircuitSerializer()
+    circuit = cirq.Circuit([cirq.Moment(cirq.X(Q0)).with_tags(NoOpTag())])
+    proto = serializer.serialize(circuit)
+    deserialized = serializer.deserialize(proto)
+    assert deserialized == cirq.Circuit(cirq.X(Q0))
+    assert deserialized[0].tags == ()
+
+
 def test_serialize_deserialize_circuit_with_tokens():
     serializer = cg.CircuitSerializer()
     tag1 = cg.CalibrationTag('abc123')
@@ -1252,6 +1410,71 @@ def test_custom_op_serializer():
     assert op.qubits == (cirq.q(0, 0),)
 
 
+def test_custom_op_serializer_builtin_gate_bypasses_fast_op_key():
+    """Custom op_serializer claiming a built-in gate must not collide on _op_cache_key."""
+
+    class GlobalShiftXPowSerializer(OpSerializer):
+        def can_serialize_operation(self, op: cirq.Operation) -> bool:
+            return isinstance(op.gate, cirq.XPowGate) and op.gate.global_shift != 0.0
+
+        def to_proto(
+            self,
+            op: cirq.Operation,
+            msg: v2.program_pb2.Operation | None = None,
+            *,
+            constants: list[v2.program_pb2.Constant],
+            raw_constants: dict[Any, int],
+        ) -> v2.program_pb2.Operation:
+            assert isinstance(op.gate, cirq.XPowGate)
+            if msg is None:
+                msg = v2.program_pb2.Operation()  # pragma: no cover
+            msg.internalgate.name = 'shifted_x'
+            msg.internalgate.module = 'test'
+            msg.internalgate.num_qubits = 1
+            msg.internalgate.gate_args['exponent'].arg_value.float_value = float(op.gate.exponent)
+            msg.internalgate.gate_args['global_shift'].arg_value.float_value = float(
+                op.gate.global_shift
+            )
+            for qubit in op.qubits:
+                if qubit not in raw_constants:
+                    constants.append(
+                        v2.program_pb2.Constant(
+                            qubit=v2.program_pb2.Qubit(id=v2.qubit_to_proto_id(qubit))
+                        )
+                    )
+                    raw_constants[qubit] = len(constants) - 1
+                msg.qubit_constant_index.append(raw_constants[qubit])
+            return msg
+
+    q = cirq.q(0, 0)
+    # All three share _op_cache_key == (cirq.XPowGate, 0.5, (q,)), but have different global_shift.
+    op_default = cirq.XPowGate(exponent=0.5, global_shift=0.0)(q)
+    op_shift1 = cirq.XPowGate(exponent=0.5, global_shift=0.25)(q)
+    op_shift2 = cirq.XPowGate(exponent=0.5, global_shift=0.5)(q)
+    circuit = cirq.Circuit(
+        [
+            cirq.Moment(op_shift1),
+            cirq.Moment(op_default),
+            cirq.Moment(op_shift2),
+            cirq.Moment(op_shift1),
+        ]
+    )
+
+    serializer = cg.CircuitSerializer(op_serializer=GlobalShiftXPowSerializer())
+    proto = serializer.serialize(circuit)
+    indices = list(proto.circuit.moment_indices)
+    # Distinct shifts must produce distinct constants; repeated shift1 still deduplicates.
+    assert len({indices[0], indices[1], indices[2]}) == 3
+    assert indices[0] == indices[3]
+
+    op0 = proto.constants[proto.constants[indices[0]].moment_value.operation_indices[0]]
+    op1 = proto.constants[proto.constants[indices[1]].moment_value.operation_indices[0]]
+    op2 = proto.constants[proto.constants[indices[2]].moment_value.operation_indices[0]]
+    assert op0.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.25
+    assert op1.operation_value.WhichOneof('gate_value') == 'xpowgate'
+    assert op2.operation_value.internalgate.gate_args['global_shift'].arg_value.float_value == 0.5
+
+
 @attrs.frozen
 class DiscountTag:
     discount: float
@@ -1439,6 +1662,44 @@ def test_stimcirq_gates():
     msg = serializer.serialize(c)
     deserialized_circuit = serializer.deserialize(msg)
     assert deserialized_circuit == c
+
+
+def test_stimcirq_zero_qubit_op_order():
+    stimcirq = pytest.importorskip("stimcirq")
+    serializer = cg.CircuitSerializer()
+    q = cirq.q(0, 0)
+    shift = stimcirq.ShiftCoordsAnnotation([1.0])
+    det = stimcirq.DetAnnotation(parity_keys=['m'], coordinate_metadata=[0.0])
+    c = cirq.Circuit(
+        cirq.Moment(cirq.measure(q, key='m')),
+        cirq.Moment(shift, det),
+        cirq.Moment(det, shift),
+        cirq.Moment(shift, cirq.X(q), det),
+        cirq.Moment(cirq.X(q), shift, det),
+    )
+    proto = serializer.serialize(c)
+    indices = list(proto.circuit.moment_indices)
+    assert indices[1] != indices[2]
+    assert indices[3] == indices[4]
+    assert serializer.deserialize(proto) == c
+
+
+def test_zero_qubit_circuit_op_order():
+    serializer = cg.CircuitSerializer()
+    cop1 = cirq.CircuitOperation(cirq.FrozenCircuit(), repetitions=2)
+    cop2 = cirq.CircuitOperation(cirq.FrozenCircuit(), repetitions=3)
+    id0 = cirq.IdentityGate(0)()
+    id0_tagged = id0.with_tags('t')
+    c = cirq.Circuit(
+        cirq.Moment(cop1, cop2),
+        cirq.Moment(cop2, cop1),
+        cirq.Moment(id0, id0_tagged),
+        cirq.Moment(id0_tagged, id0),
+    )
+    proto = serializer.serialize(c)
+    assert proto.circuit.moment_indices[0] != proto.circuit.moment_indices[1]
+    assert proto.circuit.moment_indices[2] != proto.circuit.moment_indices[3]
+    assert serializer.deserialize(proto) == c
 
 
 def _create_circuit(num_x: int, exponent: float) -> cirq.Circuit:
