@@ -1,0 +1,177 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Summary: rate-limits newly opened issues per user over a sliding time window (in hours).
+# Configuration is done via repository variables:
+#
+# - ISSUE_RATE_LIMIT_TIME_WINDOW: time window (in hours) used for evaluation.
+#
+# - ISSUE_RATE_LIMIT_MAX_ISSUES: how many issues can be opened in the time window before
+#     additional issues from the same account are closed.
+#
+# - ISSUE_RATE_LIMIT_EXEMPT_USERS: users who are exempt (in addition to users who are
+#     repository collaborators, members, and owners).
+
+name: Issue Rate Limit
+run-name: >-
+  Check issue #${{github.event.issue.number}} by ${{github.event.issue.user.login}}
+  against rate limits
+
+on:
+  issues:
+    types: [opened]
+
+concurrency:
+  group: ${{github.workflow}}-${{github.event.issue.number}}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  enforce-rate-limit:
+    if: github.repository_owner == 'quantumlib'
+    name: Enforce issue rate limits
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write # Needed to inspect, list, comment on, and close rate-limited issues.
+    env:
+      MAX_ISSUES: "${{vars.ISSUE_RATE_LIMIT_MAX_ISSUES || '3'}}"
+      TIME_WINDOW: "${{vars.ISSUE_RATE_LIMIT_TIME_WINDOW || '24'}}"
+      EXEMPT_USERS: "${{vars.ISSUE_RATE_LIMIT_EXEMPT_USERS || ''}}"
+    steps:
+      - name: Check user issue velocity
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const author = issue.user.login;
+            const rawMaxIssues = (process.env.MAX_ISSUES || "").trim();
+            const rawWindowHours = (process.env.TIME_WINDOW || "").trim();
+            const maxIssues = Number(rawMaxIssues);
+            const windowHours = Number(rawWindowHours);
+
+            if (!rawMaxIssues || !Number.isInteger(maxIssues) || maxIssues < 1) {
+              core.setFailed(
+                `Invalid ISSUE_RATE_LIMIT_MAX_ISSUES value: "${process.env.MAX_ISSUES}". ` +
+                  "Expected a positive integer."
+              );
+              return;
+            }
+            if (!rawWindowHours || !Number.isFinite(windowHours) || windowHours <= 0) {
+              core.setFailed(
+                `Invalid ISSUE_RATE_LIMIT_TIME_WINDOW value: "${process.env.TIME_WINDOW}". ` +
+                  "Expected a positive number."
+              );
+              return;
+            }
+
+            const trustedRoles = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const exemptUsers = new Set(
+              (process.env.EXEMPT_USERS || "")
+                .split(/[\s,]+/)
+                .map((u) => u.replace(/^@/, "").toLowerCase())
+                .filter(Boolean)
+            );
+
+            if (
+              trustedRoles.has(issue.author_association)
+              || exemptUsers.has(author.toLowerCase())
+            ) {
+              core.info(`Skipping rate-limit check for exempt user @${author}.`);
+              return;
+            }
+
+            const createdAtMs = Date.parse(issue.created_at);
+            const cutoffMs = createdAtMs - windowHours * 60 * 60 * 1000;
+            const cutoff = new Date(cutoffMs);
+
+            // Count strictly earlier issue numbers so bursts keep the first N open.
+            let priorCount = 0;
+            await github.paginate(
+              github.rest.issues.listForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                creator: author,
+                state: "all",
+                sort: "created",
+                direction: "desc",
+                since: cutoff.toISOString(),
+                per_page: 100,
+              },
+              (response, done) => {
+                for (const item of response.data) {
+                  if (Date.parse(item.created_at) < cutoffMs) {
+                    done();
+                    break;
+                  }
+                  if (!item.pull_request && item.number < issue.number) {
+                    priorCount++;
+                    if (priorCount >= maxIssues) {
+                      done();
+                      break;
+                    }
+                  }
+                }
+                return [];
+              }
+            );
+
+            const issueCount = priorCount + 1;
+            if (issueCount <= maxIssues) {
+              core.info(
+                `@${author} opened ${issueCount}/${maxIssues} ` +
+                  `allowed issues in the last ${windowHours}h.`
+              );
+              return;
+            }
+
+            // Re-fetch live state so re-runs don't comment on or mutate already-closed issues.
+            const { data: currentIssue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+            });
+            if (currentIssue.state === "closed") {
+              core.info(`Issue #${issue.number} is already closed; skipping.`);
+              return;
+            }
+
+            const windowUnit = windowHours === 1 ? "hour" : "hours";
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              body: [
+                `@${author}, to keep the issue tracker manageable, new issues ` +
+                  `are limited to **${maxIssues}** per **${windowHours} ${windowUnit}**.`,
+                "",
+                "This issue has been automatically closed. Please wait before " +
+                  "opening additional issues (closed attempts also count toward the limit).",
+              ].join("\n"),
+            });
+
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              state: "closed",
+              state_reason: "not_planned",
+            });
+
+            core.notice(
+              `Closed issue #${issue.number} by @${author} ` +
+                `(exceeded ${maxIssues} issues in ${windowHours}h).`
+            );
