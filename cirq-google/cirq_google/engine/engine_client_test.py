@@ -31,6 +31,7 @@ import cirq
 import cirq_google.engine.stream_manager as engine_stream_manager
 from cirq_google.cloud import quantum
 from cirq_google.engine import util
+from cirq_google.engine.engine import EngineContext
 from cirq_google.engine.engine_client import EngineClient, EngineException
 from cirq_google.engine.processor_config import Run, Snapshot
 from cirq_google.serialization import CIRCUIT_SERIALIZER
@@ -1485,30 +1486,86 @@ def test_api_doesnt_retry_not_found_errors(client_constructor, default_engine_cl
     assert grpc_client.get_quantum_program.call_count == 1
 
 
+def test_retry_window_warns_and_caps_large_values() -> None:
+    with pytest.warns(UserWarning, match='max_retry_delay_seconds=7200.*3600'):
+        client = EngineClient(max_retry_delay_seconds=7200)
+    assert client.max_retry_delay_seconds == 3600
+
+    with pytest.warns(UserWarning, match='max_retry_delay_seconds=4500.*3600'):
+        client.max_retry_delay_seconds = 4500
+    assert client.max_retry_delay_seconds == 3600
+
+
+@pytest.mark.parametrize('client_method', ['get_program', 'list_programs'])
 @mock.patch.object(quantum, 'QuantumEngineServiceAsyncClient', autospec=True)
-def test_api_retry_5xx_errors(client_constructor):
+def test_default_engine_retry_window(
+    client_constructor: mock.MagicMock, client_method: str
+) -> None:
+    grpc_client = _setup_client_mock(client_constructor)
+    rpc = (
+        grpc_client.list_quantum_programs
+        if client_method == 'list_programs'
+        else grpc_client.get_quantum_program
+    )
+    rpc.side_effect = exceptions.InternalServerError('internal error')
+    client = EngineContext().client
+
+    # The first request leaves room for one 100 ms delay, but not another 200 ms.
+    with (
+        mock.patch(
+            'cirq_google.engine.engine_client.monotonic', side_effect=[0, 3599.8, 3599.9, 3599.9]
+        ),
+        mock.patch('duet.sleep', return_value=duet.completed_future(None)) as mock_sleep,
+        pytest.raises(TimeoutError, match='Reached max retry attempts.*internal error'),
+    ):
+        if client_method == 'list_programs':
+            client.list_programs('proj')
+        else:
+            client.get_program('proj', 'prog', False)
+    assert rpc.call_count == 2
+    mock_sleep.assert_called_once_with(0.1)
+
+
+@pytest.mark.parametrize('limit, retries', [(0.25, 1), (3600, 15)])
+@mock.patch.object(quantum, 'QuantumEngineServiceAsyncClient', autospec=True)
+def test_api_retry_times(client_constructor: mock.MagicMock, limit: float, retries: int) -> None:
     grpc_client = _setup_client_mock(client_constructor)
     grpc_client.get_quantum_program.side_effect = exceptions.ServiceUnavailable('internal error')
+    now = 0.0
 
-    client = EngineClient(max_retry_delay_seconds=0.3)
-    with pytest.raises(TimeoutError, match='Reached max retry attempts.*internal error'):
+    async def sleep(delay: float) -> None:
+        nonlocal now
+        now += delay
+
+    client = EngineClient(max_retry_delay_seconds=limit)
+    with (
+        mock.patch('cirq_google.engine.engine_client.monotonic', lambda: now),
+        mock.patch('duet.sleep', side_effect=sleep) as mock_sleep,
+        pytest.raises(TimeoutError, match='Reached max retry attempts.*internal error'),
+    ):
         client.get_program('proj', 'prog', False)
-    assert grpc_client.get_quantum_program.call_count == 3
+    assert grpc_client.get_quantum_program.call_count == retries + 1
+    assert mock_sleep.call_args_list == [mock.call(0.1 * 2**i) for i in range(retries)]
 
 
-@mock.patch('duet.sleep', return_value=duet.completed_future(None))
+@pytest.mark.parametrize(
+    'times, sleep_call_count', [([0, 0.95], 0), ([0, 0, 1], 1)], ids=['slow-request', 'late-wakeup']
+)
 @mock.patch.object(quantum, 'QuantumEngineServiceAsyncClient', autospec=True)
-def test_api_retry_times(client_constructor, mock_sleep):
+def test_api_retry_deadline(
+    client_constructor: mock.MagicMock, times: list[float], sleep_call_count: int
+) -> None:
     grpc_client = _setup_client_mock(client_constructor)
-    grpc_client.get_quantum_program.side_effect = exceptions.ServiceUnavailable('internal error')
-
-    client = EngineClient(max_retry_delay_seconds=0.3)
-    with pytest.raises(TimeoutError, match='Reached max retry attempts.*internal error'):
+    grpc_client.get_quantum_program.side_effect = exceptions.InternalServerError('internal error')
+    client = EngineClient(max_retry_delay_seconds=1)
+    with (
+        mock.patch('cirq_google.engine.engine_client.monotonic', side_effect=times),
+        mock.patch('duet.sleep', return_value=duet.completed_future(None)) as mock_sleep,
+        pytest.raises(TimeoutError, match='Reached max retry attempts.*internal error'),
+    ):
         client.get_program('proj', 'prog', False)
-    assert grpc_client.get_quantum_program.call_count == 3
-
-    assert len(mock_sleep.call_args_list) == 2
-    assert all(x == y for (x, _), y in zip(mock_sleep.call_args_list, [(0.1,), (0.2,)]))
+    assert grpc_client.get_quantum_program.call_count == 1
+    assert mock_sleep.call_count == sleep_call_count
 
 
 @mock.patch.object(quantum, 'QuantumEngineServiceAsyncClient', autospec=True)
