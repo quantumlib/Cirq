@@ -30,7 +30,7 @@ ValueOrSymbol: TypeAlias = tu.Value | sympy.Basic
 _NOT_FOUND = object()
 
 
-def direct_symbol_replacement(x, resolver: cirq.ParamResolver):
+def direct_symbol_replacement(x, resolver: cirq.ResolvesParams):
     """A shortcut for value resolution to avoid tu.unit compare with float issue."""
     if isinstance(x, sympy.Symbol):
         value = resolver.param_dict.get(x.name, _NOT_FOUND)

@@ -263,7 +263,9 @@ class GateOperation(raw_types.Operation):
     def _parameter_names_(self) -> Set[str]:
         return frozenset(protocols.parameter_names(self.gate) | self._qubit_parameter_names())
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> cirq.Operation:
+    def _resolve_parameters_(
+        self, resolver: cirq.ResolvesParams, recursive: bool
+    ) -> cirq.Operation:
         resolved_gate = protocols.resolve_parameters(self.gate, resolver, recursive)
         resolved_qubits = protocols.resolve_parameters(self.qubits, resolver, recursive)
         return resolved_gate.on(*resolved_qubits)

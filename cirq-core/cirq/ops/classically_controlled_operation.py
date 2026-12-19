@@ -156,7 +156,7 @@ class ClassicallyControlledOperation(raw_types.Operation):
         return protocols.parameter_names(self._sub_operation)
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> ClassicallyControlledOperation:
         new_sub_op = protocols.resolve_parameters(self._sub_operation, resolver, recursive)
         return ClassicallyControlledOperation(new_sub_op, self._conditions)

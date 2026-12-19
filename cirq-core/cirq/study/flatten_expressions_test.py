@@ -121,7 +121,8 @@ def test_flattener_new() -> None:
 def test_resolver_new() -> None:
     flattener = flatten_expressions._ParamFlattener({'a': 'b'})
     flattener2 = cirq.ParamResolver(flattener)
-    assert flattener2 is flattener
+    assert isinstance(flattener2, cirq.ParamResolver)
+    assert flattener2.param_dict == flattener.param_dict
 
 
 def test_transformed_sweep() -> None:

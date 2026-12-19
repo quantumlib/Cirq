@@ -102,7 +102,7 @@ class Duration:
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self._time_vals)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> Duration:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> Duration:
         return _duration_from_time_vals(
             protocols.resolve_parameters(self._time_vals, resolver, recursive)
         )

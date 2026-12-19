@@ -318,7 +318,7 @@ class EigenGate(raw_types.Gate):
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self._exponent)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> EigenGate:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> EigenGate:
         exponent = resolver.value_of(self._exponent, recursive)
         # Note that int/float checking is purposely done first,
         # since numbers instance checking is somewhat slow.

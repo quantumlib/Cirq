@@ -22,10 +22,12 @@ from cirq.study.flatten_expressions import (
 )
 
 from cirq.study.resolver import (
+    AbstractParamResolver as AbstractParamResolver,
     ParamDictType as ParamDictType,
     ParamMappingType as ParamMappingType,
     ParamResolver as ParamResolver,
     ParamResolverOrSimilarType as ParamResolverOrSimilarType,
+    ResolvesParams as ResolvesParams,
     symbol as symbol,
 )
 
