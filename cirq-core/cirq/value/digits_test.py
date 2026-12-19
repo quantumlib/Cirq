@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import cirq
@@ -53,6 +54,14 @@ def test_big_endian_digits_to_int():
         cirq.big_endian_digits_to_int((e for e in [1, 2, 3, 4]), base=(e for e in [2, 3, 5, 7]))
         == 200
     )
+    # NumPy integer digits should not cause overflow.
+    digits = np.zeros(63, dtype=np.int8)
+    digits[55] = 1
+
+    result = cirq.big_endian_digits_to_int(digits, base=2)
+
+    assert result == 128
+    assert isinstance(result, int)
 
 
 def test_big_endian_int_to_bits():
