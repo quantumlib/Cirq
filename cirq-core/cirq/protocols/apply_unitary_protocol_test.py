@@ -773,6 +773,64 @@ def test_strat_apply_unitary_from_decompose() -> None:
         )
 
 
+def test_apply_unitary_from_decompose_does_not_mutate_on_non_unitary() -> None:
+    class UnitaryThenNonUnitaryGate(cirq.Gate):
+        def __init__(self, op_gate: cirq.Gate) -> None:
+            self._op_gate = op_gate
+
+        def _num_qubits_(self) -> int:
+            return 1
+
+        def _decompose_(self, qubits):
+            yield cirq.H(qubits[0])
+            yield self._op_gate.on(qubits[0])
+
+    q = cirq.LineQubit(0)
+    non_unitary_values = [
+        UnitaryThenNonUnitaryGate(cirq.MeasurementGate(1, key='m')),
+        UnitaryThenNonUnitaryGate(cirq.amplitude_damp(0.5)),
+        UnitaryThenNonUnitaryGate(UnitaryThenNonUnitaryGate(cirq.ResetChannel())),
+        cirq.CircuitOperation(cirq.FrozenCircuit(cirq.H(q), cirq.measure(q))),
+    ]
+    for val in non_unitary_values:
+        target = np.array([1, 0], dtype=np.complex128)
+        result = cirq.apply_unitary(
+            val, cirq.ApplyUnitaryArgs(target, np.empty_like(target), axes=(0,)), default=None
+        )
+        assert result is None
+        np.testing.assert_array_equal(target, np.array([1, 0], dtype=np.complex128))
+
+    for channel in [cirq.amplitude_damp(0.5), cirq.bit_flip(0.3), cirq.ResetChannel()]:
+        gate = UnitaryThenNonUnitaryGate(channel)
+        sim = cirq.DensityMatrixSimulator()
+        rho = sim.simulate(cirq.Circuit(gate.on(q))).final_density_matrix
+        expected = sim.simulate(cirq.Circuit(cirq.decompose(gate.on(q)))).final_density_matrix
+        np.testing.assert_allclose(rho, expected, atol=1e-6)
+        assert np.isclose(np.trace(rho), 1.0, atol=1e-6)
+
+
+def test_measure_single_paulistring_density_matrix_simulator() -> None:
+    a, b = cirq.LineQubit.range(2)
+    sim = cirq.DensityMatrixSimulator(seed=0)
+
+    # Built-in reproducer for #8653: measure_single_paulistring decomposes into
+    # basis-change unitaries followed by a measurement.
+    for pauli_string in [cirq.X(a) * cirq.X(b), -cirq.X(a) * cirq.X(b)]:
+        circuit = cirq.Circuit(cirq.measure_single_paulistring(pauli_string, key='p'))
+        result = sim.run(circuit, repetitions=20)
+        assert result.measurements['p'].shape == (20, 1)
+
+    bell_prep = [cirq.H(a), cirq.CNOT(a, b)]
+    pos_bell = cirq.Circuit(
+        bell_prep, cirq.measure_single_paulistring(cirq.X(a) * cirq.X(b), key='p')
+    )
+    neg_bell = cirq.Circuit(
+        bell_prep, cirq.measure_single_paulistring(-cirq.X(a) * cirq.X(b), key='p')
+    )
+    assert np.all(sim.run(pos_bell, repetitions=5).measurements['p'] == 0)
+    assert np.all(sim.run(neg_bell, repetitions=5).measurements['p'] == 1)
+
+
 def test_unitary_construction() -> None:
     with pytest.raises(TypeError):
         _ = cirq.ApplyUnitaryArgs.for_unitary()
