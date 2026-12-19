@@ -1502,8 +1502,11 @@ def test_default_engine_retry_window(
     client_constructor: mock.MagicMock, client_method: str
 ) -> None:
     grpc_client = _setup_client_mock(client_constructor)
-    paged = client_method == 'list_programs'
-    rpc = grpc_client.list_quantum_programs if paged else grpc_client.get_quantum_program
+    rpc = (
+        grpc_client.list_quantum_programs
+        if client_method == 'list_programs'
+        else grpc_client.get_quantum_program
+    )
     rpc.side_effect = exceptions.InternalServerError('internal error')
     client = EngineContext().client
 
@@ -1515,7 +1518,7 @@ def test_default_engine_retry_window(
         mock.patch('duet.sleep', return_value=duet.completed_future(None)) as mock_sleep,
         pytest.raises(TimeoutError, match='Reached max retry attempts.*internal error'),
     ):
-        if paged:
+        if client_method == 'list_programs':
             client.list_programs('proj')
         else:
             client.get_program('proj', 'prog', False)
