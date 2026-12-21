@@ -719,6 +719,26 @@ def test_apply_unitary_args_with_axes_transposed_to_start() -> None:
     assert args.available_buffer[1, 2, 3, 4] == 2
 
 
+@pytest.mark.parametrize('axes, subspaces', [((0,), [(1, 0)]), ((2, 0), [(1, 0), (0, 2)])])
+def test_apply_unitary_args_with_axes_transposed_to_start_keeps_subspaces(
+    axes: tuple[int, ...], subspaces: list[tuple[int, ...]]
+) -> None:
+    rng = np.random.default_rng(0)
+    shape = (3, 2, 3)
+    state = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+    gate = cirq.MatrixGate(cirq.testing.random_unitary(2 ** len(axes), random_state=0))
+    args = cirq.ApplyUnitaryArgs(state.copy(), np.empty_like(state), axes, subspaces=subspaces)
+    new_args = args.with_axes_transposed_to_start()
+    assert new_args.slices == args.slices
+
+    expected = cirq.apply_unitary(
+        gate, cirq.ApplyUnitaryArgs(state.copy(), np.empty_like(state), axes, subspaces=subspaces)
+    )
+    actual = cirq.apply_unitary(gate, new_args)
+    perm = (*axes, *(i for i in range(len(shape)) if i not in axes))
+    np.testing.assert_allclose(np.transpose(actual, np.argsort(perm)), expected)
+
+
 def test_cast_to_complex() -> None:
     y0: cirq.PauliString[cirq.LineQubit]
     y0 = cirq.PauliString({cirq.LineQubit(0): cirq.Y})

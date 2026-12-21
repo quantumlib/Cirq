@@ -179,7 +179,10 @@ class ApplyUnitaryArgs:
         perm = (*self.axes, *other_axes)
         target_tensor = self.target_tensor.transpose(*perm)
         available_buffer = self.available_buffer.transpose(*perm)
-        return ApplyUnitaryArgs(target_tensor, available_buffer, range(len(self.axes)))
+        result = ApplyUnitaryArgs(target_tensor, available_buffer, range(len(self.axes)))
+        # Slices are listed per entry of self.axes, which map in order to range(len(axes)).
+        result.slices = self.slices
+        return result
 
     def _for_operation_with_qid_shape(
         self, indices: Iterable[int], slices: tuple[int | slice, ...]
