@@ -547,3 +547,14 @@ def test_run_context_to_proto_sequence_repetitions() -> None:
     assert len(out.parameter_sweeps) == 1
     assert out.parameter_sweeps[0].repetitions == 10
     assert v2.sweep_from_proto(out.parameter_sweeps[0].sweep) == sweep
+
+
+@pytest.mark.parametrize('compress_proto', [False, True])
+def test_run_context_to_proto_omit_result_params(compress_proto: bool) -> None:
+    sweep = cirq.Points('x', [0.0, 1.0])
+    out = v2.run_context_to_proto(sweep, 10, compress_proto=compress_proto, omit_result_params=True)
+    assert out.omit_result_params is True
+    if compress_proto:
+        inner = v2.run_context_pb2.RunContext()
+        inner.ParseFromString(gzip.decompress(out.compressed_run_context))
+        assert inner.omit_result_params is True

@@ -175,19 +175,35 @@ def mock_grpc_client_async():
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient')
-def test_create_context(client):
+def test_create_context(client: mock.MagicMock) -> None:
     with pytest.raises(ValueError, match='specify service_args and verbose or client'):
         EngineContext(cg.engine.engine.ProtoVersion.V1, {'args': 'test'}, True, mock.Mock())
     with pytest.raises(ValueError, match='no longer supported'):
         _ = EngineContext(cg.engine.engine.ProtoVersion.V1, {'args': 'test'}, True)
 
-    context = EngineContext(cg.engine.engine.ProtoVersion.V2, {'args': 'test'}, True)
+    custom_serializer = mock.Mock()
+    context = EngineContext(
+        cg.engine.engine.ProtoVersion.V2,
+        {'args': 'test'},
+        True,
+        timeout=42,
+        serializer=custom_serializer,
+        enable_streaming=False,
+        compress_run_context=True,
+        omit_result_params=True,
+    )
     assert context.proto_version == cg.engine.engine.ProtoVersion.V2
     client.assert_called_with(service_args={'args': 'test'}, verbose=True)
 
-    assert context.copy().proto_version == context.proto_version
-    assert context.copy().client == context.client
-    assert context.copy() == context
+    copied = context.copy()
+    assert copied.proto_version == context.proto_version
+    assert copied.client == context.client
+    assert copied.timeout == 42
+    assert copied.serializer is custom_serializer
+    assert copied.enable_streaming is False
+    assert copied.compress_run_context is True
+    assert copied.omit_result_params is True
+    assert copied == context
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -1433,3 +1449,62 @@ def test_engine_calibrate_for_circuit_no_results_raises(client_mock):
 
     with pytest.raises(ValueError, match="No calibration results returned for job test_job."):
         engine.calibrate_for_circuit(qec_circuit=qec_circuit, processor_id=processor_id)
+
+
+@pytest.mark.parametrize('enable_streaming', [True, False])
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_sweep_generator_params_with_omit_result_params(
+    client: mock.MagicMock, enable_streaming: bool
+) -> None:
+    proto = v2.result_pb2.Result(params_omitted=True)
+    for _ in range(2):
+        sr = proto.sweep_results.add()
+        sr.repetitions = 1
+        pr = sr.parameterized_results.add()
+        mr = pr.measurement_results.add()
+        mr.key = 'q'
+        qmr = mr.qubit_measurement_results.add()
+        qmr.qubit.id = '5_2'
+        qmr.results = b'\x00'
+    setup_run_circuit_with_result_(client, util.pack_any(proto))
+
+    engine = cg.Engine(
+        project_id='proj',
+        context=EngineContext(
+            proto_version=cg.engine.engine.ProtoVersion.V2,
+            enable_streaming=enable_streaming,
+            omit_result_params=True,
+        ),
+    )
+    params_gen = (cirq.ParamResolver({'a': v}) for v in (1, 2))
+    job = engine.run_sweep(
+        program=_CIRCUIT, processor_id='processor0', job_id='job-id', params=params_gen
+    )
+    results = job.results()
+    assert [r.params for r in results] == [
+        cirq.ParamResolver({'a': 1}),
+        cirq.ParamResolver({'a': 2}),
+    ]
+
+
+@pytest.mark.parametrize('enable_streaming', [True, False])
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_sweep_does_not_stash_sweeps_when_omit_result_params_false(
+    client: mock.MagicMock, enable_streaming: bool
+) -> None:
+    setup_run_circuit_with_result_(client, _RESULTS_V2)
+    engine = cg.Engine(
+        project_id='proj',
+        context=EngineContext(
+            proto_version=cg.engine.engine.ProtoVersion.V2,
+            enable_streaming=enable_streaming,
+            omit_result_params=False,
+        ),
+    )
+    job = engine.run_sweep(
+        program=_CIRCUIT,
+        processor_id='processor0',
+        job_id='job-id',
+        params=cirq.Points('a', [1.0, 2.0]),
+    )
+    assert job._sweeps is None
