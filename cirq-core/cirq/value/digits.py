@@ -169,6 +169,8 @@ def big_endian_int_to_digits(
         >>> cirq.big_endian_int_to_digits(11, base=[2, 3, 4])
         [0, 2, 3]
     """
+    if val < 0:
+        raise ValueError(f'Out of range. Expected a non-negative value but got {val!r}.')
     if digit_count and base == 2:
         binary_chars = bin(val).removeprefix('0b')
         zeros_count = digit_count - len(binary_chars)

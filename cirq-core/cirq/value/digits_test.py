@@ -73,6 +73,17 @@ def test_big_endian_int_to_digits():
         assert cirq.big_endian_int_to_digits(101, base=[], digit_count=0) == []
     with pytest.raises(ValueError, match='Out of range'):
         _ = cirq.big_endian_int_to_digits(10**100, base=[2, 3, 4, 5, 6])
+    with pytest.raises(ValueError, match='non-negative'):
+        _ = cirq.big_endian_int_to_digits(-1, digit_count=4, base=2)
+    # These used to silently return the digits of the absolute value.
+    with pytest.raises(ValueError, match='non-negative'):
+        _ = cirq.big_endian_int_to_digits(-5, digit_count=8, base=2)
+    with pytest.raises(ValueError, match='non-negative'):
+        _ = cirq.big_endian_int_to_digits(-1, digit_count=8, base=2)
+    with pytest.raises(ValueError, match='non-negative'):
+        _ = cirq.big_endian_int_to_digits(-5, digit_count=8, base=3)
+    with pytest.raises(ValueError, match='non-negative'):
+        _ = cirq.big_endian_int_to_digits(-5, base=[2, 3, 4])
 
     assert cirq.big_endian_int_to_digits(0, base=[], digit_count=0) == []
     assert cirq.big_endian_int_to_digits(0, base=[]) == []
