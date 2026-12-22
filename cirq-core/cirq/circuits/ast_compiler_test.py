@@ -220,9 +220,9 @@ def test_while_loop_repeat_until_success() -> None:
     while_ops = [op for op in c.all_operations() if isinstance(op, cirq.While)]
     assert len(while_ops) == 2
 
-    c_rus_only = cirq.Circuit(
-        [op for op in c.all_operations() if not isinstance(op, cirq.While) or len(op.qubits) == 2]
-    )
+    c_rus_only = cirq.Circuit([
+        op for op in c.all_operations() if not isinstance(op, cirq.While) or len(op.qubits) == 2
+    ])
     assert len(c_rus_only) >= 1
 
     # Run the first while loop (RUS) by testing a standalone RUS function
@@ -313,6 +313,13 @@ def test_match_statement_and_error_cases() -> None:
 
     with pytest.raises(ValueError, match="Could not find FunctionDef"):
         cirq.circuit_function(lambda q: q)
+
+    with pytest.raises(TypeError, match="Cannot convert value of type 'str'"):
+
+        @cirq.circuit_function
+        def bad_sympy_str(q: cirq.LineQubit, x: int):  # pragma: no cover
+            if x == "evil()":
+                cirq.X(q)
 
 
 def test_nested_circuit_function_and_plain_circuit_function() -> None:
