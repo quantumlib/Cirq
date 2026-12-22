@@ -421,19 +421,44 @@ class Sampler(metaclass=value.ABCMetaImplementAnyOneOf):
 
         Raises:
             ValueError: if the qid_shape of different instances of the same measurement
-                key disagree.
+                key disagree, or if a CircuitOperation has nondeterministic repetitions.
         """
+        from cirq.circuits import CircuitOperation
+
         qid_shapes: dict[str, tuple[int, ...]] = {}
         num_instances: dict[str, int] = collections.Counter()
-        for op in circuit.all_operations():
-            key = protocols.measurement_key_name(op, default=None)
-            if key is not None:
-                qid_shape = protocols.qid_shape(op)
-                prev_qid_shape = qid_shapes.setdefault(key, qid_shape)
-                if qid_shape != prev_qid_shape:
-                    raise ValueError(
-                        "Different qid shapes for repeated measurement: "
-                        f"key={key!r}, prev_qid_shape={prev_qid_shape}, qid_shape={qid_shape}"
-                    )
-                num_instances[key] += 1
+
+        def _collect(subcircuit: cirq.AbstractCircuit, multiplier: int) -> None:
+            for op in subcircuit.all_operations():
+                untagged = op.untagged
+                if isinstance(untagged, CircuitOperation):
+                    untagged._ensure_deterministic_loop_count()
+                    if untagged.repetitions == 0:
+                        continue
+                    if (
+                        untagged.use_repetition_ids
+                        and untagged.repetition_ids is not None
+                        and protocols.is_measurement(untagged.circuit)
+                    ):
+                        for rep in untagged.repetition_ids:
+                            _collect(untagged._mapped_single_loop(rep), multiplier)
+                    else:
+                        _collect(
+                            untagged._mapped_single_loop(),
+                            multiplier * abs(int(untagged.repetitions)),
+                        )
+                    continue
+
+                key = protocols.measurement_key_name(op, default=None)
+                if key is not None:
+                    qid_shape = protocols.qid_shape(op)
+                    prev_qid_shape = qid_shapes.setdefault(key, qid_shape)
+                    if qid_shape != prev_qid_shape:
+                        raise ValueError(
+                            "Different qid shapes for repeated measurement: "
+                            f"key={key!r}, prev_qid_shape={prev_qid_shape}, qid_shape={qid_shape}"
+                        )
+                    num_instances[key] += multiplier
+
+        _collect(circuit, 1)
         return {k: (num_instances[k], qid_shape) for k, qid_shape in qid_shapes.items()}
