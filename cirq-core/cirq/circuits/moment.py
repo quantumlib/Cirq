@@ -100,9 +100,9 @@ class Moment:
             ValueError: A qubit appears more than once.
         """
         self._operations = (
-            tuple(op_tree.flatten_to_ops(contents))
+            _flatten_contents_to_tuple(*contents)
             if _flatten_contents and contents
-            else cast(tuple['cirq.Operation'], contents)
+            else cast(tuple['cirq.Operation', ...], contents)
         )
         self._sorted_operations: tuple[cirq.Operation, ...] | None = None
 
@@ -251,7 +251,7 @@ class Moment:
         Raises:
             ValueError: If the contents given overlaps a current operation in the moment.
         """
-        flattened_contents = tuple(op_tree.flatten_to_ops(contents)) if contents else ()
+        flattened_contents = _flatten_contents_to_tuple(*contents) if contents else ()
 
         if not flattened_contents:
             return self
@@ -754,6 +754,32 @@ class _SortByValFallbackToType:
 _Cell = tuple[int, int]
 _Wire = tuple[_Cell, _Cell]
 _Slot = tuple[int, int, bool]
+
+
+def _flatten_contents_to_tuple(*contents: cirq.OP_TREE) -> tuple[cirq.Operation, ...]:
+    """Optimized flattening of positional arguments to `Moment` and `Moment.with_operations`.
+
+    Uses shortcuts when operations are passed as separate arguments or when passed
+    in a single list of operations.  Othewise falls back to the slower `contents`
+    traversal using the `flatten_to_ops` generator function.
+
+    Args:
+        contents: The operations that need to be flattened to a tuple.
+
+    Returns:
+        The tuple of operations.
+    """
+    if all(issubclass(tp, ops.Operation) for tp in set(map(type, contents))):
+        operations = cast(tuple['cirq.Operation', ...], contents)
+    elif (
+        len(contents) == 1
+        and isinstance(contents[0], list)
+        and all(issubclass(tp, ops.Operation) for tp in set(map(type, contents[0])))
+    ):
+        operations = tuple(contents[0])
+    else:
+        operations = tuple(op_tree.flatten_to_ops(contents))
+    return operations
 
 
 def _numbered(used: set[_Cell], num_keys: int) -> dict[_Cell, int]:
