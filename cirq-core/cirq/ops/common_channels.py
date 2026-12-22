@@ -314,12 +314,15 @@ class DepolarizingChannel(raw_types.Gate):
         trace = np.array(target[diag_slices[0]], copy=True)
         for sl in diag_slices[1:]:
             trace += target[sl]
-        keep = 1.0 - (self._p * d * d) / d_sq_minus_1
+        # Round `keep` to the target's real precision first so `(1 - keep) / d`
+        # cancels coefficient-rounding trace drift (exact by Sterbenz's lemma for
+        # `keep >= 0.5` since `d = 2**n`), avoiding bias over deep `complex64` runs.
+        keep = float(target.real.dtype.type(1.0 - (self._p * d * d) / d_sq_minus_1))
         if keep == 0.0:
             target.fill(0)
         else:
             target *= keep
-        trace *= (self._p * d) / d_sq_minus_1
+        trace *= (1.0 - keep) / d
         for sl in diag_slices:
             target[sl] += trace
         return target

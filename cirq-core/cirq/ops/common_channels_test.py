@@ -315,6 +315,27 @@ def test_depolarizing_channel_apply_channel_embedded(
         np.testing.assert_allclose(actual, expected, atol=atol)
 
 
+def test_depolarizing_channel_apply_channel_complex64_trace_preservation() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    rng = np.random.default_rng(0)
+    circuit = cirq.Circuit()
+    for _ in range(1000):
+        a, b = rng.uniform(0, 2 * np.pi, size=2)
+        circuit.append(
+            [
+                cirq.rx(a).on(q0),
+                cirq.ry(b).on(q1),
+                cirq.depolarize(0.0022, n_qubits=2).on(q0, q1),
+                cirq.depolarize(0.0022, n_qubits=2).on(q1, q2),
+                cirq.depolarize(1e-10).on(q0),
+            ]
+        )
+    sim = cirq.DensityMatrixSimulator(dtype=np.complex64)
+    rho = sim.simulate(circuit, qubit_order=(q0, q1, q2)).final_density_matrix
+    assert rho.dtype == np.complex64
+    assert abs(np.trace(rho).real - 1.0) < 1e-5
+
+
 def test_asymmetric_depolarizing_channel_apply_two_qubits() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     op = cirq.AsymmetricDepolarizingChannel(error_probabilities={'XX': 0.1})
