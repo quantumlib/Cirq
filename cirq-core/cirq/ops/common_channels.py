@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Iterable, Sequence
 from typing import Any, TYPE_CHECKING
 
@@ -294,6 +295,34 @@ class DepolarizingChannel(raw_types.Gate):
 
     def _qid_shape_(self):
         return (2,) * self._n_qubits
+
+    def _apply_channel_(self, args: cirq.ApplyChannelArgs) -> np.ndarray:
+        if self._p == 0:
+            return args.target_tensor
+        target = args.target_tensor
+        d = 1 << self._n_qubits
+        d_sq_minus_1 = d * d - 1
+        diag_slices: list[tuple[int | slice, ...]] = []
+        for bits in itertools.product((0, 1), repeat=self._n_qubits):
+            idx: list[int | slice] = [slice(None)] * target.ndim
+            for left, right, bit in zip(args.left_axes, args.right_axes, bits):
+                idx[left] = bit
+                idx[right] = bit
+            diag_slices.append(tuple(idx))
+        # Uses (1 - p) rho + (p / (d^2 - 1)) sum_{P != I} P rho P
+        #    = (1 - p d^2 / (d^2 - 1)) rho + (p d / (d^2 - 1)) (I_d x Tr_S(rho)).
+        trace = np.array(target[diag_slices[0]], copy=True)
+        for sl in diag_slices[1:]:
+            trace += target[sl]
+        keep = 1.0 - (self._p * d * d) / d_sq_minus_1
+        if keep == 0.0:
+            target.fill(0)
+        else:
+            target *= keep
+        trace *= (self._p * d) / d_sq_minus_1
+        for sl in diag_slices:
+            target[sl] += trace
+        return target
 
     def _mixture_(self) -> Sequence[tuple[float, np.ndarray]]:
         return self._delegate._mixture_()
@@ -821,22 +850,25 @@ class PhaseDampingChannel(raw_types.Gate):
     def _num_qubits_(self) -> int:
         return 1
 
-    def _apply_channel_(self, args: cirq.ApplyChannelArgs):
+    def _apply_channel_(self, args: cirq.ApplyChannelArgs) -> np.ndarray:
         if self._gamma == 0:
             return args.target_tensor
-        if self._gamma != 1:
-            return NotImplemented
-        configs = []
-        for i in range(2):
-            s1 = transformations._SliceConfig(
-                axis=args.left_axes[0], source_index=i, target_index=i
-            )
-            s2 = transformations._SliceConfig(
-                axis=args.right_axes[0], source_index=i, target_index=i
-            )
-            configs.append(transformations._BuildFromSlicesArgs(slices=(s1, s2), scale=1))
-        transformations._build_from_slices(configs, args.target_tensor, out=args.out_buffer)
-        return args.out_buffer
+        target = args.target_tensor
+        left = args.left_axes[0]
+        right = args.right_axes[0]
+        idx: list[int | slice] = [slice(None)] * target.ndim
+        idx[left], idx[right] = 0, 1
+        off_diag_01 = tuple(idx)
+        idx[left], idx[right] = 1, 0
+        off_diag_10 = tuple(idx)
+        if self._gamma == 1:
+            target[off_diag_01] = 0
+            target[off_diag_10] = 0
+        else:
+            scale = math.sqrt(1.0 - self._gamma)
+            target[off_diag_01] *= scale
+            target[off_diag_10] *= scale
+        return target
 
     def _kraus_(self) -> Iterable[np.ndarray]:
         return (

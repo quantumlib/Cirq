@@ -267,6 +267,54 @@ def test_depolarizing_channel_apply_two_qubits() -> None:
     op(q0, q1)
 
 
+@pytest.mark.parametrize('n_qubits', [1, 2, 3])
+def test_depolarizing_channel_apply_channel_consistency(n_qubits: int) -> None:
+    max_mix_p = 1.0 - 1.0 / (4**n_qubits)
+    for p in (0.0, 0.01, 0.3, max_mix_p, 1.0):
+        cirq.testing.assert_has_consistent_apply_channel(cirq.depolarize(p, n_qubits=n_qubits))
+
+
+@pytest.mark.parametrize(
+    'total_qubits,axes', [(1, (0,)), (2, (0, 1)), (3, (0,)), (3, (2,)), (3, (0, 2)), (3, (2, 0))]
+)
+@pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+@pytest.mark.parametrize('transposed', [False, True])
+def test_depolarizing_channel_apply_channel_embedded(
+    total_qubits: int, axes: tuple[int, ...], dtype: type[np.complexfloating], transposed: bool
+) -> None:
+    n_qubits = len(axes)
+    dim = 1 << total_qubits
+    rng = np.random.default_rng(0)
+    mat = rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim))
+    rho = (mat @ mat.conj().T) / np.trace(mat @ mat.conj().T)
+    rho_tensor = rho.reshape((2,) * (2 * total_qubits))
+    right_axes = tuple(a + total_qubits for a in axes)
+    max_mix_p = 1.0 - 1.0 / (4**n_qubits)
+    atol = 1e-6 if dtype is np.complex64 else 1e-12
+    for p in (0.0, 0.25, max_mix_p, 1.0):
+        channel = cirq.depolarize(p, n_qubits=n_qubits)
+        target = rho_tensor.astype(dtype, copy=True)
+        if transposed:
+            perm = list(reversed(range(target.ndim)))
+            target = np.ascontiguousarray(target.transpose(perm)).transpose(perm)
+        args = cirq.ApplyChannelArgs(
+            target_tensor=target,
+            out_buffer=np.full_like(target, np.nan),
+            auxiliary_buffer0=np.full_like(target, np.nan),
+            auxiliary_buffer1=np.full_like(target, np.nan),
+            left_axes=axes,
+            right_axes=right_axes,
+        )
+        actual = cirq.apply_channel(channel, args)
+        assert actual is target
+        assert actual.dtype == dtype
+        expected = sum(
+            cirq.targeted_conjugate_about(k.reshape((2,) * (2 * n_qubits)), rho_tensor, axes)
+            for k in cirq.kraus(channel)
+        )
+        np.testing.assert_allclose(actual, expected, atol=atol)
+
+
 def test_asymmetric_depolarizing_channel_apply_two_qubits() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     op = cirq.AsymmetricDepolarizingChannel(error_probabilities={'XX': 0.1})
@@ -618,13 +666,45 @@ def test_phase_damping_channel_text_diagram() -> None:
     )
 
 
-def test_phase_damp_consistency() -> None:
-    full_damp = cirq.PhaseDampingChannel(gamma=1)
-    cirq.testing.assert_has_consistent_apply_channel(full_damp)
-    partial_damp = cirq.PhaseDampingChannel(gamma=0.5)
-    cirq.testing.assert_has_consistent_apply_channel(partial_damp)
-    no_damp = cirq.PhaseDampingChannel(gamma=0)
-    cirq.testing.assert_has_consistent_apply_channel(no_damp)
+@pytest.mark.parametrize('gamma', [0.0, 0.001, 0.5, 0.9, 1.0])
+def test_phase_damp_consistency(gamma: float) -> None:
+    cirq.testing.assert_has_consistent_apply_channel(cirq.PhaseDampingChannel(gamma=gamma))
+
+
+@pytest.mark.parametrize('total_qubits,axis', [(1, 0), (2, 0), (2, 1)])
+@pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+@pytest.mark.parametrize('transposed', [False, True])
+def test_phase_damp_apply_channel_embedded(
+    total_qubits: int, axis: int, dtype: type[np.complexfloating], transposed: bool
+) -> None:
+    dim = 1 << total_qubits
+    rng = np.random.default_rng(1)
+    mat = rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim))
+    rho = (mat @ mat.conj().T) / np.trace(mat @ mat.conj().T)
+    rho_tensor = rho.reshape((2,) * (2 * total_qubits))
+    atol = 1e-6 if dtype is np.complex64 else 1e-12
+    for gamma in (0.0, 0.001, 0.3, 1.0):
+        channel = cirq.phase_damp(gamma)
+        target = rho_tensor.astype(dtype, copy=True)
+        if transposed:
+            perm = list(reversed(range(target.ndim)))
+            target = np.ascontiguousarray(target.transpose(perm)).transpose(perm)
+        args = cirq.ApplyChannelArgs(
+            target_tensor=target,
+            out_buffer=np.full_like(target, np.nan),
+            auxiliary_buffer0=np.full_like(target, np.nan),
+            auxiliary_buffer1=np.full_like(target, np.nan),
+            left_axes=(axis,),
+            right_axes=(axis + total_qubits,),
+        )
+        actual = cirq.apply_channel(channel, args)
+        assert actual is target
+        assert actual.dtype == dtype
+        expected = sum(
+            cirq.targeted_conjugate_about(k.reshape((2, 2)), rho_tensor, (axis,))
+            for k in cirq.kraus(channel)
+        )
+        np.testing.assert_allclose(actual, expected, atol=atol)
 
 
 def test_phase_flip_channel() -> None:
