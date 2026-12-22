@@ -125,6 +125,7 @@ def _class_resolver_dictionary() -> dict[str, ObjectFactory]:
         'Circuit': cirq.Circuit,
         'CircuitFunction': cirq.CircuitFunction,
         'CircuitOperation': cirq.CircuitOperation,
+        'CompiledCircuitFunction': cirq.CompiledCircuitFunction,
         'ClassicallyControlledOperation': cirq.ClassicallyControlledOperation,
         'ClassicalDataDictionaryStore': cirq.ClassicalDataDictionaryStore,
         'CliffordGate': cirq.CliffordGate,

@@ -22,6 +22,10 @@ from cirq.circuits.circuit import (
     Alignment as Alignment,
     Circuit as Circuit,
 )
+from cirq.circuits.ast_compiler import (
+    circuit_function as circuit_function,
+    CompiledCircuitFunction as CompiledCircuitFunction,
+)
 from cirq.circuits.call_function_operation import CallFunctionOperation as CallFunctionOperation
 from cirq.circuits.circuit_function import CircuitFunction as CircuitFunction
 from cirq.circuits.circuit_operation import CircuitOperation as CircuitOperation

@@ -1,0 +1,5 @@
+cirq.CompiledCircuitFunction(name='test_func', circuit=cirq.FrozenCircuit([
+    cirq.Moment(
+        (cirq.X**sympy.Symbol('theta')).on(cirq.VariableLineQid(sympy.Symbol('qx'), dimension=2)),
+    ),
+]), function_params=[sympy.Symbol('qx'), sympy.Symbol('theta')], param_specs=[('qx', 'line_qubit', (sympy.Symbol('qx'),)), ('theta', 'scalar', (sympy.Symbol('theta'),))], defaults={'theta': 0.5}, inline=False)
