@@ -25,6 +25,7 @@ from typing import Any
 import sympy
 
 import cirq
+from cirq.ops.pauli_string import SingleQubitPauliStringGateOperation
 from cirq_google.api import v2
 from cirq_google.experimental.ops import CouplerPulse
 from cirq_google.ops import (
@@ -73,6 +74,54 @@ def _is_circuit_op(op: cirq.Operation) -> bool:
         except NotImplementedError:
             return False
     return False
+
+
+_SQ_GATE_TYPES = {
+    cirq.XPowGate: cirq.XPowGate,
+    cirq.YPowGate: cirq.YPowGate,
+    cirq.ZPowGate: cirq.ZPowGate,
+    type(cirq.X): cirq.XPowGate,
+    type(cirq.Y): cirq.YPowGate,
+    type(cirq.Z): cirq.ZPowGate,
+}
+
+
+def _op_cache_key(op: cirq.Operation) -> Any:
+    """Returns a fast structural hash key for common Cirq operations, or None.
+
+    Avoids ABC isinstance checks and Operation.__hash__ / _value_equality_hash on
+    the hot path for standard gate operations (including tagged operations).
+    """
+    if type(op) is cirq.TaggedOperation:
+        sub_key = _op_cache_key(op.sub_operation)
+        if sub_key is None:
+            return None
+        tags = op.tags
+        try:
+            hash(tags)
+        except TypeError:
+            return None
+        return (cirq.TaggedOperation, sub_key, tags)
+    if type(op) is not cirq.GateOperation and type(op) is not SingleQubitPauliStringGateOperation:
+        return None
+    g: Any = op._gate
+    tg = type(g)
+    qubits = op._qubits
+    if (sq_tg := _SQ_GATE_TYPES.get(tg)) is not None:
+        return (sq_tg, g._exponent, qubits)
+    if tg is cirq.CZPowGate or tg is cirq.ISwapPowGate or tg is cirq.HPowGate:
+        return (tg, g._exponent, qubits)
+    if tg is cirq.PhasedXZGate:
+        return (tg, g._x_exponent, g._z_exponent, g._axis_phase_exponent, qubits)
+    if tg is cirq.PhasedXPowGate:
+        return (tg, g._phase_exponent, g._exponent, qubits)
+    if tg is cirq.IdentityGate:
+        return (tg, g._qid_shape, qubits)
+    if tg is cirq.FSimGate:
+        return (tg, g._theta, g._phi, qubits)
+    if tg is cirq.MeasurementGate:
+        return (tg, g.key, g.invert_mask, qubits)
+    return None
 
 
 class CircuitSerializer(serializer.Serializer):
@@ -125,13 +174,20 @@ class CircuitSerializer(serializer.Serializer):
         if not isinstance(program, (cirq.Circuit, cirq.FrozenCircuit)):
             raise NotImplementedError(f'Unrecognized program type: {type(program)}')
         raw_constants: dict[Any, int] = {}
+        moment_constants: dict[Any, int] = {}
+        op_constants: dict[Any, int] = {}
         if msg is None:
             msg = v2.program_pb2.Program()
         msg.language.gate_set = self.name
         # Arg function language is no longer used, but written for backwards compatibility.
         msg.language.arg_function_language = 'exp'
         self._serialize_circuit(
-            program, msg.circuit, constants=msg.constants, raw_constants=raw_constants
+            program,
+            msg.circuit,
+            constants=msg.constants,
+            raw_constants=raw_constants,
+            moment_constants=moment_constants,
+            op_constants=op_constants,
         )
         return msg
 
@@ -154,6 +210,8 @@ class CircuitSerializer(serializer.Serializer):
             ValueError: If the function returns something not a circuit.
         """
         raw_constants: dict[Any, int] = {}
+        moment_constants: dict[Any, int] = {}
+        op_constants: dict[Any, int] = {}
         if msg is None:
             msg = v2.program_pb2.Program()
         msg.language.gate_set = self.name
@@ -167,6 +225,8 @@ class CircuitSerializer(serializer.Serializer):
                     new_program.circuit,
                     constants=msg.constants,
                     raw_constants=raw_constants,
+                    moment_constants=moment_constants,
+                    op_constants=op_constants,
                 )
         elif isinstance(multi_program, Sequence):
             for program in multi_program:
@@ -176,6 +236,8 @@ class CircuitSerializer(serializer.Serializer):
                     new_program.circuit,
                     constants=msg.constants,
                     raw_constants=raw_constants,
+                    moment_constants=moment_constants,
+                    op_constants=op_constants,
                 )
         else:
             raise NotImplementedError(f'Unrecognized program type: {type(multi_program)}')
@@ -207,6 +269,8 @@ class CircuitSerializer(serializer.Serializer):
             ValueError: If the function returns something not a circuit.
         """
         raw_constants: dict[Any, int] = {}
+        moment_constants: dict[Any, int] = {}
+        op_constants: dict[Any, int] = {}
         if msg is None:
             msg = v2.program_pb2.Program()
         msg.language.gate_set = self.name
@@ -242,6 +306,8 @@ class CircuitSerializer(serializer.Serializer):
                     new_program.circuit,
                     constants=msg.constants,
                     raw_constants=raw_constants,
+                    moment_constants=moment_constants,
+                    op_constants=op_constants,
                 )
         return msg
 
@@ -252,41 +318,121 @@ class CircuitSerializer(serializer.Serializer):
         *,
         constants: list[v2.program_pb2.Constant],
         raw_constants: dict[Any, int],
+        moment_constants: dict[Any, int] | None = None,
+        op_constants: dict[Any, int] | None = None,
     ) -> None:
         msg.scheduling_strategy = v2.program_pb2.Circuit.MOMENT_BY_MOMENT
-        for moment in circuit:
-            if (moment_index := raw_constants.get(moment, None)) is not None:
-                # Moment is already in the constants table
-                msg.moment_indices.append(moment_index)
-                continue
-            # Moment is not yet in the constants table
-            # Create it, and we will add it to the table at the end
-            moment_proto = v2.program_pb2.Moment()
+        moment_constants = {} if moment_constants is None else moment_constants
+        op_constants = {} if op_constants is None else op_constants
+        # Fast path for repeated identical Moment object references (e.g. circuit * N).
+        # Keep the Moment alive alongside its index so GC cannot recycle id(moment).
+        moment_id_cache: dict[int, tuple[cirq.Moment, int]] = {}
 
-            for op in moment:
+        for moment in circuit:
+            moment_id = id(moment)
+            cached_moment = moment_id_cache.get(moment_id)
+            if cached_moment is not None and cached_moment[0] is moment:
+                msg.moment_indices.append(cached_moment[1])
+                continue
+            op_indices: list[int] = []
+            zero_qubit_op_indices: list[int] = []
+            has_zero_qubit_circuit_op = False
+            moment_proto: v2.program_pb2.Moment | None = None
+
+            for op in moment.operations:
+                use_custom_op_serializer = bool(
+                    self.op_serializer and self.op_serializer.can_serialize_operation(op)
+                )
+                if not use_custom_op_serializer and (op_key := _op_cache_key(op)) is not None:
+                    op_index = op_constants.get(op_key)
+                    if op_index is None:
+                        op_pb = v2.program_pb2.Operation()
+                        self._serialize_gate_op(
+                            op, op_pb, constants=constants, raw_constants=raw_constants
+                        )
+                        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
+                        op_index = len(constants) - 1
+                        op_constants[op_key] = op_index
+                    op_indices.append(op_index)
+                    if not op.qubits:
+                        zero_qubit_op_indices.append(op_index)
+                    continue
+
                 if _is_circuit_op(op):
+                    if moment_proto is None:
+                        moment_proto = v2.program_pb2.Moment()
                     self._serialize_maybe_controlled_circuit_op(
                         op,
                         moment_proto.circuit_operations.add(),
                         constants=constants,
                         raw_constants=raw_constants,
+                        moment_constants=moment_constants,
+                        op_constants=op_constants,
+                    )
+                    if not op.qubits:
+                        has_zero_qubit_circuit_op = True
+                else:
+                    op_index = raw_constants.get(op)
+                    if op_index is None:
+                        op_pb = v2.program_pb2.Operation()
+                        if use_custom_op_serializer and self.op_serializer is not None:
+                            self.op_serializer.to_proto(
+                                op, op_pb, constants=constants, raw_constants=raw_constants
+                            )
+                        elif self.stimcirq_serializer.can_serialize_operation(op):
+                            self.stimcirq_serializer.to_proto(
+                                op, op_pb, constants=constants, raw_constants=raw_constants
+                            )
+                        else:
+                            self._serialize_gate_op(
+                                op, op_pb, constants=constants, raw_constants=raw_constants
+                            )
+                        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
+                        op_index = len(constants) - 1
+                        raw_constants[op] = op_index
+                    op_indices.append(op_index)
+                    if not op.qubits:
+                        zero_qubit_op_indices.append(op_index)
+
+            tag_indices: list[int] = []
+            if moment.tags:
+                for tag in moment.tags:
+                    tag_index = self._serialize_tag_index(
+                        tag, constants=constants, raw_constants=raw_constants
+                    )
+                    if tag_index is not None:
+                        tag_indices.append(tag_index)
+
+            # Deduplicate moments by their sorted operation constant indices (and tags)
+            # instead of hashing cirq.Moment, which sorts Operations and hashes each op.
+            sorted_op_indices = tuple(sorted(op_indices))
+            if moment_proto is not None:
+                c_ops = [c.SerializeToString() for c in moment_proto.circuit_operations]
+                moment_key: Any = (
+                    b'c',
+                    sorted_op_indices,
+                    tuple(zero_qubit_op_indices),
+                    tuple(tag_indices),
+                    tuple(c_ops) if has_zero_qubit_circuit_op else tuple(sorted(c_ops)),
+                )
+            elif zero_qubit_op_indices or tag_indices:
+                moment_key = (sorted_op_indices, tuple(zero_qubit_op_indices), tuple(tag_indices))
+            else:
+                moment_key = sorted_op_indices
+
+            moment_index = moment_constants.get(moment_key)
+            if moment_index is None:
+                if moment_proto is None:
+                    moment_proto = v2.program_pb2.Moment(
+                        operation_indices=op_indices, tag_indices=tag_indices
                     )
                 else:
-                    moment_proto.operation_indices.append(
-                        self._serialize_op_to_constant_index(
-                            op, constants=constants, raw_constants=raw_constants
-                        )
-                    )
-
-            for tag in moment.tags:
-                self._serialize_tag(
-                    tag, moment_proto, constants=constants, raw_constants=raw_constants
-                )
-
-            # Add this moment to the constants table
-            constants.append(v2.program_pb2.Constant(moment_value=moment_proto))
-            moment_index = len(constants) - 1
-            raw_constants[moment] = moment_index
+                    moment_proto.operation_indices.extend(op_indices)
+                    moment_proto.tag_indices.extend(tag_indices)
+                constants.append(v2.program_pb2.Constant(moment_value=moment_proto))
+                moment_index = len(constants) - 1
+                moment_constants[moment_key] = moment_index
+            moment_id_cache[moment_id] = (moment, moment_index)
             msg.moment_indices.append(moment_index)
 
         # Serialize any circuit tags
@@ -300,12 +446,16 @@ class CircuitSerializer(serializer.Serializer):
         *,
         constants: list[v2.program_pb2.Constant],
         raw_constants: dict[Any, int],
+        moment_constants: dict[Any, int] | None = None,
+        op_constants: dict[Any, int] | None = None,
     ) -> None:
         self._serialize_circuit_op(
             op.untagged.without_classical_controls(),  # type: ignore[arg-type]
             msg,
             constants=constants,
             raw_constants=raw_constants,
+            moment_constants=moment_constants,
+            op_constants=op_constants,
         )
         for control in op.classical_controls:
             arg_func_langs.condition_to_proto(control, out=msg.conditioned_on.add())
@@ -549,6 +699,37 @@ class CircuitSerializer(serializer.Serializer):
 
         return msg
 
+    def _serialize_tag_index(
+        self,
+        tag: Hashable,
+        *,
+        constants: list[v2.program_pb2.Constant],
+        raw_constants: dict[Any, int],
+    ) -> int | None:
+        if (tag_index := raw_constants.get(tag, None)) is not None:
+            return tag_index
+        constant = v2.program_pb2.Constant()
+        if self.tag_serializer and self.tag_serializer.can_serialize_tag(tag):
+            self.tag_serializer.to_proto(
+                tag, msg=constant.tag_value, constants=constants, raw_constants=raw_constants
+            )
+        elif getattr(tag, 'to_proto', None) is not None:
+            tag.to_proto(constant.tag_value)  # type: ignore[attr-defined]
+        else:
+            # Try to serialize raw values like strings
+            try:
+                arg_func_langs.arg_to_proto(tag, out=constant.tag_value.raw_value)
+            except ValueError:
+                # Re-raise with a more precise message
+                raise ValueError(f'Unrecognized Tag {tag}, cannot serialize.')
+        if constant.WhichOneof('const_value'):
+            constants.append(constant)
+            tag_index = len(constants) - 1
+            if raw_constants is not None:
+                raw_constants[tag] = tag_index
+            return tag_index
+        return None
+
     def _serialize_tag(
         self,
         tag: Hashable,
@@ -557,27 +738,8 @@ class CircuitSerializer(serializer.Serializer):
         constants: list[v2.program_pb2.Constant],
         raw_constants: dict[Any, int],
     ):
-        constant = v2.program_pb2.Constant()
-        if (tag_index := raw_constants.get(tag, None)) is None:
-            if self.tag_serializer and self.tag_serializer.can_serialize_tag(tag):
-                self.tag_serializer.to_proto(
-                    tag, msg=constant.tag_value, constants=constants, raw_constants=raw_constants
-                )
-            elif getattr(tag, 'to_proto', None) is not None:
-                tag.to_proto(constant.tag_value)  # type: ignore[attr-defined]
-            else:
-                # Try to serialize raw values like strings
-                try:
-                    arg_func_langs.arg_to_proto(tag, out=constant.tag_value.raw_value)
-                except ValueError:
-                    # Re-raise with a more precise message
-                    raise ValueError(f'Unrecognized Tag {tag}, cannot serialize.')
-            if constant.WhichOneof('const_value'):
-                constants.append(constant)
-                if raw_constants is not None:
-                    raw_constants[tag] = len(constants) - 1
-                msg.tag_indices.append(len(constants) - 1)
-        else:
+        tag_index = self._serialize_tag_index(tag, constants=constants, raw_constants=raw_constants)
+        if tag_index is not None:
             msg.tag_indices.append(tag_index)
 
     def _serialize_circuit_op(
@@ -587,6 +749,8 @@ class CircuitSerializer(serializer.Serializer):
         *,
         constants: list[v2.program_pb2.Constant] | None = None,
         raw_constants: dict[Any, int] | None = None,
+        moment_constants: dict[Any, int] | None = None,
+        op_constants: dict[Any, int] | None = None,
     ) -> v2.program_pb2.CircuitOperation:
         """Serialize a CircuitOperation to cirq.google.api.v2.CircuitOperation proto.
 
@@ -597,6 +761,10 @@ class CircuitSerializer(serializer.Serializer):
             constants: The list of previously-serialized Constant protos.
             raw_constants: A map raw objects to their respective indices in
                 `constants`.
+            moment_constants: Optional map from canonical moment key to index
+                in `constants`.
+            op_constants: Optional map from canonical operation key to index
+                in `constants`.
 
         Returns:
             The cirq.google.api.v2.CircuitOperation proto.
@@ -614,7 +782,12 @@ class CircuitSerializer(serializer.Serializer):
         if circuit not in raw_constants:
             subcircuit_msg = v2.program_pb2.Circuit()
             self._serialize_circuit(
-                circuit, subcircuit_msg, constants=constants, raw_constants=raw_constants
+                circuit,
+                subcircuit_msg,
+                constants=constants,
+                raw_constants=raw_constants,
+                moment_constants=moment_constants,
+                op_constants=op_constants,
             )
             constants.append(v2.program_pb2.Constant(circuit_value=subcircuit_msg))
             raw_constants[circuit] = len(constants) - 1

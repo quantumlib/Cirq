@@ -83,6 +83,9 @@ def _generate_op_qubits(args: list[list[ops.Qid]], lineno: int) -> list[list[ops
         cast(Callable[[list['cirq.Qid'], list['cirq.Qid']], list['cirq.Qid']], np.broadcast), args
     )
     op_qubits = [[q] if isinstance(q, ops.Qid) else q for q in op_qubits_gen]
+    # special case for `gphase` which has zero qubit arguments, i.e., an empty list
+    if not op_qubits:
+        op_qubits = [[]]
     if any(len(set(q)) < len(q) for q in op_qubits):
         raise QasmException(f"Overlapping qubits in arguments at line {lineno}")
     return op_qubits
@@ -252,6 +255,12 @@ class QasmParser:
             num_args=1,
             # QasmUGate expects half turns
             cirq_gate=(lambda params: QasmUGate(*[p / np.pi for p in params])),
+        ),
+        'gphase': QasmGateStatement(
+            qasm_gate='gphase',
+            num_params=1,
+            num_args=1,
+            cirq_gate=(lambda params: ops.GlobalPhaseGate(1j ** (params[0] * 2 / np.pi))),
         ),
     }
 
@@ -950,6 +959,7 @@ class QasmParser:
     # gate operations
     # gate_op : ID qargs
     #         | ID ( params ) qargs
+    #         | GPHASE ( params ) ;
 
     def p_gate_op_no_params(self, p):
         """gate_op :  ID qargs"""
@@ -958,6 +968,10 @@ class QasmParser:
     def p_gate_op_with_params(self, p):
         """gate_op :  ID '(' params ')' qargs"""
         self._resolve_gate_operation(args=p[5], gate=p[1], p=p, params=p[3])
+
+    def p_gate_op_gphase(self, p):
+        """gate_op : GPHASE '(' params ')' ';'"""
+        self._resolve_gate_operation(args=[[]], gate=p[1], p=p, params=p[3])
 
     def _resolve_gate_operation(
         self, args: list[list[ops.Qid]], gate: str, p: Any, params: list[value.TParamVal]

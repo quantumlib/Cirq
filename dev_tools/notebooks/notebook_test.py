@@ -124,6 +124,7 @@ def test_notebooks_against_cirq_head(
     # ensure papermill will have CLOUDSDK_CONFIG set per dev_tools/conftest.py
     assert os.path.isdir(env_with_temporary_pip_target["CLOUDSDK_CONFIG"])
 
+    # Check this for cirq v1.9
     # allow testing of notebooks that import deprecated cirq_web
     notebooks_that_use_cirq_web = (
         "circuit_example.ipynb",
@@ -131,6 +132,17 @@ def test_notebooks_against_cirq_head(
         "bloch_sphere_example.ipynb",
     )
     if notebook_file in notebooks_that_use_cirq_web:
+        env_with_temporary_pip_target["ALLOW_DEPRECATION_IN_TEST"] = "True"
+
+    # Check this for cirq v1.9
+    # Prevent test failure due to a call of deprecated `parse_random_state` from qsimcirq.
+    # Remove this when qsimcirq releases an update.
+    notebooks_that_call_qsimcirq_simulator = (
+        "quantum_virtual_machine.ipynb",
+        "qvm_basic_example.ipynb",
+        "qvm_builder_code.ipynb",
+    )
+    if notebook_file in notebooks_that_call_qsimcirq_simulator:
         env_with_temporary_pip_target["ALLOW_DEPRECATION_IN_TEST"] = "True"
 
     REPO_ROOT.joinpath("out", notebook_rel_dir).mkdir(parents=True, exist_ok=True)

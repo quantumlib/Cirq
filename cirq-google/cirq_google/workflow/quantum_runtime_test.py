@@ -107,7 +107,7 @@ def test_quantum_runtime_configuration_qubit_placer(rt_config):
         cirq.Circuit(cirq.measure(cirq.LineQubit(0), cirq.LineQubit(1), key='z')),
         problem_topology=cirq.LineTopology(n_nodes=2),
         shared_rt_info=cg.SharedRuntimeInfo(run_id=rt_config.run_id, device=device),
-        rs=np.random.RandomState(rt_config.random_seed),
+        rs=np.random.default_rng(rt_config.random_seed),
     )
     if isinstance(rt_config.qubit_placer, cg.NaiveQubitPlacer):
         assert all(isinstance(q, cirq.LineQubit) for q in c.all_qubits())

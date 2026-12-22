@@ -563,7 +563,7 @@ def test_invalid_apply_measurement() -> None:
     state = cirq.CliffordState(qubit_map={q0: 0})
     measurements: dict[str, list[int]] = {}
     with pytest.raises(TypeError, match='only supports cirq.MeasurementGate'):
-        state.apply_measurement(cirq.H(q0), measurements, np.random.RandomState())
+        state.apply_measurement(cirq.H(q0), measurements, np.random.default_rng())
     assert measurements == {}
 
 
@@ -572,10 +572,10 @@ def test_valid_apply_measurement() -> None:
     state = cirq.CliffordState(qubit_map={q0: 0}, initial_state=1)
     measurements: dict[str, list[int]] = {}
     state.apply_measurement(
-        cirq.measure(q0), measurements, np.random.RandomState(), collapse_state_vector=False
+        cirq.measure(q0), measurements, np.random.default_rng(), collapse_state_vector=False
     )
     assert measurements == {'q(0)': [1]}
-    state.apply_measurement(cirq.measure(q0), measurements, np.random.RandomState())
+    state.apply_measurement(cirq.measure(q0), measurements, np.random.default_rng())
     assert measurements == {'q(0)': [1]}
 
 

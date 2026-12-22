@@ -21,7 +21,7 @@ class FakeDevice(cirq.Device):
 def test_generate_model_circuit() -> None:
     """Test that a model circuit is randomly generated."""
     model_circuit = cirq.contrib.quantum_volume.generate_model_circuit(
-        3, 3, random_state=np.random.RandomState(1)
+        3, 3, random_state=np.random.default_rng(1)
     )
 
     assert len(model_circuit) == 3
@@ -41,13 +41,13 @@ def test_generate_model_circuit_without_seed() -> None:
 def test_generate_model_circuit_seed() -> None:
     """Test that a model circuit is determined by its seed ."""
     model_circuit_1 = cirq.contrib.quantum_volume.generate_model_circuit(
-        3, 3, random_state=np.random.RandomState(1)
+        3, 3, random_state=np.random.default_rng(1)
     )
     model_circuit_2 = cirq.contrib.quantum_volume.generate_model_circuit(
-        3, 3, random_state=np.random.RandomState(1)
+        3, 3, random_state=np.random.default_rng(1)
     )
     model_circuit_3 = cirq.contrib.quantum_volume.generate_model_circuit(
-        3, 3, random_state=np.random.RandomState(2)
+        3, 3, random_state=np.random.default_rng(2)
     )
 
     assert model_circuit_1 == model_circuit_2

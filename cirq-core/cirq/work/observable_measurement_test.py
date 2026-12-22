@@ -209,7 +209,7 @@ def test_variance_stopping_criteria() -> None:
     stop = cw.VarianceStoppingCriteria(variance_bound=1e-6)
     acc = _MockBitstringAccumulator()
     assert stop.more_repetitions(acc) == 10_000
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
 
     # small number of results
     acc.consume_results(rs.choice([0, 1], size=(100, 5)).astype(np.uint8))

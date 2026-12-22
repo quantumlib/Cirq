@@ -414,9 +414,9 @@ def test_text_diagram_jupyter() -> None:
 def test_json_bit_packing_and_dtype(use_records: bool) -> None:
     shape = (256, 3, 256) if use_records else (256, 256)
 
-    prng = np.random.RandomState(1234)
-    bits = prng.randint(2, size=shape).astype(np.uint8)
-    digits = prng.randint(256, size=shape).astype(np.uint8)
+    prng = np.random.default_rng(1234)
+    bits = prng.integers(2, size=shape).astype(np.uint8)
+    digits = prng.integers(256, size=shape).astype(np.uint8)
 
     params = cirq.ParamResolver({})
     if use_records:
