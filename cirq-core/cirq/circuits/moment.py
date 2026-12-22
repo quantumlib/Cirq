@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import collections
 import itertools
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from functools import cached_property
 from types import NotImplementedType
 from typing import Any, cast, overload, Self, TYPE_CHECKING
@@ -760,7 +760,7 @@ def _flatten_contents_to_tuple(*contents: cirq.OP_TREE) -> tuple[cirq.Operation,
     """Optimized flattening of positional arguments to `Moment` and `Moment.with_operations`.
 
     Uses shortcuts when operations are passed as separate arguments or when passed
-    in a single list of operations.  Othewise falls back to the slower `contents`
+    in a single container of operations.  Otherwise falls back to the slower `contents`
     traversal using the `flatten_to_ops` generator function.
 
     Args:
@@ -773,7 +773,7 @@ def _flatten_contents_to_tuple(*contents: cirq.OP_TREE) -> tuple[cirq.Operation,
         operations = cast(tuple['cirq.Operation', ...], contents)
     elif (
         len(contents) == 1
-        and isinstance(contents[0], list)
+        and isinstance(contents[0], Collection)
         and all(issubclass(tp, ops.Operation) for tp in set(map(type, contents[0])))
     ):
         operations = tuple(contents[0])
