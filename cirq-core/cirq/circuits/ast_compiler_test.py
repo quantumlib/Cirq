@@ -220,9 +220,9 @@ def test_while_loop_repeat_until_success() -> None:
     while_ops = [op for op in c.all_operations() if isinstance(op, cirq.While)]
     assert len(while_ops) == 2
 
-    c_rus_only = cirq.Circuit([
-        op for op in c.all_operations() if not isinstance(op, cirq.While) or len(op.qubits) == 2
-    ])
+    c_rus_only = cirq.Circuit(
+        [op for op in c.all_operations() if not isinstance(op, cirq.While) or len(op.qubits) == 2]
+    )
     assert len(c_rus_only) >= 1
 
     # Run the first while loop (RUS) by testing a standalone RUS function
