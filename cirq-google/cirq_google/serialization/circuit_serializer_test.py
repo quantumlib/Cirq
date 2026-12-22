@@ -1954,6 +1954,12 @@ def test_control_flow_invalid_proto() -> None:
     with pytest.raises(ValueError, match='requires constants and deserialized_constants'):
         serializer._deserialize_gate_op(op_circ_proto)
 
+    controlled_while = cirq.While(
+        'm', cirq.SetVariable(sympy.Symbol('x'), 1)
+    ).with_classical_controls('a')
+    with pytest.raises(NotImplementedError, match='Cannot remove classical controls'):
+        serializer.serialize(cirq.Circuit(controlled_while))
+
 
 def test_variable_qid_roundtrip() -> None:
     serializer = cg.CircuitSerializer()

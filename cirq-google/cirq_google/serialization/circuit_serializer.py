@@ -372,24 +372,12 @@ class CircuitSerializer(serializer.Serializer):
                     if not op.qubits:
                         has_zero_qubit_circuit_op = True
                 else:
-                    op_index = raw_constants.get(op)
-                    if op_index is None:
-                        op_pb = v2.program_pb2.Operation()
-                        if use_custom_op_serializer and self.op_serializer is not None:
-                            self.op_serializer.to_proto(
-                                op, op_pb, constants=constants, raw_constants=raw_constants
-                            )
-                        elif self.stimcirq_serializer.can_serialize_operation(op):
-                            self.stimcirq_serializer.to_proto(
-                                op, op_pb, constants=constants, raw_constants=raw_constants
-                            )
-                        else:
-                            self._serialize_gate_op(
-                                op, op_pb, constants=constants, raw_constants=raw_constants
-                            )
-                        constants.append(v2.program_pb2.Constant(operation_value=op_pb))
-                        op_index = len(constants) - 1
-                        raw_constants[op] = op_index
+                    op_index = self._serialize_op_to_constant_index(
+                        op,
+                        constants=constants,
+                        raw_constants=raw_constants,
+                        use_custom_op_serializer=use_custom_op_serializer,
+                    )
                     op_indices.append(op_index)
                     if not op.qubits:
                         zero_qubit_op_indices.append(op_index)
@@ -466,11 +454,16 @@ class CircuitSerializer(serializer.Serializer):
         *,
         constants: list[v2.program_pb2.Constant],
         raw_constants: dict[Any, int],
+        use_custom_op_serializer: bool | None = None,
     ) -> int:
         if (op_index := raw_constants.get(op, None)) is not None:
             return op_index
+        if use_custom_op_serializer is None:
+            use_custom_op_serializer = bool(
+                self.op_serializer and self.op_serializer.can_serialize_operation(op)
+            )
         op_pb = v2.program_pb2.Operation()
-        if self.op_serializer and self.op_serializer.can_serialize_operation(op):
+        if use_custom_op_serializer and self.op_serializer is not None:
             self.op_serializer.to_proto(op, op_pb, constants=constants, raw_constants=raw_constants)
         elif self.stimcirq_serializer.can_serialize_operation(op):
             self.stimcirq_serializer.to_proto(
