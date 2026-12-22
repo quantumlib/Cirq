@@ -1875,7 +1875,7 @@ class Circuit(AbstractCircuit):
         return new_circuit
 
     def _load_contents_with_earliest_strategy(
-        self, flattened_contents: Sequence[cirq.Operation | cirq.Moment]
+        self, flattened_contents: Sequence[_MOMENT_OR_OP]
     ) -> None:
         """Optimized algorithm to load contents quickly.
 
