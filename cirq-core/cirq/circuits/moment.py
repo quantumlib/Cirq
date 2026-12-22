@@ -101,7 +101,7 @@ class Moment:
         """
         self._operations = (
             tuple(op_tree.flatten_to_ops(contents))
-            if _flatten_contents
+            if _flatten_contents and contents
             else cast(tuple['cirq.Operation'], contents)
         )
         self._sorted_operations: tuple[cirq.Operation, ...] | None = None
@@ -224,7 +224,7 @@ class Moment:
             raise ValueError(f'Overlapping operations: {operation}')
 
         # Use private variables to facilitate a quick copy.
-        m = Moment(_flatten_contents=False)
+        m = Moment()
         m._operations = (*self._operations, operation)
         m._sorted_operations = None
         m._qubit_to_op = {**self._qubit_to_op, **dict.fromkeys(operation.qubits, operation)}
@@ -251,12 +251,12 @@ class Moment:
         Raises:
             ValueError: If the contents given overlaps a current operation in the moment.
         """
-        flattened_contents = tuple(op_tree.flatten_to_ops(contents))
+        flattened_contents = tuple(op_tree.flatten_to_ops(contents)) if contents else ()
 
         if not flattened_contents:
             return self
 
-        m = Moment(_flatten_contents=False)
+        m = Moment()
         # Use private variables to facilitate a quick copy.
         m._qubit_to_op = self._qubit_to_op.copy()
         for op in flattened_contents:
