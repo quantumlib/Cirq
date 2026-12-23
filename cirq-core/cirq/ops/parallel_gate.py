@@ -94,7 +94,7 @@ class ParallelGate(raw_types.Gate):
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self.sub_gate)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> ParallelGate:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> ParallelGate:
         return self.with_gate(
             sub_gate=protocols.resolve_parameters(self.sub_gate, resolver, recursive)
         )

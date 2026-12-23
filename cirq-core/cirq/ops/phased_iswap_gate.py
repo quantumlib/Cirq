@@ -117,7 +117,7 @@ class PhasedISwapPowGate(eigen_gate.EigenGate):
         )
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> PhasedISwapPowGate:
         return self.__class__(
             phase_exponent=protocols.resolve_parameters(self.phase_exponent, resolver, recursive),

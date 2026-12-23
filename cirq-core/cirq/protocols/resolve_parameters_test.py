@@ -39,7 +39,7 @@ def test_resolve_parameters(resolve_fn) -> None:
         def _is_parameterized_(self) -> bool:
             return self.parameter != 0
 
-        def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool):
+        def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool):
             self.parameter = resolver.value_of(self.parameter, recursive)
             return self
 

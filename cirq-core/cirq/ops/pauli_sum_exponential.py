@@ -83,7 +83,7 @@ class PauliSumExponential:
         return protocols.is_parameterized(self._exponent)
 
     def _resolve_parameters_(
-        self, resolver: cirq.ParamResolver, recursive: bool
+        self, resolver: cirq.ResolvesParams, recursive: bool
     ) -> PauliSumExponential:
         return PauliSumExponential(
             self._pauli_sum,

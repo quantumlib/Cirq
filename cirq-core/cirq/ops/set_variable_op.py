@@ -81,7 +81,7 @@ class SetVariable(raw_types.Operation):
             raise ValueError("SetVariable does not support qubits.")
         return self
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> SetVariable:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> SetVariable:
         resolved_expr = protocols.resolve_parameters(self._expression, resolver, recursive)
         return SetVariable(self._target, resolved_expr)
 

@@ -32,7 +32,7 @@ T = TypeVar('T')
 
 class SupportsParameterization(Protocol):
     """An object that can be parameterized by Symbols and resolved
-    via a ParamResolver"""
+    via a ResolvesParams"""
 
     @doc_private
     def _is_parameterized_(self) -> bool:
@@ -50,7 +50,7 @@ class SupportsParameterization(Protocol):
         """
 
     @doc_private
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> Self:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> Self:
         """Resolve the parameters in the effect."""
 
 
@@ -169,10 +169,19 @@ def resolve_parameters(
     if not param_resolver:
         return val
 
-    # Ensure it is a dictionary wrapped in a ParamResolver.
-    if not isinstance(param_resolver, study.ParamResolver):
-        param_resolver = study.ParamResolver(param_resolver)
+    # Ensure it is a ResolvesParams (wrapping plain mappings in ParamResolver).
+    resolver: cirq.ResolvesParams
+    if isinstance(param_resolver, study.ParamResolver):
+        resolver = param_resolver
+    elif callable(getattr(param_resolver, 'value_of', None)):
+        resolver = cast('cirq.ResolvesParams', param_resolver)
+    else:
+        resolver = study.ParamResolver(param_resolver)
 
+    return _resolve_parameters(val, resolver, recursive)
+
+
+def _resolve_parameters(val: T, resolver: cirq.ResolvesParams, recursive: bool) -> T:
     is_parameterized = (
         val._is_parameterized_() if hasattr(val, '_is_parameterized_') else NotImplemented
     )
@@ -183,7 +192,7 @@ def resolve_parameters(
     if getter is None:
         result = NotImplemented
     else:
-        result = getter(param_resolver, recursive)
+        result = getter(resolver, recursive)
 
     if result is not NotImplemented:
         return result
@@ -191,9 +200,9 @@ def resolve_parameters(
     # Handle special cases for SymPy expressions and sequences.
     # These may not in fact preserve types, but we pretend they do by casting.
     if isinstance(val, sympy.Expr):
-        return cast(T, param_resolver.value_of(val, recursive))
+        return cast(T, resolver.value_of(val, recursive))
     if isinstance(val, (list, tuple)):
-        return cast(T, type(val)(resolve_parameters(e, param_resolver, recursive) for e in val))
+        return cast(T, type(val)(_resolve_parameters(e, resolver, recursive) for e in val))
 
     return val
 

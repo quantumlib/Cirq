@@ -84,7 +84,7 @@ class WaitGate(raw_types.Gate):
     def _parameter_names_(self) -> Set[str]:
         return protocols.parameter_names(self.duration)
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> WaitGate:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> WaitGate:
         return WaitGate(
             protocols.resolve_parameters(self.duration, resolver, recursive),
             qid_shape=self._qid_shape,

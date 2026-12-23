@@ -179,7 +179,7 @@ class If(raw_types.Operation):
             *(protocols.parameter_names(c) for c in self._conditions)
         )
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> If:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> If:
         new_conditions = [
             protocols.resolve_parameters(c, resolver, recursive) for c in self._conditions
         ]

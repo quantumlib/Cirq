@@ -171,7 +171,7 @@ class While(raw_types.Operation):
             *(protocols.parameter_names(c) for c in self._conditions)
         )
 
-    def _resolve_parameters_(self, resolver: cirq.ParamResolver, recursive: bool) -> While:
+    def _resolve_parameters_(self, resolver: cirq.ResolvesParams, recursive: bool) -> While:
         new_conditions = [
             protocols.resolve_parameters(c, resolver, recursive) for c in self._conditions
         ]
