@@ -1,6 +1,9 @@
 # pylint: disable=wrong-or-nonexistent-copyright-notice
-"""Utility functions to run the Quantum Volume benchmark defined by IBM in
-https://arxiv.org/abs/1811.12926.
+"""Utilities for running the Quantum Volume benchmark.
+
+Implements the circuit generation, heavy-set computation, compilation, and
+sampling steps of the Quantum Volume benchmark defined in Cross et al.
+(https://arxiv.org/abs/1811.12926).
 """
 
 from __future__ import annotations
@@ -22,19 +25,31 @@ if TYPE_CHECKING:
 def generate_model_circuit(
     num_qubits: int, depth: int, *, random_state: cirq.RANDOM_STATE_OR_SEED_LIKE = None
 ) -> cirq.Circuit:
-    """Generates a model circuit with the given number of qubits and depth.
+    """Generates a Quantum Volume model circuit with the given width and depth.
 
-    The generated circuit consists of `depth` layers of random qubit
-    permutations followed by random two-qubit gates that are sampled from the
-    Haar measure on SU(4).
+    The circuit draws qubits from `cirq.LineQubit.range(num_qubits)` and
+    consists of `depth` layers. In each layer, the qubits are randomly permuted
+    and consecutive disjoint pairs receive random two-qubit `cirq.MatrixGate`
+    operations sampled from the Haar measure on SU(4). When `num_qubits` is
+    odd, one qubit is left idle in each layer; any qubit left idle across all
+    layers (always the case when `depth == 1` and `num_qubits` is odd) does not
+    appear in `circuit.all_qubits()`.
+
+    Gates are left un-decomposed as `cirq.MatrixGate` instances and no
+    measurement gates are appended, so the returned circuit can be simulated
+    classically by `compute_heavy_set`. If `num_qubits < 2` or `depth <= 0`, an
+    empty `cirq.Circuit` is returned.
 
     Args:
         num_qubits: The number of qubits in the generated circuit.
-        depth: The number of layers in the circuit.
-        random_state: Random state or random state seed.
+        depth: The number of permutation and two-qubit gate layers to generate.
+        random_state: A random state or seed (`int`, `np.random.Generator`,
+            `np.random.RandomState`, or `None`) used to sample qubit
+            permutations and Haar-random SU(4) gates.
 
     Returns:
-        The generated circuit.
+        A measurement-free `cirq.Circuit` of two-qubit `cirq.MatrixGate`
+        operations on `cirq.LineQubit`s.
     """
     # Setup the circuit and its qubits.
     qubits = cirq.LineQubit.range(num_qubits)
@@ -66,16 +81,26 @@ def generate_model_circuit(
 
 
 def compute_heavy_set(circuit: cirq.Circuit) -> list[int]:
-    """Classically compute the heavy set of the given circuit.
+    """Classically computes the heavy output set of a model circuit.
 
-    The heavy set is defined as the output bit-strings that have a greater than
-    median probability of being generated.
+    Simulates `circuit` noiselessly from the all-zeros state using
+    `cirq.Simulator` and computes the Born probabilities from the resulting
+    state vector. The heavy set consists of all computational-basis bitstrings
+    whose ideal probability is strictly greater than the median probability
+    across all `2**n` outcomes. Because the comparison is strict, ties at the
+    median (such as a uniform distribution) produce fewer than `2**(n - 1)`
+    heavy outputs.
+
+    Because exact state-vector simulation scales exponentially in the number of
+    qubits, this function is practical only for modest circuit widths.
 
     Args:
-        circuit: The circuit to classically simulate.
+        circuit: A measurement-free, resolved (non-parameterized)
+            `cirq.Circuit` to simulate classically.
 
     Returns:
-        A list containing all of the heavy bit-string results.
+        An ascending list of big-endian integer encodings of the heavy output
+        bitstrings, ordered according to `sorted(circuit.all_qubits())`.
     """
     # Classically compute the probabilities of each output bit-string through
     # simulation.
@@ -96,6 +121,25 @@ def compute_heavy_set(circuit: cirq.Circuit) -> list[int]:
 
 @dataclass
 class CompilationResult:
+    """Stores a compiled Quantum Volume circuit and its qubit mappings.
+
+    Returned by `compile_circuit` and consumed by `sample_heavy_set` so that
+    measurements on physical device qubits can be ordered back into logical
+    qubit order and post-selected for readout parity errors. Unlike
+    `QuantumVolumeResult`, this dataclass is not JSON-serializable.
+
+    Attributes:
+        circuit: The routed and optionally gate-set-compiled `cirq.Circuit` on
+            physical device qubits, without measurement gates.
+        mapping: Final mapping from physical (compiled) qubits to logical
+            (original model) qubits, as returned by
+            `cirq.contrib.routing.SwapNetwork.final_mapping`. Includes parity
+            ancilla qubits when readout error correction is enabled.
+        parity_map: Mapping from each logical data qubit to its logical
+            parity-check ancilla qubit, or an empty dict if readout error
+            correction was not enabled.
+    """
+
     circuit: cirq.Circuit
     mapping: dict[cirq.Qid, cirq.Qid]
     parity_map: dict[cirq.Qid, cirq.Qid]
@@ -108,19 +152,43 @@ def sample_heavy_set(
     repetitions=10_000,
     sampler: cirq.Sampler = cirq.Simulator(),
 ) -> float:
-    """Run a sampler over the given circuit and compute the percentage of its
-       outputs that are in the heavy set.
+    """Samples a compiled circuit and returns its heavy output probability.
+
+    Appends individual single-qubit measurement gates to a copy of
+    `compilation_result.circuit` in logical-qubit order according to
+    `compilation_result.mapping` (or `sorted(circuit.all_qubits())` when
+    `mapping` is empty) using default `cirq.InsertStrategy.EARLIEST` insertion.
+    Note that because measurements are inserted at the earliest available
+    moment per qubit rather than a single terminal moment, bitstring column
+    alignment with `heavy_set` relies on the measured qubits terminating in the
+    same moment (qubits finishing earlier can reorder columns in the result
+    table).
+
+    Executes the measured circuit on `sampler`, filters out shots that fail
+    parity checks via `cirq.contrib.quantum_volume.quantum_volume.process_results`
+    (which prints the count of dropped measurements), and returns the fraction
+    of surviving shots in `heavy_set`. `compilation_result.circuit` must not
+    already contain any measurement gates, as extra measurement columns corrupt
+    bitstring decoding.
 
     Args:
-        compilation_result: All the information from the compilation.
-        heavy_set: The previously-computed heavy set for the given circuit.
-        repetitions: The number of times to sample the circuit.
-        sampler: The sampler to run on the given circuit.
+        compilation_result: A `CompilationResult` containing the
+            measurement-free compiled circuit, physical-to-logical qubit
+            mapping, and optional parity map.
+        heavy_set: Heavy output bitstrings (as big-endian integers) computed by
+            `compute_heavy_set` for the corresponding model circuit.
+        repetitions: Number of shots to sample from `sampler`. Defaults to
+            `10_000`.
+        sampler: The `cirq.Sampler` (hardware backend or simulator) to execute
+            the circuit on. Defaults to `cirq.Simulator()`.
 
     Returns:
-        A probability percentage, from 0 to 1, representing how many of the
-        output bit-strings were in the heavy set.
+        Fraction of valid (post-selected) sampled bitstrings that belong to
+        `heavy_set`, as a `float` in `[0.0, 1.0]`.
 
+    Raises:
+        ZeroDivisionError: If `repetitions` is `0` or every shot is discarded
+            by parity post-selection.
     """
     mapping = compilation_result.mapping
     circuit = compilation_result.circuit
@@ -163,20 +231,30 @@ def process_results(
     parity_mapping: dict[cirq.Qid, cirq.Qid],
     trial_result: cirq.Result,
 ) -> pd.DataFrame:
-    """Checks the given results for parity and throws away all of the runs that
-    don't pass the parity test.
+    """Filters measurement results using parity-check qubits.
+
+    When `parity_mapping` is non-empty, each logical data qubit was paired with
+    a parity ancilla prepared as its logical complement in `compile_circuit`.
+    Any shot in which a data qubit and its parity ancilla measure the same bit
+    is discarded as a readout error, and parity-qubit columns are removed from
+    the returned frame (without modifying `trial_result.data`). The number of
+    dropped measurements is always printed to standard output, even when
+    `parity_mapping` is empty.
 
     Args:
-        mapping: The circuit's mapping from logical qubit to physical qubit.
-        parity_mapping: The mapping from result qubit to its parity qubit.
-        trial_result: The results to process.
+        mapping: Final qubit mapping from physical (compiled) qubits to logical
+            (original) qubits, as in `CompilationResult.mapping`.
+        parity_mapping: Mapping from logical data qubits to their logical
+            parity-check ancilla qubits, as in `CompilationResult.parity_map`.
+        trial_result: The `cirq.Result` from executing the measured circuit,
+            with columns keyed by `str(qubit)` for each measured physical
+            qubit.
 
     Returns:
-        Returns the rows that passed the parity test, with the parity qubit
-        measurements removed.
-
+        A `pandas.DataFrame` containing the measurement rows that passed parity
+        checking, with parity-qubit columns removed.
     """
-    # The circuit's mapping from physical qubit to logical qubit.
+    # The circuit's mapping from logical qubit to physical qubit.
     inverse_mapping: dict[cirq.Qid, cirq.Qid] = {v: k for k, v in mapping.items()}
 
     # Calculate all the invalid parity pairs.
@@ -210,30 +288,73 @@ def compile_circuit(
     router: Callable[..., ccr.SwapNetwork] | None = None,
     add_readout_error_correction=False,
 ) -> CompilationResult:
-    """Compile the given model circuit onto the given device graph. This uses a
-    different compilation method than described in
-    https://arxiv.org/pdf/1811.12926.pdf Appendix A. The latter goes through a
-    7-step process involving various decompositions, routing, and optimization
-    steps. We route the model circuit and then run a series of optimizers on it
-    (which can be passed into this function).
+    """Routes and optionally compiles a model circuit onto a device graph.
+
+    Unlike the 7-step compilation procedure in Appendix A of Cross et al.
+    (https://arxiv.org/abs/1811.12926), this function routes a copy of
+    `circuit` onto `device_graph` using `cirq.contrib.routing.route_circuit`,
+    replaces `cirq.contrib.acquaintance.SwapPermutationGate` operations with
+    their underlying swap gates (typically `cirq.SWAP`), and then applies an
+    optional user-supplied `compiler` callable. The input `circuit` is not
+    modified.
+
+    Routing is attempted `routing_attempts` times, and the resulting
+    `cirq.contrib.routing.SwapNetwork` using the fewest qubits—and, on ties,
+    the fewest moments—is kept.
+
+    When `add_readout_error_correction=True`, letting `n = len(circuit.all_qubits())`,
+    a complement parity ancilla `cirq.LineQubit(idx + n)` is appended for each
+    qubit at 0-based index `idx` in `sorted(circuit.all_qubits())` via `X`,
+    `CNOT`, `X` before routing. This doubles the required qubit count on `device_graph` and
+    assumes `cirq.LineQubit(n)` through `cirq.LineQubit(2 * n - 1)` are not
+    already present in `circuit` (which holds for contiguous `cirq.LineQubit`s
+    starting at `0`, but can collide if an odd-width circuit omits an idle
+    qubit).
 
     Args:
-        circuit: The model circuit to compile.
-        device_graph: The device graph to compile onto.
-        routing_attempts: See doc for calculate_quantum_volume.
-        compiler: An optional function to deconstruct the model circuit's
-            gates down to the target devices gate set and then optimize it.
-        routing_algo_name: The name of the routing algorithm, see ROUTING in
-            `route_circuit.py`.
-        router: The function that actually does the routing.
-        add_readout_error_correction: If true, add some parity bits that will
-            later be used to detect readout error.
+        circuit: The measurement-free model circuit to compile.
+        device_graph: A `networkx.Graph` whose nodes are physical device qubits
+            and whose edges represent allowed two-qubit interactions (for
+            example, from `cirq.contrib.routing.get_grid_device_graph`,
+            `cirq.contrib.routing.get_linear_device_graph`, or
+            `cirq.contrib.routing.gridqubits_to_graph_device`). For the default
+            `'greedy'` router, `device_graph` should be connected with at least
+            the required number of nodes.
+        routing_attempts: Number of routing attempts to perform (must be at
+            least `1`). The attempt minimizing `(num_qubits, num_moments)` is
+            selected.
+        compiler: Optional callable that decomposes the routed circuit into the
+            target device's native gate set and optimizes it (for example,
+            `lambda c: cirq.optimize_for_target_gateset(c, gateset=cirq.CZTargetGateset())`).
+            Because the final qubit mapping is captured before `compiler` runs,
+            `compiler` must not alter the logical-to-physical qubit
+            permutation.
+        routing_algo_name: Name of a routing algorithm in
+            `cirq.contrib.routing.ROUTERS` (for example, `'greedy'`). Defaults
+            to `'greedy'` when both `routing_algo_name` and `router` are
+            `None`. Mutually exclusive with `router`.
+        router: Optional custom routing callable passed to
+            `cirq.contrib.routing.route_circuit` that takes
+            `(circuit, device_graph)` and returns a
+            `cirq.contrib.routing.SwapNetwork`. Mutually exclusive with
+            `routing_algo_name`.
+        add_readout_error_correction: If `True`, appends parity-check ancilla
+            qubits before routing so `sample_heavy_set` can discard shots with
+            detected readout errors. Defaults to `False`.
 
-    Returns: A tuple where the first value is the compiled circuit and the
-        second value is the final mapping from the model circuit to the compiled
-        circuit. The latter is necessary in order to preserve the measurement
-        order.
+    Returns:
+        A `CompilationResult` containing the compiled circuit, the final
+        physical-to-logical qubit `mapping`, and the logical `parity_map`.
 
+    Raises:
+        AssertionError: If `routing_attempts` is less than `1`.
+        ValueError: If `circuit` contains operations on more than two qubits,
+            requires more qubits than nodes in `device_graph`, if `device_graph`
+            is insufficiently connected for the router (for example, `'greedy'`
+            starting in a component smaller than the circuit), or if both
+            `routing_algo_name` and `router` are specified.
+        KeyError: If `routing_algo_name` is not in
+            `cirq.contrib.routing.ROUTERS`.
     """
     compiled_circuit = circuit.copy()
 
@@ -306,19 +427,27 @@ def compile_circuit(
 
 @dataclass
 class QuantumVolumeResult:
-    """Stores one run of the results and test information used when running the
-    quantum volume benchmark so it may be analyzed in detail afterwards.
+    """Stores the inputs and outcome of a single Quantum Volume circuit trial.
 
+    Returned by `calculate_quantum_volume` (and
+    `cirq.contrib.quantum_volume.quantum_volume.execute_circuits`) so trial
+    circuits and heavy-output probabilities can be analyzed or archived
+    afterwards. Supports Cirq JSON serialization via `cirq.to_json` and
+    `cirq.read_json`.
+
+    Attributes:
+        model_circuit: The uncompiled random model `cirq.Circuit`.
+        heavy_set: The classically computed heavy output bitstrings (as
+            big-endian integers) for `model_circuit`.
+        compiled_circuit: The routed and optionally compiled `cirq.Circuit`
+            executed on the sampler, without appended measurement gates.
+        sampler_result: Empirical heavy output probability for this trial, as a
+            `float` in `[0.0, 1.0]`.
     """
 
-    # The model circuit used.
     model_circuit: cirq.Circuit
-    # The heavy set computed from the above model circuit.
     heavy_set: list[int]
-    # The model circuit after being compiled.
     compiled_circuit: cirq.Circuit
-    # The percentage of outputs that this sampler had that were in the heavy
-    # set.
     sampler_result: float
 
     def _json_dict_(self) -> dict[str, Any]:
@@ -334,17 +463,23 @@ def prepare_circuits(
     num_circuits: int,
     random_state: cirq.RANDOM_STATE_OR_SEED_LIKE = None,
 ) -> list[tuple[cirq.Circuit, list[int]]]:
-    """Generates circuits and computes their heavy set.
+    """Generates random model circuits and computes their heavy sets.
+
+    Calls `generate_model_circuit` and `compute_heavy_set` `num_circuits`
+    times, printing each circuit's heavy set to standard output.
 
     Args:
-        num_qubits: The number of qubits in the generated circuits.
-        depth: The number of layers in the circuits.
-        num_circuits: The number of circuits to create.
-        random_state: Random state or random state seed.
+        num_qubits: Number of qubits in each generated model circuit.
+        depth: Number of layers in each generated model circuit.
+        num_circuits: Number of random model circuits to create.
+        random_state: Random state or seed passed to `generate_model_circuit`.
+            When `num_circuits > 1`, pass `None` or a mutable generator such as
+            `np.random.default_rng(seed)` rather than an integer; an integer
+            seed is re-parsed on each iteration and produces identical
+            circuits.
 
     Returns:
-        A list of tuples where the first element is a generated model
-        circuit and the second element is the heavy set for that circuit.
+        A list of `(model_circuit, heavy_set)` tuples of length `num_circuits`.
     """
     circuits = []
     print("Computing heavy sets")
@@ -366,23 +501,38 @@ def execute_circuits(
     repetitions: int = 10_000,
     add_readout_error_correction=False,
 ) -> list[QuantumVolumeResult]:
-    """Executes the given circuits on the given samplers.
+    """Compiles prepared model circuits and executes them on the given samplers.
 
-    Args
-        device_graph: The device graph to run the compiled circuit on.
-        samplers: The samplers to run the algorithm on.
-        circuits: The circuits to sample from.
-        routing_attempts: See doc for calculate_quantum_volume.
-        compiler: An optional function to compiler the model circuit's
-            gates down to the target devices gate set and the optimize it.
-        repetitions: The number of bitstrings to sample per circuit.
-        add_readout_error_correction: If true, add some parity bits that will
-            later be used to detect readout error.
+    Each model circuit in `circuits` is compiled once onto `device_graph` using
+    `compile_circuit` (with the default `'greedy'` router), and the resulting
+    compiled circuits are then sampled on every sampler in `samplers`. Progress
+    and per-circuit heavy output probabilities are printed to standard output.
+
+    Args:
+        device_graph: A `networkx.Graph` whose nodes are physical device qubits
+            and whose edges represent allowed two-qubit interactions. For the
+            default `'greedy'` router, it should be connected with at least the
+            required number of nodes.
+        samplers: List of `cirq.Sampler` instances on which to execute the
+            compiled circuits.
+        circuits: A list of `(model_circuit, heavy_set)` pairs, as returned by
+            `prepare_circuits`.
+        routing_attempts: Number of routing attempts per model circuit (must be
+            at least `1`). The attempt minimizing `(num_qubits, num_moments)`
+            is selected.
+        compiler: Optional callable to decompose routed circuits into the
+            target device's native gate set and optimize them without changing
+            the qubit permutation.
+        repetitions: Number of bitstrings to sample per circuit per sampler.
+            Defaults to `10_000`.
+        add_readout_error_correction: If `True`, appends parity-check ancillas
+            before routing to detect and discard readout errors. Defaults to
+            `False`.
 
     Returns:
-        A list of QuantumVolumeResults that contains all of the information for
-        running the algorithm and its results.
-
+        A flat list of `len(samplers) * len(circuits)` `QuantumVolumeResult`
+        objects in sampler-major order (all circuit results for `samplers[0]`,
+        followed by all circuit results for `samplers[1]`, and so on).
     """
     # First, compile all of the model circuits.
     print("Compiling model circuits")
@@ -434,39 +584,85 @@ def calculate_quantum_volume(
     routing_attempts=30,
     add_readout_error_correction=False,
 ) -> list[QuantumVolumeResult]:
-    """Run the quantum volume algorithm.
+    """Runs Quantum Volume benchmark trials for a given circuit width and depth.
 
-    This algorithm should compute the same values as Algorithm 1 in
-    https://arxiv.org/abs/1811.12926. To summarize, we generate a random model
-    circuit, compute its heavy set, then transpile an implementation onto our
-    architecture. This implementation is run a series of times and if the
-    percentage of outputs that are in the heavy set is greater than 2/3, we
-    consider the quantum volume test passed for that size.
+    Executes the circuit generation, heavy-set computation, compilation, and
+    sampling stages of Algorithm 1 in Cross et al.
+    (https://arxiv.org/abs/1811.12926) by calling
+    `cirq.contrib.quantum_volume.quantum_volume.prepare_circuits` followed by
+    `cirq.contrib.quantum_volume.quantum_volume.execute_circuits` (using the
+    `'greedy'` router; call `compile_circuit` directly to use a custom router).
+    Progress is printed to standard output.
+
+    In the Quantum Volume protocol, a square benchmark of size `m`
+    (`num_qubits == depth == m`) passes if the mean heavy output probability
+    over the circuits exceeds 2/3 with sufficient statistical confidence,
+    demonstrating a quantum volume of `2**m`. This function returns the raw
+    per-circuit `QuantumVolumeResult` records; aggregating the mean, testing
+    statistical confidence, and sweeping over sizes are left to the caller.
 
     Args:
-        num_qubits: The number of qubits for the circuit.
-        depth: The number of gate layers to generate.
-        num_circuits: The number of random circuits to run.
-        random_state: Random state or random state seed.
-        device_graph: A graph whose nodes are qubits and edges represent two
-            qubit interactions to run the compiled circuit on.
-        samplers: The samplers to run the algorithm on.
-        compiler: An optional function to compiler the model circuit's
-            gates down to the target devices gate set and the optimize it.
-        repetitions: The number of bitstrings to sample per circuit.
-        routing_attempts: The number of times to route each model circuit onto
-            the device. Each attempt will be graded using an ideal simulator
-            and the best one will be used.
-        add_readout_error_correction: If true, add some parity bits that will
-            later be used to detect readout error. WARNING: This makes the
-            simulator run extremely slowly for any width/depth of 4 or more,
-            because it doubles the circuit size. In reality, the simulator
-            shouldn't need to use this larger circuit for the majority of
-            operations, since they only come into play at the end.
+        num_qubits: Number of qubits in each generated model circuit.
+        depth: Number of permutation and two-qubit gate layers per circuit
+            (typically equal to `num_qubits` for square Quantum Volume
+            circuits).
+        num_circuits: Number of random model circuits to generate and evaluate.
+        device_graph: A `networkx.Graph` whose nodes are physical device qubits
+            and whose edges represent allowed two-qubit interactions (for
+            example, from `cirq.contrib.routing.get_grid_device_graph`,
+            `cirq.contrib.routing.get_linear_device_graph`, or
+            `cirq.contrib.routing.gridqubits_to_graph_device`). Should be
+            connected with at least `num_qubits` nodes (or `2 * num_qubits`
+            nodes when `add_readout_error_correction=True`).
+        samplers: List of `cirq.Sampler` instances on which to execute the
+            compiled circuits. All samplers evaluate the same compiled
+            circuits.
+        random_state: Random state or seed used when generating model circuits.
+            When `num_circuits > 1`, pass `None` or a mutable generator such as
+            `np.random.default_rng(seed)` rather than an integer; an integer
+            seed is re-parsed on each circuit and produces identical circuits.
+        compiler: Optional callable to decompose routed circuits into the
+            target device's native gate set and optimize them without changing
+            the qubit permutation (for example,
+            `lambda c: cirq.optimize_for_target_gateset(c, gateset=cirq.CZTargetGateset())`).
+        repetitions: Number of bitstrings to sample per circuit per sampler.
+            Defaults to `10_000`.
+        routing_attempts: Number of `'greedy'` routing attempts per model
+            circuit (must be at least `1`). The attempt using the fewest
+            qubits—and, on ties, the fewest moments—is selected. Defaults to
+            `30`.
+        add_readout_error_correction: If `True`, appends a parity-check ancilla
+            for each data qubit to discard shots with detected readout errors.
+            Defaults to `False`. Doubles the number of circuit qubits, which
+            makes classical simulation slow for widths of 4 or more.
 
-    Returns: A list of QuantumVolumeResults that contains all of the information
-        for running the algorithm and its results.
+    Returns:
+        A flat list of `len(samplers) * num_circuits` `QuantumVolumeResult`
+        objects in sampler-major order (all `num_circuits` results for
+        `samplers[0]`, followed by `samplers[1]`, and so on).
 
+    Example:
+
+    >>> import numpy as np
+    >>> import cirq
+    >>> from cirq.contrib import quantum_volume, routing
+    >>> device_graph = routing.get_grid_device_graph(2, 2)
+    >>> results = quantum_volume.calculate_quantum_volume(
+    ...     num_qubits=4,
+    ...     depth=4,
+    ...     num_circuits=2,
+    ...     device_graph=device_graph,
+    ...     samplers=[cirq.Simulator(seed=0)],
+    ...     random_state=np.random.default_rng(0),
+    ...     repetitions=200,
+    ...     routing_attempts=2,
+    ... )
+    Computing heavy sets
+    ...
+    >>> len(results)
+    2
+    >>> float(np.mean([r.sampler_result for r in results])) > 2 / 3
+    True
     """
     circuits = prepare_circuits(
         num_qubits=num_qubits, depth=depth, num_circuits=num_circuits, random_state=random_state
