@@ -12,8 +12,10 @@ you plan to use.
 Qubits on Google devices are laid out in a grid structure. Connectivity is limited to
 adjacent qubits, either horizontally or vertically.
 
-Measurement takes much longer than other gates. Currently, the only supported
-configuration is to have terminal measurement in the final moment of a circuit.
+Measurement takes much longer than other gates. By default, most processors
+are configured for terminal measurement in the final moment of a circuit;
+check with your Google sponsor or the device specification if your circuit
+requires mid-circuit measurement.
 
 Most devices have a limited set of gates that can be applied. Gates not in that set
 must be decomposed into an equivalent circuit using gates within the set.
@@ -31,9 +33,13 @@ The hardware will attempt to run your circuit as it exists in Cirq to the
 extent possible.  The device will respect the moment structure of your circuit
 and will execute successive moments in a serial fashion.
 
-The only exception is that identity gates (such as `cirq.Z ** 0`) and virtual
-Z gates (see below) will not actually perform any hardware actions.
-If a moment contains only these "virtual" gates, it will disappear.
+The main exception is that identity gates (`cirq.I`) and virtual Z gates
+(such as `cirq.Z` and `cirq.ZPowGate`, including `cirq.Z ** 0`; see below) do
+not perform physical hardware pulses. If a moment contains only these virtual
+gates, it adds zero duration to the circuit. By contrast, zero-angle microwave
+gates (such as `cirq.X ** 0`) and `cirq.CZ ** 0` (on processors supporting
+`cirq.CZPowGate`) retain their full gate duration by default unless tagged with
+`cirq_google.CompressDurationTag()`.
 
 For example, this circuit will execute the two gates in parallel:
 
@@ -53,8 +59,8 @@ cirq.Circuit(
 )
 ```
 
-Lastly, this circuit will only execute one gate, since the first gate
-is virtual and its moment will disappear:
+Lastly, this circuit will only execute one physical gate, since the first gate
+is virtual and its moment adds zero duration:
 
 ```python
 cirq.Circuit(
@@ -130,34 +136,42 @@ One qubit rotations have a duration of 25 ns on most Google devices.
 #### Virtual Z gates
 
 Rotation around the Z axis is not a hardware operation on its own.
-Instead, the compilation keeps track of the Z phase rotations,
-commuting them forward through the circuit until a non-commuting
-gate is reached.  This compilation is handled automatically for you.
-Adding a Z gate will generally not add any duration to the circuit, though
-it may modify how the other gates are applied.
+Instead, the hardware compiler tracks Z phase rotations in software,
+propagating them forward through the circuit by adjusting the phase of
+subsequent microwave pulses (and swapping phases across swap-like gates such as
+`cirq_google.SYC`).  This compilation is handled automatically for you.  Adding
+a virtual Z gate does not add duration to the circuit, though it may modify how
+subsequent gates are applied.
 
-What this means is that `cirq.Z` and `cirq.ZPowGate` gates will
-have zero duration on the device.  Any moments containing only
-these gates will silently disappear from the circuit.  Even when
-this gate is absorbed by non-commuting gates, such as the square
-root of iSWAP, already have physical Z gates, so this absorption
+What this means is that `cirq.Z` and `cirq.ZPowGate` gates have zero duration
+on the device, and moments containing only virtual Z gates add no execution
+time.  Even when accumulated virtual Z phases reach a non-commuting gate such
+as `cirq.ISWAP ** 0.5`, those gates already include pre-gate physical Z
+phase-matching pulses that absorb the tracked phases, so adding virtual Z gates
 still does not add duration to the circuit.
 
 #### Physical Z gates
 
-While most applications prefer shorter circuit durations and
-virtual Z gates, Google hardware does offer the possibility of
-applying a physical Z gate that performs a hardware operation
-to affect the frequency of the qubit.
+While most applications prefer shorter circuit durations and virtual Z gates,
+Google hardware also supports applying physical Z gates that use a calibrated
+frequency-detuning pulse on the qubit.
 
-This can be done by applying a PhysicalZTag to the Z gate,
-such as in the following example:
+Attach an instance of `cirq_google.PhysicalZTag()` to request a physical Z
+pulse on a Z gate (or on the trailing Z component of a `cirq.PhasedXZGate`,
+`cirq.HPowGate`, or `cirq.ops.SingleQubitCliffordGate`), or to force physical Z
+phase matching instead of virtual Z phase matching on a two-qubit entangling
+gate such as `cirq.CZ`, `cirq.CZPowGate`, or `cirq_google.SYC`:
 
 ```python
 cirq.Z(cirq.GridQubit(5, 5)).with_tags(cirq_google.PhysicalZTag())
+cirq.CZ(cirq.GridQubit(5, 5), cirq.GridQubit(5, 6)).with_tags(
+    cirq_google.PhysicalZTag()
+)
 ```
 
-Physical Z gates have a duration of 20 ns on most Google devices.
+Physical Z gates typically have a duration of 20–22 ns depending on the
+processor (check the [device specification](./specification.md#gate-durations)
+for exact durations).
 
 ### Two Qubit Gates
 
@@ -174,7 +188,7 @@ and may drift over time.
 
 The hardware provides a gate known as the Sycamore gate that can
 be accessed using `cirq_google.SYC`.  This gate is equivalent to
-an FSimGate(π/2, π/6).  That is, it does both a partial swap and
+an FSimGate(π/2, π/6).  That is, it performs an iSWAP-like swap and a
 controlled phase rotation of the |11⟩ state.
 
 The unitary of this gate, which can also be found via the `cirq.unitary`
@@ -191,13 +205,16 @@ $$
 \right]
 $$
 
-This gate has a duration of 12ns.
+This gate has a duration of 12ns. Because `SYC` has swap angle π/2, virtual Z
+rotations pass through it by swapping between the two qubits, so phase
+matching is performed virtually by default (unless tagged with
+`cirq_google.PhysicalZTag()`).
 
 #### Willow Gate
 
 The hardware provides a gate known as the Willow gate that can
 be accessed using `cirq_google.WILLOW`.  This gate is equivalent to
-an FSimGate(π/2, π/9).  That is, it does both a partial swap and
+an FSimGate(π/2, π/9).  That is, it performs an iSWAP-like swap and a
 controlled phase rotation of the |11⟩ state.
 
 The unitary of this gate, which can also be found via the `cirq.unitary`
@@ -241,9 +258,11 @@ $$
 This gate has a duration of 32ns.
 
 This gate is implemented by using an entangling gate surrounded by
-Z gates.  The preceding Z gates are physical Z gates and will absorb
-any phases that have accumulated through the use of Virtual Z gates.
-Following the entangler are virtual Z gates to match phases back.  All
+Z gates.  The preceding Z gates are physical Z gates that perform phase
+matching and absorb any phases accumulated through virtual Z gates.
+Following the entangler are virtual Z gates to transform back to each qubit's
+rest frame.  Both `cirq.ISWAP ** 0.5` and `cirq.ISWAP ** -0.5` include these
+physical Z phase-matching pulses and take the same duration to execute.  All
 of this is computed and handled for the user automatically.
 
 Users should note that this gate is approximate and calibrated for
@@ -259,8 +278,11 @@ with your sponsor or in the device specification to see if it is available
 on the processor you are using.
 
 This gate is equivalent to FSimGate(0, π).  It has an approximate duration
-of 42ns on Willow processors (and 26ns on some earlier devices). For precise,
-up-to-date gate durations, ask your Google contact.
+of 42ns on Willow processors (and 26ns on some earlier devices).  Because `CZ`
+is diagonal and commutes with single-qubit Z rotations, it uses virtual Z phase
+matching by default (or physical Z phase matching when tagged with
+`cirq_google.PhysicalZTag()`).  For precise, up-to-date gate durations, ask
+your Google contact.
 
 ### Wait gate
 
@@ -335,7 +357,7 @@ two-qubits gates that can be used.
 *  Square root of ISWAP. The gate `cirq.ISWAP ** 0.5` or `cirq.ISWAP ** -0.5` can be
    used on this device.
 *  Sycamore gate. This gate, equivalent to FSimGate(π/2, π/6) can be used as `cirq_google.SYC`
-   or by using `cirq.FsimGate(numpy.pi/2,numpy.pi/6)`.
+   or by using `cirq.FSimGate(numpy.pi/2, numpy.pi/6)`.
 
 
 ### Sycamore23
