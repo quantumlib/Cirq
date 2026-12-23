@@ -29,7 +29,7 @@ def _get_circuit(width, height, rs, p=2):
 
 
 def test_simplify_sandwich() -> None:
-    rs = np.random.RandomState(52)
+    rs = np.random.default_rng(52)
     for width in [2, 3]:
         for height in [1, 3]:
             for p in [1, 2]:
@@ -71,7 +71,7 @@ def test_tensor_expectation_value() -> None:
         for width in [2, 3]:
             for height in [1, 3]:
                 for p in [1, 2]:
-                    rs = np.random.RandomState(52)
+                    rs = np.random.default_rng(52)
                     circuit, qubits = _get_circuit(width=width, height=height, p=p, rs=rs)
                     operator: cirq.PauliString
                     operator = cirq.PauliString(

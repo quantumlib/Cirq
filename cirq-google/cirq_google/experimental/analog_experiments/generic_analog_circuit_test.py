@@ -77,7 +77,7 @@ def test_make_one_moment_of_generic_analog_circuit() -> None:
         is_wait_step=False,
     )
 
-    trajectory = None  # we don't need trajector in this test.
+    trajectory = None  # we don't need trajectory in this test.
     builder = gac.GenericAnalogCircuitBuilder(trajectory)  # type: ignore[arg-type]
     moment = builder.make_one_moment(freq_map, prev_freq_map)
 

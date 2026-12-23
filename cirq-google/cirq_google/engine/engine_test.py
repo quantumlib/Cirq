@@ -175,19 +175,35 @@ def mock_grpc_client_async():
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient')
-def test_create_context(client):
+def test_create_context(client: mock.MagicMock) -> None:
     with pytest.raises(ValueError, match='specify service_args and verbose or client'):
         EngineContext(cg.engine.engine.ProtoVersion.V1, {'args': 'test'}, True, mock.Mock())
     with pytest.raises(ValueError, match='no longer supported'):
         _ = EngineContext(cg.engine.engine.ProtoVersion.V1, {'args': 'test'}, True)
 
-    context = EngineContext(cg.engine.engine.ProtoVersion.V2, {'args': 'test'}, True)
+    custom_serializer = mock.Mock()
+    context = EngineContext(
+        cg.engine.engine.ProtoVersion.V2,
+        {'args': 'test'},
+        True,
+        timeout=42,
+        serializer=custom_serializer,
+        enable_streaming=False,
+        compress_run_context=True,
+        omit_result_params=True,
+    )
     assert context.proto_version == cg.engine.engine.ProtoVersion.V2
     client.assert_called_with(service_args={'args': 'test'}, verbose=True)
 
-    assert context.copy().proto_version == context.proto_version
-    assert context.copy().client == context.client
-    assert context.copy() == context
+    copied = context.copy()
+    assert copied.proto_version == context.proto_version
+    assert copied.client == context.client
+    assert copied.timeout == 42
+    assert copied.serializer is custom_serializer
+    assert copied.enable_streaming is False
+    assert copied.compress_run_context is True
+    assert copied.omit_result_params is True
+    assert copied == context
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -258,7 +274,10 @@ def test_run_circuit_with_unary_rpcs(client, compress_run_context):
             compress_run_context=compress_run_context,
         ),
     )
-    result = engine.run(program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim')
+    job = engine.run_sweep(
+        program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim'
+    )
+    result = job.results()[0]
     if compress_run_context:
         expected_sweep = util.pack_any(
             v2.run_context_to_proto(cirq.UnitSweep, 1, compress_proto=True)
@@ -292,6 +311,14 @@ def test_run_circuit_with_unary_rpcs(client, compress_run_context):
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_deprecated(client: cirq_google.engine.engine_client.EngineClient) -> None:
+    setup_run_circuit_with_result_(client, _A_RESULT)
+    engine = cg.Engine(project_id='proj', context=EngineContext(enable_streaming=False))
+    with cirq.testing.assert_deprecated('Engine.run was used', deadline='v1.9'):
+        _ = engine.run(program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim')
+
+
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
 def test_engine_get_sampler_with_snapshot_id_passes_to_unary_rpc(client):
     setup_run_circuit_with_result_(client, _A_RESULT)
     engine = cg.Engine(
@@ -320,7 +347,10 @@ def test_run_circuit_with_stream_rpcs_passes(client):
         project_id='proj',
         context=EngineContext(service_args={'client_info': 1}, enable_streaming=True),
     )
-    result = engine.run(program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim')
+    job = engine.run_sweep(
+        program=_CIRCUIT, program_id='prog', job_id='job-id', processor_id='mysim'
+    )
+    result = job.results()[0]
 
     assert result.repetitions == 1
     assert result.params.param_dict == {'a': 1}
@@ -355,7 +385,7 @@ def test_run_circuit_snapshot_id_with_stream_rpcs(client):
         project_id='proj',
         context=EngineContext(service_args={'client_info': 1}, enable_streaming=True),
     )
-    result = engine.run(
+    job = engine.run_sweep(
         program=_CIRCUIT,
         program_id='prog',
         job_id='job-id',
@@ -363,6 +393,7 @@ def test_run_circuit_snapshot_id_with_stream_rpcs(client):
         snapshot_id="123",
         device_config_name="config",
     )
+    result = job.results()[0]
 
     assert result.repetitions == 1
     assert result.params.param_dict == {'a': 1}
@@ -397,7 +428,9 @@ def test_no_gate_set():
 def test_unsupported_program_type():
     engine = cg.Engine(project_id='project-id')
     with pytest.raises(TypeError, match='program'):
-        engine.run(program="this isn't even the right type of thing!", processor_id='processor0')
+        engine.run_sweep(
+            program="this isn't even the right type of thing!", processor_id='processor0'
+        )
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -427,7 +460,7 @@ def test_run_circuit_failed_with_unary_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' myqc failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -450,7 +483,7 @@ def test_run_circuit_failed_with_stream_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' myqc failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -479,7 +512,7 @@ def test_run_circuit_failed_missing_processor_name_with_unary_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' UNKNOWN failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -501,7 +534,7 @@ def test_run_circuit_failed_missing_processor_name_with_stream_rpcs(client):
         match='Job projects/proj/programs/prog/jobs/job-id on processor'
         ' UNKNOWN failed. SYSTEM_ERROR: Not good',
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -524,7 +557,7 @@ def test_run_circuit_cancelled_with_unary_rpcs(client):
     with pytest.raises(
         RuntimeError, match='Job projects/proj/programs/prog/jobs/job-id failed in state CANCELLED.'
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -540,7 +573,7 @@ def test_run_circuit_cancelled_with_stream_rpcs(client):
     with pytest.raises(
         RuntimeError, match='Job projects/proj/programs/prog/jobs/job-id failed in state CANCELLED.'
     ):
-        engine.run(program=_CIRCUIT, processor_id='processor0')
+        engine.run_sweep(program=_CIRCUIT, processor_id='processor0').results()
 
 
 @mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
@@ -917,8 +950,8 @@ def test_get_sampler_initializes_max_concurrent_jobs():
 def test_get_sampler_initializes_circuits_per_job():
     engine = cg.Engine(project_id='proj')
     sampler_default = engine.get_sampler(processor_id='tmp')
-    assert sampler_default._circuits_per_job == 1
-    assert sampler_default.circuits_per_job == 1
+    assert sampler_default._circuits_per_job == 100
+    assert sampler_default.circuits_per_job == 100
 
     circuits_per_job = 5
     sampler = engine.get_sampler(processor_id='tmp', circuits_per_job=circuits_per_job)
@@ -1416,3 +1449,62 @@ def test_engine_calibrate_for_circuit_no_results_raises(client_mock):
 
     with pytest.raises(ValueError, match="No calibration results returned for job test_job."):
         engine.calibrate_for_circuit(qec_circuit=qec_circuit, processor_id=processor_id)
+
+
+@pytest.mark.parametrize('enable_streaming', [True, False])
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_sweep_generator_params_with_omit_result_params(
+    client: mock.MagicMock, enable_streaming: bool
+) -> None:
+    proto = v2.result_pb2.Result(params_omitted=True)
+    for _ in range(2):
+        sr = proto.sweep_results.add()
+        sr.repetitions = 1
+        pr = sr.parameterized_results.add()
+        mr = pr.measurement_results.add()
+        mr.key = 'q'
+        qmr = mr.qubit_measurement_results.add()
+        qmr.qubit.id = '5_2'
+        qmr.results = b'\x00'
+    setup_run_circuit_with_result_(client, util.pack_any(proto))
+
+    engine = cg.Engine(
+        project_id='proj',
+        context=EngineContext(
+            proto_version=cg.engine.engine.ProtoVersion.V2,
+            enable_streaming=enable_streaming,
+            omit_result_params=True,
+        ),
+    )
+    params_gen = (cirq.ParamResolver({'a': v}) for v in (1, 2))
+    job = engine.run_sweep(
+        program=_CIRCUIT, processor_id='processor0', job_id='job-id', params=params_gen
+    )
+    results = job.results()
+    assert [r.params for r in results] == [
+        cirq.ParamResolver({'a': 1}),
+        cirq.ParamResolver({'a': 2}),
+    ]
+
+
+@pytest.mark.parametrize('enable_streaming', [True, False])
+@mock.patch('cirq_google.engine.engine_client.EngineClient', autospec=True)
+def test_run_sweep_does_not_stash_sweeps_when_omit_result_params_false(
+    client: mock.MagicMock, enable_streaming: bool
+) -> None:
+    setup_run_circuit_with_result_(client, _RESULTS_V2)
+    engine = cg.Engine(
+        project_id='proj',
+        context=EngineContext(
+            proto_version=cg.engine.engine.ProtoVersion.V2,
+            enable_streaming=enable_streaming,
+            omit_result_params=False,
+        ),
+    )
+    job = engine.run_sweep(
+        program=_CIRCUIT,
+        processor_id='processor0',
+        job_id='job-id',
+        params=cirq.Points('a', [1.0, 2.0]),
+    )
+    assert job._sweeps is None

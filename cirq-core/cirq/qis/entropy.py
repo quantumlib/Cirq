@@ -100,7 +100,7 @@ def process_renyi_entropy_from_bitstrings(
     Args:
         measured_bitstrings: List of sampled measurement outcomes as a NumPy array of bitstrings.
         subsystem: Subsystem of interest
-        pool: ThreadPoolExecutor used to paralelleize the computation.
+        pool: ThreadPoolExecutor used to parallelize the computation.
 
     Returns:
         A float indicating the computed entropy.

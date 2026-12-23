@@ -47,9 +47,7 @@ from dev_tools.notebooks import filter_notebooks, list_all_notebooks, REPO_ROOT,
 # by the notebooks in question when adding notebooks to this list.
 # For more information, please see the section "Lifecycle" in docs/dev/notebooks.md.
 
-NOTEBOOKS_DEPENDING_ON_UNRELEASED_FEATURES: list[str] = [
-    'docs/simulate/virtual_engine_interface.ipynb'
-]
+NOTEBOOKS_DEPENDING_ON_UNRELEASED_FEATURES: list[str] = []
 
 # By default all notebooks should be tested, however, this list contains exceptions to the rule
 # please always add a reason for skipping.
@@ -143,6 +141,7 @@ def _rewrite_and_run_notebook(notebook_path, cloned_env, papermill_scheduler):
     env = {'CLOUDSDK_CONFIG': os.environ['CLOUDSDK_CONFIG'], 'PIP_CONFIG_FILE': '/dev/null'}
     assert os.path.isdir(env["CLOUDSDK_CONFIG"])
 
+    # Check this for cirq v1.9
     # allow testing of notebooks that import deprecated cirq_web
     notebooks_that_use_cirq_web = (
         "circuit_example.ipynb",
@@ -150,6 +149,17 @@ def _rewrite_and_run_notebook(notebook_path, cloned_env, papermill_scheduler):
         "bloch_sphere_example.ipynb",
     )
     if notebook_file in notebooks_that_use_cirq_web:
+        env["ALLOW_DEPRECATION_IN_TEST"] = "True"
+
+    # Check this for cirq v1.9
+    # Prevent test failure due to a call of deprecated `parse_random_state` from qsimcirq.
+    # Remove this when qsimcirq releases an update.
+    notebooks_that_call_qsimcirq_simulator = (
+        "quantum_virtual_machine.ipynb",
+        "qvm_basic_example.ipynb",
+        "qvm_builder_code.ipynb",
+    )
+    if notebook_file in notebooks_that_call_qsimcirq_simulator:
         env["ALLOW_DEPRECATION_IN_TEST"] = "True"
 
     rewritten_notebook_path = rewrite_notebook(notebook_path)

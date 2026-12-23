@@ -24,6 +24,12 @@ message RunContext {
   // If compression is desired, this field stores the gzipped bytes
   // of the RunContext
   bytes compressed_run_context = 3;
+
+  // If true, the server may omit ParameterizedResult.params.assignments in the
+  // returned Result proto, since the client already holds the sweep parameters
+  // and results are returned in 1:1 order with the expanded sweep. When a
+  // server omits them, it should set Result.params_omitted to true.
+  bool omit_result_params = 4;
 }
 
 // Specifies how to repeatedly sample a circuit, with or without sweeping over
@@ -244,7 +250,7 @@ message Points {
 // A range of evenly-spaced values.
 //
 // Example: if the first_point is 1.0, the last_point is 2.0 ,
-// and the num_points is 5, thi corresponds to the points
+// and the num_points is 5, this corresponds to the points
 //   1.0, 1.25, 1.5, 1.75, 2.0
 message Linspace {
   // The start of the range.

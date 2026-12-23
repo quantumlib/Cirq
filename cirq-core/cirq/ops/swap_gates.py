@@ -168,10 +168,12 @@ class SwapPowGate(gate_features.InterchangeableQubitsGate, eigen_gate.EigenGate)
 class ISwapPowGate(gate_features.InterchangeableQubitsGate, eigen_gate.EigenGate):
     r"""Rotates the |01⟩ vs |10⟩ subspace of two qubits around its Bloch X-axis.
 
-    When exponent=1, swaps the two qubits and phases |01⟩ and |10⟩ by i. More
+    When exponent=1, swaps the two qubits and phases $|01\rangle$ and $|10\rangle$ by $i$. More
     generally, this gate's matrix is defined as follows:
 
-        ISWAP**t ≡ exp(+i π t (X⊗X + Y⊗Y) / 4)
+    $$
+    \mathrm{ISWAP}^t \equiv \exp\left(+i \pi t (X \otimes X + Y \otimes Y) / 4\right)
+    $$
 
     which is given by the matrix:
 

@@ -80,7 +80,7 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
         device_config_name: str | None = None,
         device_config_revision: processor_config.DeviceConfigRevision | None = None,
         max_concurrent_jobs: int = 100,
-        circuits_per_job: int = 1,
+        circuits_per_job: int = 100,
     ) -> cg.engine.ProcessorSampler:
         """Returns the default sampler backed by the engine.
 
@@ -93,9 +93,10 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
                 simultaneously to the Engine. This client-side throttle can be
                 used to proactively reduce load to the backends and avoid quota
                 violations when pipelining circuit executions.
-            circuits_per_job:  If set to greater than 1, this will batch multiple
+            circuits_per_job: If set to greater than 1, this will batch multiple
                 circuits within the same API call when calling run_batch() or
                 run_batch_async() up to a maximum of `circuits_per_job`.
+                Defaults to 100. Set to 1 to submit one circuit per job.
                 Note that actual hardware execution order is not guaranteed
                 if circuits_per_job > 1. (For instance, the hardware may run
                 all circuits for the first sweep point, then the second point, etc.).
@@ -321,7 +322,7 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
             freeze = None
         if not freeze:
             raise ValueError(
-                'Cannot determine freeze_schedule from processor.'
+                'Cannot determine freeze_schedule from processor. '
                 'Call _cancel_reservation or _delete_reservation.'
             )
         secs_until = reservation.start_time.timestamp() - datetime.datetime.now().timestamp()
@@ -428,19 +429,17 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
         device_config_revision: processor_config.DeviceConfigRevision | None = None,
         config_name: str = '',
     ) -> processor_config.ProcessorConfig | None:
-        """Retrieves a ProcessorConfig from an automation run.
+        """Retrieves a ProcessorConfig from an automation run or snapshot.
 
-        If no `run_name` and `config_name` are specified, the internally configured default config
-        is returned.
+        If `device_config_revision` or `config_name` is not specified, the internally
+        configured default value is used.
 
         Args:
-            processor_id: The processor unique identifier.
             device_config_revision: Specifies either the snapshot_id or the run_name.
-            config_name: The quantum processor's unique identifier.
-            run_name: The automation run name.  Use 'default'
-                      if none id provided.
+            config_name: An identifier used to select the processor configuration.
 
-        Returns: The quantum processor config.
+        Returns:
+            The quantum processor config, or None if not found.
         """
         default_device_key = self._inner_processor().default_device_config_key
         return self.engine().get_processor_config(
@@ -456,14 +455,13 @@ class EngineProcessor(abstract_processor.AbstractProcessor):
     def list_configs(
         self, device_config_revision: processor_config.DeviceConfigRevision | None = None
     ) -> list[processor_config.ProcessorConfig]:
-        """Returns list of ProcessorConfigs from the given snapshot.
+        """Returns list of ProcessorConfigs from the given snapshot or run.
 
         Args:
-           processor_id: The processor unique identifier.
-           device_config_revision: Specifies either the snapshot_id or the run_name.
+            device_config_revision: Specifies either the snapshot_id or the run_name.
 
         Returns:
-           List of ProcessorConfigs for this processor.
+            List of ProcessorConfigs for this processor.
         """
         default_device_key = self._inner_processor().default_device_config_key
         device_revision = (

@@ -175,7 +175,7 @@ def sample_state_vector(
     repetitions: int = 1,
     seed: cirq.RANDOM_STATE_OR_SEED_LIKE = None,
 ) -> np.ndarray:
-    """Samples repeatedly from measurements in the computational basis.
+    r"""Samples repeatedly from measurements in the computational basis.
 
     Note that this does not modify the passed in state.
 
@@ -194,7 +194,7 @@ def sample_state_vector(
         seed: A seed for the pseudorandom number generator.
 
     Returns:
-        Measurement results with True corresponding to the ``|1⟩`` state.
+        Measurement results with True corresponding to the $|1\rangle$ state.
         The outer list is for repetitions, and the inner corresponds to
         measurements ordered by the supplied qubits. These lists
         are wrapped as a NumPy ndarray.

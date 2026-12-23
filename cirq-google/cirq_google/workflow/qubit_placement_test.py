@@ -48,7 +48,7 @@ def test_naive_qubit_placer():
         circuit,
         problem_topology=topo,
         shared_rt_info=cg.SharedRuntimeInfo(run_id='1'),
-        rs=np.random.RandomState(1),
+        rs=np.random.default_rng(1),
     )
     assert circuit is not circuit2
     assert circuit == circuit2
@@ -70,7 +70,7 @@ def test_random_device_placer_tilted_square_lattice():
         circuit,
         problem_topology=topo,
         shared_rt_info=cg.SharedRuntimeInfo(run_id='1', device=cg.Sycamore23),
-        rs=np.random.RandomState(1),
+        rs=np.random.default_rng(1),
     )
     assert circuit is not circuit2
     assert circuit != circuit2
@@ -89,7 +89,7 @@ def test_random_device_placer_line():
         circuit,
         problem_topology=topo,
         shared_rt_info=cg.SharedRuntimeInfo(run_id='1', device=cg.Sycamore23),
-        rs=np.random.RandomState(1),
+        rs=np.random.default_rng(1),
     )
     assert circuit is not circuit2
     assert circuit != circuit2
@@ -112,7 +112,7 @@ def test_random_device_placer_bad_device():
             circuit,
             problem_topology=topo,
             shared_rt_info=cg.SharedRuntimeInfo(run_id='1'),
-            rs=np.random.RandomState(1),
+            rs=np.random.default_rng(1),
         )
 
 
@@ -128,7 +128,7 @@ def test_random_device_placer_small_device():
             circuit,
             problem_topology=topo,
             shared_rt_info=cg.SharedRuntimeInfo(run_id='1', device=FakeDevice()),
-            rs=np.random.RandomState(1),
+            rs=np.random.default_rng(1),
         )
 
 
@@ -147,7 +147,7 @@ def test_device_missing_metadata():
             circuit,
             problem_topology=topo,
             shared_rt_info=cg.SharedRuntimeInfo(run_id='1', device=BadDevice()),
-            rs=np.random.RandomState(1),
+            rs=np.random.default_rng(1),
         )
 
 
@@ -183,7 +183,7 @@ def test_hardcoded_qubit_placer():
     )
     shared_rt_info = cg.SharedRuntimeInfo(run_id='example', device=rainbow_device)
 
-    rs = np.random.RandomState(10)
+    rs = np.random.default_rng(10)
     placed_c, placement = hardcoded.place_circuit(
         circuit, problem_topology=topo, shared_rt_info=shared_rt_info, rs=rs
     )
@@ -196,7 +196,7 @@ def test_hqp_missing_placement():
 
     circuit = cirq.testing.random_circuit(cirq.LineQubit.range(5), n_moments=2, op_density=1)
     shared_rt_info = cg.SharedRuntimeInfo(run_id='example')
-    rs = np.random.RandomState(10)
+    rs = np.random.default_rng(10)
     placed_c, _ = hqp.place_circuit(
         circuit, problem_topology=cirq.LineTopology(5), shared_rt_info=shared_rt_info, rs=rs
     )

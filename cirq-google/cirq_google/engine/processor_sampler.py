@@ -36,7 +36,7 @@ class ProcessorSampler(cirq.Sampler):
         snapshot_id: str = "",
         device_config_name: str = "",
         max_concurrent_jobs: int = 100,
-        circuits_per_job: int = 1,
+        circuits_per_job: int = 100,
     ):
         """Inits ProcessorSampler.
 
@@ -57,9 +57,10 @@ class ProcessorSampler(cirq.Sampler):
                 concurrently to the Engine. This client-side throttle can be
                 used to proactively reduce load to the backends and avoid quota
                 violations when pipelining circuit executions.
-            circuits_per_job:  If set to greater than 1, this will batch multiple
+            circuits_per_job: If set to greater than 1, this will batch multiple
                 circuits within the same API call when calling run_batch() or
                 run_batch_async() up to a maximum of `circuits_per_job`.
+                Defaults to 100. Set to 1 to submit one circuit per job.
                 Note that actual hardware execution order is not guaranteed
                 if circuits_per_job > 1. (For instance, the hardware may run
                 all circuits for the first sweep point, then the second point, etc.).

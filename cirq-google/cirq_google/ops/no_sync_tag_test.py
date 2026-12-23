@@ -50,7 +50,7 @@ def test_invalid_args() -> None:
         _ = cirq_google.NoSyncTag(forward=-1)
 
     with pytest.raises(TypeError):
-        _ = cirq_google.NoSyncTag(1)  # type: ignore[misc]
+        _ = cirq_google.NoSyncTag(1)  # type: ignore[call-arg]
 
 
 def test_str_repr() -> None:

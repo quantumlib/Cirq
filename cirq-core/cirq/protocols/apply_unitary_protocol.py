@@ -189,7 +189,7 @@ class ApplyUnitaryArgs:
 
         Example:
             sub_args = args._for_operation_with_qid_shape(indices, (2, 2, 2))
-            # Slice where the first qubit is |1>.
+            # Slice where the first qubit is |1⟩.
             sub_args.target_tensor[..., 1, :, :]
 
         Args:

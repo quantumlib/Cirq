@@ -405,7 +405,7 @@ def test_x_act_on_tableau() -> None:
     state = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(5),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     cirq.act_on(cirq.X**0.5, state, [cirq.LineQubit(1)], allow_decompose=False)
@@ -454,7 +454,7 @@ def test_y_act_on_tableau() -> None:
     state = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(5),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     cirq.act_on(cirq.Y**0.5, state, [cirq.LineQubit(1)], allow_decompose=False)
@@ -494,7 +494,7 @@ def test_z_h_act_on_tableau() -> None:
     state = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(5),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     cirq.act_on(cirq.H, state, [cirq.LineQubit(1)], allow_decompose=False)
@@ -544,7 +544,7 @@ def test_cx_act_on_tableau() -> None:
     state = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(5),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     cirq.act_on(cirq.CX, state, cirq.LineQubit.range(2), allow_decompose=False)
@@ -588,7 +588,7 @@ def test_cz_act_on_tableau() -> None:
     state = cirq.CliffordTableauSimulationState(
         tableau=original_tableau.copy(),
         qubits=cirq.LineQubit.range(5),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
 
     cirq.act_on(cirq.CZ, state, cirq.LineQubit.range(2), allow_decompose=False)
@@ -628,12 +628,12 @@ def test_cz_act_on_equivalent_to_h_cx_h_tableau() -> None:
     state1 = cirq.CliffordTableauSimulationState(
         tableau=cirq.CliffordTableau(num_qubits=2),
         qubits=cirq.LineQubit.range(2),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
     state2 = cirq.CliffordTableauSimulationState(
         tableau=cirq.CliffordTableau(num_qubits=2),
         qubits=cirq.LineQubit.range(2),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
     )
     cirq.act_on(cirq.S, sim_state=state1, qubits=[cirq.LineQubit(1)], allow_decompose=False)
     cirq.act_on(cirq.S, sim_state=state2, qubits=[cirq.LineQubit(1)], allow_decompose=False)
@@ -694,7 +694,7 @@ def test_act_on_ch_form(input_gate_sequence, outcome) -> None:
         qubits = cirq.LineQubit.range(2)
     state = cirq.StabilizerChFormSimulationState(
         qubits=cirq.LineQubit.range(2),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
         initial_state=original_state.copy(),
     )
 

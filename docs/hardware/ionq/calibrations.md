@@ -28,7 +28,7 @@ See [IonQ API Service](service.md) for how to set up the service.
 To get the latest calibration, you simply query the service for the calibration
 object
 ```python
-calibration = service.get_current_calibration()
+calibration = service.get_current_calibration(target='qpu.forte-1')
 ```
 The returned object then has data about the target (currently only on QPU)
 as well as the current performance of the target.
@@ -36,7 +36,7 @@ as well as the current performance of the target.
 ```python
 print(calibration.fidelities())
 # prints something like
-{'1q': {'mean': 0.99717}, '2q': {'mean': 0.9696}, 'spam': {'mean': 0.9961}}
+{'spam': {'median': 0.995}, '1q': {'median': 0.9998, 'stderr': 0.0001}, '2q': {'median': 0.99, 'stderr': 0.001}}
 ```
 Here
 * `1q` and `2q` refer to one and two qubit average gate fidelities measured using
@@ -66,4 +66,4 @@ These measurements are all returned in seconds
 A few other properties of the `ionq.Calibration` object are
 * `num_qubits`: the number of qubits on the QPU.
 * `connectivity`: a set of all the possible qubits that can interact in the set.
-* `target`: in the future when there are multiple QPUs this will list which target.
+* `target`: the name of the QPU, for example `qpu.forte-1`.

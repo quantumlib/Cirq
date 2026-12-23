@@ -283,7 +283,7 @@ def execute(
     logger = _PrintLogger(n_total=len(executable_group))
     logger.initialize()
 
-    rs = np.random.RandomState(rt_config.random_seed)
+    rs = np.random.default_rng(rt_config.random_seed)
     exe: QuantumExecutable
     for i, exe in enumerate(executable_group):
         runtime_info = RuntimeInfo(execution_index=i)

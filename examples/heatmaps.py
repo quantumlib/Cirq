@@ -26,9 +26,9 @@ def two_qubit_interaction_heatmap():
     """
 
     # normally one would get these from cirq_google.engine
-    s = np.random.RandomState(1234)
+    s = np.random.default_rng(1234)
     random_characterization_data = {
-        tuple(qubit_pair): s.rand() for qubit_pair in cirq_google.Sycamore.metadata.qubit_pairs
+        tuple(qubit_pair): s.random() for qubit_pair in cirq_google.Sycamore.metadata.qubit_pairs
     }
 
     heatmap = cirq.TwoQubitInteractionHeatmap(

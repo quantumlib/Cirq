@@ -47,13 +47,15 @@ def linear_xeb_fidelity_from_probabilities(
     a histogram of output probabilities and comparing it to the exponential
     distribution.
 
-    The mean of this estimator is the true fidelity f and the variance is
+    The mean of this estimator is the true fidelity $f$ and the variance is
 
-        (1 + 2f - f^2) / M
+    $$
+    (1 + 2f - f^2) / M
+    $$
 
-    where f is the fidelity and M the number of observations, equal to
-    len(probabilities). This is better than logarithmic XEB (see below)
-    when fidelity is f < 0.32. Since this estimator is unbiased, the
+    where $f$ is the fidelity and $M$ the number of observations, equal to
+    `len(probabilities)`. This is better than logarithmic XEB (see below)
+    when fidelity is $f < 0.32$. Since this estimator is unbiased, the
     variance is equal to the mean squared error of the estimator.
 
     The estimator is intended for use with xeb_fidelity() below.
@@ -73,20 +75,22 @@ def linear_xeb_fidelity_from_probabilities(
 def log_xeb_fidelity_from_probabilities(
     hilbert_space_dimension: int, probabilities: Sequence[float]
 ) -> float:
-    """Logarithmic XEB fidelity estimator.
+    r"""Logarithmic XEB fidelity estimator.
 
     Estimates fidelity from ideal probabilities of observed bitstrings.
 
     See `linear_xeb_fidelity_from_probabilities` for the assumptions made
     by this estimator.
 
-    The mean of this estimator is the true fidelity f and the variance is
+    The mean of this estimator is the true fidelity $f$ and the variance is
 
-        (pi^2/6 - f^2) / M
+    $$
+    (\pi^2 / 6 - f^2) / M
+    $$
 
-    where f is the fidelity and M the number of observations, equal to
-    len(probabilities). This is better than linear XEB (see above) when
-    fidelity is f > 0.32. Since this estimator is unbiased, the variance
+    where $f$ is the fidelity and $M$ the number of observations, equal to
+    `len(probabilities)`. This is better than linear XEB (see above) when
+    fidelity is $f > 0.32$. Since this estimator is unbiased, the variance
     is equal to the mean squared error of the estimator.
 
     The estimator is intended for use with xeb_fidelity() below.
@@ -106,19 +110,21 @@ def log_xeb_fidelity_from_probabilities(
 def hog_score_xeb_fidelity_from_probabilities(
     hilbert_space_dimension: int, probabilities: Sequence[float]
 ) -> float:
-    """XEB fidelity estimator based on normalized HOG score.
+    r"""XEB fidelity estimator based on normalized HOG score.
 
     Estimates fidelity from ideal probabilities of observed bitstrings.
 
     See `linear_xeb_fidelity_from_probabilities` for the assumptions made
     by this estimator.
 
-    The mean of this estimator is the true fidelity f and the variance is
+    The mean of this estimator is the true fidelity $f$ and the variance is
 
-        (1/log(2)^2 - f^2) / M
+    $$
+    (1 / (\ln 2)^2 - f^2) / M
+    $$
 
-    where f is the fidelity and M the number of observations, equal to
-    len(probabilities). This is always worse than log XEB (see above).
+    where $f$ is the fidelity and $M$ the number of observations, equal to
+    `len(probabilities)`. This is always worse than log XEB (see above).
     Since this estimator is unbiased, the variance is equal to the mean
     squared error of the estimator.
 

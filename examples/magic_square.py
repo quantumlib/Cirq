@@ -207,7 +207,7 @@ import cirq
 
 
 def bell_pair_prep_circuit(q0: cirq.GridQubit, q1: cirq.GridQubit) -> cirq.Circuit:
-    """Prepare the Bell state |00> + |11> between qubits q0 and q1.
+    """Prepare the Bell state |00⟩ + |11⟩ between qubits q0 and q1.
 
     Args:
         q0: One qubit.

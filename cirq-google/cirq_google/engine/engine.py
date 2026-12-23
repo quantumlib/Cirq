@@ -37,6 +37,7 @@ import duet
 import google.auth
 
 import cirq
+from cirq import _compat
 from cirq_google.api import v2
 from cirq_google.engine import (
     abstract_engine,
@@ -95,6 +96,7 @@ class EngineContext:
         # TODO(#5996) Remove enable_streaming once the feature is stable.
         enable_streaming: bool = True,
         compress_run_context: bool = False,
+        omit_result_params: bool = False,
     ) -> None:
         """Context and client for using Quantum Engine.
 
@@ -116,6 +118,9 @@ class EngineContext:
             compress_run_context:  If true, the run context (i.e. sweep information)
                 will be compressed using gzip in transit.  This will save on data transfer size
                 but will add a small overhead client-side.
+            omit_result_params: If true, asks the server to omit
+                `ParameterizedResult.params.assignments` in the returned `Result`
+                proto and reconstructs them client-side from the sweep.
 
         Raises:
             ValueError: If either `service_args` and `verbose` were supplied
@@ -130,6 +135,7 @@ class EngineContext:
         self.serializer = serializer
         self.enable_streaming = enable_streaming
         self.compress_run_context = compress_run_context
+        self.omit_result_params = omit_result_params
 
         if not client:
             client = engine_client.EngineClient(service_args=service_args, verbose=verbose)
@@ -137,7 +143,15 @@ class EngineContext:
         self.timeout = timeout
 
     def copy(self) -> EngineContext:
-        return EngineContext(proto_version=self.proto_version, client=self.client)
+        return EngineContext(
+            proto_version=self.proto_version,
+            client=self.client,
+            timeout=self.timeout,
+            serializer=self.serializer,
+            enable_streaming=self.enable_streaming,
+            compress_run_context=self.compress_run_context,
+            omit_result_params=self.omit_result_params,
+        )
 
     def _value_equality_values_(self):
         return self.proto_version, self.client
@@ -169,7 +183,12 @@ class EngineContext:
         if self.proto_version != ProtoVersion.V2:
             raise ValueError(f'invalid run context proto version: {self.proto_version}')
         return util.pack_any(
-            v2.run_context_to_proto(sweeps, repetitions, compress_proto=self.compress_run_context)
+            v2.run_context_to_proto(
+                sweeps,
+                repetitions,
+                compress_proto=self.compress_run_context,
+                omit_result_params=self.omit_result_params,
+            )
         )
 
 
@@ -246,6 +265,11 @@ class Engine(abstract_engine.AbstractEngine):
     def __str__(self) -> str:
         return f'Engine(project_id={self.project_id!r})'
 
+    @_compat.deprecated(
+        deadline='v1.9',
+        fix='Use Engine.run_sweep() to get a non-blocking EngineJob, or use '
+        'Engine.get_sampler(processor_id).run() to block and get a Result.',
+    )
     def run(
         self,
         program: cirq.AbstractCircuit,
@@ -394,6 +418,8 @@ class Engine(abstract_engine.AbstractEngine):
                 `processor_id` is empty.
         """
 
+        sweeps = cirq.to_sweeps(params)
+
         async def create_program_and_job() -> engine_job.EngineJob:
             try:
                 engine_program = await self.create_program_async(
@@ -411,7 +437,7 @@ class Engine(abstract_engine.AbstractEngine):
 
             return await engine_program.run_sweep_async(
                 job_id=job_id,
-                params=params,
+                params=sweeps,
                 repetitions=repetitions,
                 processor_id=processor_id,
                 description=job_description,
@@ -426,7 +452,7 @@ class Engine(abstract_engine.AbstractEngine):
                 program_id = _make_random_id('prog-')
             if not job_id:
                 job_id = _make_random_id('job-')
-            run_context = self.context._serialize_run_context(params, repetitions)
+            run_context = self.context._serialize_run_context(sweeps, repetitions)
 
             if isinstance(program, cirq.AbstractCircuit):
                 code = self.context._serialize_program(program)
@@ -455,6 +481,7 @@ class Engine(abstract_engine.AbstractEngine):
                 self.context,
                 job_result_future=job_result_future,
                 recreate_job=create_program_and_job,
+                sweeps=sweeps if self.context.omit_result_params else None,
             )
 
         return await create_program_and_job()
@@ -670,7 +697,7 @@ class Engine(abstract_engine.AbstractEngine):
         device_config_name: str | None = None,
         device_config_revision: processor_config.DeviceConfigRevision | None = None,
         max_concurrent_jobs: int = 100,
-        circuits_per_job: int = 1,
+        circuits_per_job: int = 100,
     ) -> cirq_google.ProcessorSampler:
         """Returns a sampler backed by the engine.
 
@@ -684,9 +711,10 @@ class Engine(abstract_engine.AbstractEngine):
                 concurrently to the Engine. This client-side throttle can be
                 used to proactively reduce load to the backends and avoid quota
                 violations when pipelining circuit executions.
-            circuits_per_job:  If set to greater than 1, this will batch multiple
+            circuits_per_job: If set to greater than 1, this will batch multiple
                 circuits within the same API call when calling run_batch() or
                 run_batch_async() up to a maximum of `circuits_per_job`.
+                Defaults to 100. Set to 1 to submit one circuit per job.
                 Note that actual hardware execution order is not guaranteed
                 if circuits_per_job > 1. (For instance, the hardware may run
                 all circuits for the first sweep point, then the second point, etc.).
@@ -702,7 +730,7 @@ class Engine(abstract_engine.AbstractEngine):
         if not isinstance(processor_id, str):
             raise ValueError(
                 f'Passing a list of processors ({processor_id}) '
-                'to get_sampler() no longer supported. Use Engine.run() instead if '
+                'to get_sampler() no longer supported. Use Engine.run_sweep() instead if '
                 'you need to specify a list.'
             )
 
@@ -721,8 +749,8 @@ class Engine(abstract_engine.AbstractEngine):
     ) -> processor_config.ProcessorConfig | None:
         """Returns a ProcessorConfig from this project and the given processor id.
 
-        If no `run_name` and `config_name` are specified, the internally configured default config
-        is returned.
+        If `device_config_revision` or `config_name` is not specified, the internally configured
+        default value is used.
 
         Args:
             processor_id: The processor unique identifier.
@@ -730,7 +758,7 @@ class Engine(abstract_engine.AbstractEngine):
             config_name: The identifier for the config.
 
         Returns:
-            The ProcessorConfig from this project and processor.
+            The ProcessorConfig from this project and processor, or None if not found.
         """
         quantum_config = await self.context.client.get_quantum_processor_config_async(
             project_id=self.project_id,
@@ -753,7 +781,7 @@ class Engine(abstract_engine.AbstractEngine):
         processor_id: str,
         device_config_revision: processor_config.DeviceConfigRevision = Run(id='default'),
     ) -> list[processor_config.ProcessorConfig]:
-        """Returns list of ProcessorConfigs from an automation run.
+        """Returns a list of ProcessorConfigs from an automation run or snapshot.
 
         Args:
             processor_id: The processor unique identifier.

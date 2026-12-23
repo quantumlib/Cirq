@@ -46,6 +46,7 @@ import numpy as np
 from cirq import _compat, devices, ops, protocols, qis
 from cirq._doc import document
 from cirq.circuits._bucket_priority_queue import BucketPriorityQueue
+from cirq.circuits.call_function_operation import CallFunctionOperation
 from cirq.circuits.circuit_operation import CircuitOperation
 from cirq.circuits.insert_strategy import InsertStrategy
 from cirq.circuits.moment import Moment
@@ -127,7 +128,6 @@ class AbstractCircuit(abc.ABC):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -864,7 +864,7 @@ class AbstractCircuit(abc.ABC):
         if not all(
             self.next_moment_operating_on(op.qubits, i + 1) is None
             for (i, op) in self.findall_operations(predicate)
-            if not isinstance(op.untagged, CircuitOperation)
+            if not isinstance(op.untagged, (CircuitOperation, CallFunctionOperation))
         ):
             return False
 
@@ -907,7 +907,7 @@ class AbstractCircuit(abc.ABC):
         if any(
             self.next_moment_operating_on(op.qubits, i + 1) is None
             for (i, op) in self.findall_operations(predicate)
-            if not isinstance(op.untagged, CircuitOperation)
+            if not isinstance(op.untagged, (CircuitOperation, CallFunctionOperation))
         ):
             return True
 
@@ -1755,7 +1755,6 @@ class Circuit(AbstractCircuit):
     *   to_text_diagram_drawer
     *   qid_shape
     *   all_measurement_key_names
-    *   to_quil
     *   to_qasm
     *   save_qasm
     *   get_independent_qubit_sets
@@ -1875,7 +1874,9 @@ class Circuit(AbstractCircuit):
         new_circuit._tags = tuple(tags)
         return new_circuit
 
-    def _load_contents_with_earliest_strategy(self, contents: cirq.OP_TREE):
+    def _load_contents_with_earliest_strategy(
+        self, flattened_contents: Sequence[_MOMENT_OR_OP]
+    ) -> None:
         """Optimized algorithm to load contents quickly.
 
         The default algorithm appends operations one-at-a-time, letting them
@@ -1888,11 +1889,9 @@ class Circuit(AbstractCircuit):
         moment.
 
         Args:
-            contents: The initial list of moments and operations defining the
-                circuit. You can also pass in operations, lists of operations,
-                or generally anything meeting the `cirq.OP_TREE` contract.
-                Non-moment entries will be inserted according to the EARLIEST
-                insertion strategy.
+            flattened_contents: The flattened sequence of moments or operations
+                defining the circuit.  Operations are inserted according to the
+                EARLIEST insertion strategy and may get merged to preceding moments.
         """
         # PlacementCache holds dicts from the qubit/key to the greatest moment index that has it.
         placement_cache = cast(_PlacementCache, self._placement_cache)
@@ -1903,7 +1902,7 @@ class Circuit(AbstractCircuit):
         moments_by_index: dict[int, cirq.Moment] = {}
 
         # "mop" means current moment-or-operation
-        for mop in ops.flatten_to_ops_or_moments(contents):
+        for mop in flattened_contents:
             # Identify the index of the moment to place this `mop` into.
             placement_index = placement_cache.append(mop)
             if isinstance(mop, Moment):
@@ -1914,10 +1913,15 @@ class Circuit(AbstractCircuit):
         # Finally, once everything is placed, we can construct and append the actual moments for
         # each index.
         for i in range(placement_cache._length):
-            if i in moments_by_index:
-                self._moments.append(moments_by_index[i].with_operations(op_lists_by_index[i]))
+            op_list = op_lists_by_index[i]
+            if (moment := moments_by_index.get(i)) is not None:
+                if op_list:
+                    # moment needs to be combined with extra operations
+                    moment = Moment.from_ops(*moment.operations, *op_list)
             else:
-                self._moments.append(Moment(op_lists_by_index[i]))
+                # moment is None - there are only operations at this index
+                moment = Moment.from_ops(*op_list)
+            self._moments.append(moment)
 
     def __copy__(self) -> cirq.Circuit:
         return self.copy()
@@ -2490,7 +2494,7 @@ class Circuit(AbstractCircuit):
         qubits = {q for op in flat_ops for q in op.qubits}
         if any(frontier[q] > start for q in qubits):
             raise ValueError(
-                'The frontier for qubits on which the operations'
+                'The frontier for qubits on which the operations '
                 'to insert act cannot be after start.'
             )
 
@@ -2982,7 +2986,7 @@ def _decompose_measurement_inversions(op: cirq.Operation) -> cirq.OP_TREE:
 
 
 def _list_repr_with_indented_item_lines(items: Sequence[Any]) -> str:
-    block = '\n'.join([repr(op) + ',' for op in items])
+    block = '\n'.join(repr(op) + ',' for op in items)
     indented = '    ' + '\n    '.join(block.split('\n'))
     return f'[\n{indented}\n]'
 

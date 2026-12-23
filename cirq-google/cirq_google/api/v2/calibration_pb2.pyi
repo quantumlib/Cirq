@@ -32,7 +32,7 @@ class _CalibrationLayerCodeEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_
     SUCCESS: _CalibrationLayerCode.ValueType  # 1
     """Successful run of the calibration."""
     ERROR_OTHER: _CalibrationLayerCode.ValueType  # 2
-    """Miscellaenous errors not covered by the below conditions."""
+    """Miscellaneous errors not covered by the below conditions."""
     ERROR_INVALID_PARAMETERS: _CalibrationLayerCode.ValueType  # 3
     """The parameters given to the calibration were not valid.
     For instance, multiple moments were given to a type of calibration
@@ -42,7 +42,7 @@ class _CalibrationLayerCodeEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_
     """The calibration took too long and was aborted."""
     ERROR_CALIBRATION_FAILED: _CalibrationLayerCode.ValueType  # 5
     """The calibration failed for internal reasons.  For instance,
-    suitable device parameters could not be acheived or dependencies
+    suitable device parameters could not be achieved or dependencies
     needed by the calibration did not exist.
     """
 
@@ -54,7 +54,7 @@ CALIBRATION_RESULT_UNSPECIFIED: CalibrationLayerCode.ValueType  # 0
 SUCCESS: CalibrationLayerCode.ValueType  # 1
 """Successful run of the calibration."""
 ERROR_OTHER: CalibrationLayerCode.ValueType  # 2
-"""Miscellaenous errors not covered by the below conditions."""
+"""Miscellaneous errors not covered by the below conditions."""
 ERROR_INVALID_PARAMETERS: CalibrationLayerCode.ValueType  # 3
 """The parameters given to the calibration were not valid.
 For instance, multiple moments were given to a type of calibration
@@ -64,7 +64,7 @@ ERROR_TIMEOUT: CalibrationLayerCode.ValueType  # 4
 """The calibration took too long and was aborted."""
 ERROR_CALIBRATION_FAILED: CalibrationLayerCode.ValueType  # 5
 """The calibration failed for internal reasons.  For instance,
-suitable device parameters could not be acheived or dependencies
+suitable device parameters could not be achieved or dependencies
 needed by the calibration did not exist.
 """
 Global___CalibrationLayerCode: _TypeAlias = CalibrationLayerCode  # noqa: Y015

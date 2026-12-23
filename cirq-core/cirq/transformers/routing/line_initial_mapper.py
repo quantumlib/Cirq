@@ -21,7 +21,7 @@ maps these logical qubits on physical qubits on the device by starting at the ce
 and greedily choosing the highest degree neighbor.
 
 If some logical qubits are unmapped after this first procedure then there are two cases:
-    (1) These unmammep logical qubits do interact in the circuit with some other logical partner.
+    (1) These unmapped logical qubits do interact in the circuit with some other logical partner.
     In this case we map such a qubit to the nearest available physical qubit on the device to the
     one that its partner was mapped to.
 

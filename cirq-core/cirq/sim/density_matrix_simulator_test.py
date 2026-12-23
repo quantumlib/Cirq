@@ -819,7 +819,7 @@ def test_simulate_moment_steps_sample(dtype: type[np.complexfloating], split: bo
 @pytest.mark.parametrize('split', [True, False])
 def test_simulate_moment_steps_sample_qudits(dtype: type[np.complexfloating], split: bool) -> None:
     class TestGate(cirq.Gate):
-        """Swaps the 2nd qid |0> and |2> states when the 1st is |1>."""
+        """Swaps the 2nd qid |0⟩ and |2⟩ states when the 1st is |1⟩."""
 
         def _qid_shape_(self):
             return (2, 3)
@@ -1043,7 +1043,7 @@ def test_density_matrix_trial_result_repr() -> None:
     dtype = np.complex64
     final_simulator_state = cirq.DensityMatrixSimulationState(
         available_buffer=[],
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[q0],
         initial_state=np.ones((2, 2), dtype=dtype) * 0.5,
         dtype=dtype,
@@ -1123,7 +1123,7 @@ def test_density_matrix_trial_result_str() -> None:
     dtype = np.complex64
     final_simulator_state = cirq.DensityMatrixSimulationState(
         available_buffer=[],
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[q0],
         initial_state=np.ones((2, 2), dtype=dtype) * 0.5,
         dtype=dtype,
@@ -1147,7 +1147,7 @@ def test_density_matrix_trial_result_repr_pretty() -> None:
     dtype = np.complex64
     final_simulator_state = cirq.DensityMatrixSimulationState(
         available_buffer=[],
-        prng=np.random.RandomState(0),
+        prng=np.random.default_rng(0),
         qubits=[q0],
         initial_state=np.ones((2, 2), dtype=dtype) * 0.5,
         dtype=dtype,

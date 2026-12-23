@@ -127,7 +127,7 @@ def test_asymmetric_depolarizing_channel_bigly_probability(p_x, p_y, p_z) -> Non
 def test_asymmetric_depolarizing_channel_text_diagram() -> None:
     a = cirq.asymmetric_depolarize(1 / 9, 2 / 9, 3 / 9)
     assert cirq.circuit_diagram_info(a, args=no_precision) == cirq.CircuitDiagramInfo(
-        wire_symbols=('A(0.1111111111111111,0.2222222222222222,' + '0.3333333333333333)',)
+        wire_symbols=('A(0.1111111111111111,0.2222222222222222,0.3333333333333333)',)
     )
     assert cirq.circuit_diagram_info(a, args=round_to_6_prec) == cirq.CircuitDiagramInfo(
         wire_symbols=('A(0.111111,0.222222,0.333333)',)
@@ -265,6 +265,74 @@ def test_depolarizing_channel_apply_two_qubits() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     op = cirq.DepolarizingChannel(p=0.1, n_qubits=2)
     op(q0, q1)
+
+
+@pytest.mark.parametrize('n_qubits', [1, 2, 3])
+def test_depolarizing_channel_apply_channel_consistency(n_qubits: int) -> None:
+    max_mix_p = 1.0 - 1.0 / (4**n_qubits)
+    for p in (0.0, 0.01, 0.3, max_mix_p, 1.0):
+        cirq.testing.assert_has_consistent_apply_channel(cirq.depolarize(p, n_qubits=n_qubits))
+
+
+@pytest.mark.parametrize(
+    'total_qubits,axes', [(1, (0,)), (2, (0, 1)), (3, (0,)), (3, (2,)), (3, (0, 2)), (3, (2, 0))]
+)
+@pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+@pytest.mark.parametrize('non_contiguous', [False, True])
+def test_depolarizing_channel_apply_channel_embedded(
+    total_qubits: int, axes: tuple[int, ...], dtype: type[np.complexfloating], non_contiguous: bool
+) -> None:
+    n_qubits = len(axes)
+    dim = 1 << total_qubits
+    rho = cirq.testing.random_density_matrix(dim, random_state=0)
+    rho_tensor = rho.reshape((2,) * (2 * total_qubits))
+    right_axes = tuple(a + total_qubits for a in axes)
+    max_mix_p = 1.0 - 1.0 / (4**n_qubits)
+    atol = 1e-6 if dtype is np.complex64 else 1e-12
+    for p in (0.0, 0.25, max_mix_p, 1.0):
+        channel = cirq.depolarize(p, n_qubits=n_qubits)
+        target = rho_tensor.astype(dtype, copy=True)
+        if non_contiguous:
+            # Exercise non-contiguous memory layout while keeping logical axis order.
+            perm = list(reversed(range(target.ndim)))
+            target = np.ascontiguousarray(target.transpose(perm)).transpose(perm)
+        args = cirq.ApplyChannelArgs(
+            target_tensor=target,
+            out_buffer=np.full_like(target, np.nan),
+            auxiliary_buffer0=np.full_like(target, np.nan),
+            auxiliary_buffer1=np.full_like(target, np.nan),
+            left_axes=axes,
+            right_axes=right_axes,
+        )
+        actual = cirq.apply_channel(channel, args)
+        assert actual is target
+        assert actual.dtype == dtype
+        expected = sum(
+            cirq.targeted_conjugate_about(k.reshape((2,) * (2 * n_qubits)), rho_tensor, axes)
+            for k in cirq.kraus(channel)
+        )
+        np.testing.assert_allclose(actual, expected, atol=atol)
+
+
+def test_depolarizing_channel_apply_channel_complex64_trace_preservation() -> None:
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    rng = np.random.default_rng(0)
+    circuit = cirq.Circuit()
+    for _ in range(1000):
+        a, b = rng.uniform(0, 2 * np.pi, size=2)
+        circuit.append(
+            [
+                cirq.rx(a).on(q0),
+                cirq.ry(b).on(q1),
+                cirq.depolarize(0.0022, n_qubits=2).on(q0, q1),
+                cirq.depolarize(0.0022, n_qubits=2).on(q1, q2),
+                cirq.depolarize(1e-10).on(q0),
+            ]
+        )
+    sim = cirq.DensityMatrixSimulator(dtype=np.complex64)
+    rho = sim.simulate(circuit, qubit_order=(q0, q1, q2)).final_density_matrix
+    assert rho.dtype == np.complex64
+    assert abs(np.trace(rho).real - 1.0) < 1e-5
 
 
 def test_asymmetric_depolarizing_channel_apply_two_qubits() -> None:
@@ -503,7 +571,7 @@ def test_reset_act_on() -> None:
     args = cirq.StateVectorSimulationState(
         available_buffer=np.empty(shape=(2, 2, 2, 2, 2), dtype=np.complex64),
         qubits=cirq.LineQubit.range(5),
-        prng=np.random.RandomState(),
+        prng=np.random.default_rng(),
         initial_state=cirq.one_hot(
             index=(1, 1, 1, 1, 1), shape=(2, 2, 2, 2, 2), dtype=np.complex64
         ),
@@ -618,13 +686,44 @@ def test_phase_damping_channel_text_diagram() -> None:
     )
 
 
-def test_phase_damp_consistency() -> None:
-    full_damp = cirq.PhaseDampingChannel(gamma=1)
-    cirq.testing.assert_has_consistent_apply_channel(full_damp)
-    partial_damp = cirq.PhaseDampingChannel(gamma=0.5)
-    cirq.testing.assert_has_consistent_apply_channel(partial_damp)
-    no_damp = cirq.PhaseDampingChannel(gamma=0)
-    cirq.testing.assert_has_consistent_apply_channel(no_damp)
+@pytest.mark.parametrize('gamma', [0.0, 0.001, 0.5, 0.9, 1.0])
+def test_phase_damp_consistency(gamma: float) -> None:
+    cirq.testing.assert_has_consistent_apply_channel(cirq.PhaseDampingChannel(gamma=gamma))
+
+
+@pytest.mark.parametrize('total_qubits,axis', [(1, 0), (2, 0), (2, 1)])
+@pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+@pytest.mark.parametrize('non_contiguous', [False, True])
+def test_phase_damp_apply_channel_embedded(
+    total_qubits: int, axis: int, dtype: type[np.complexfloating], non_contiguous: bool
+) -> None:
+    dim = 1 << total_qubits
+    rho = cirq.testing.random_density_matrix(dim, random_state=1)
+    rho_tensor = rho.reshape((2,) * (2 * total_qubits))
+    atol = 1e-6 if dtype is np.complex64 else 1e-12
+    for gamma in (0.0, 0.001, 0.3, 1.0):
+        channel = cirq.phase_damp(gamma)
+        target = rho_tensor.astype(dtype, copy=True)
+        if non_contiguous:
+            # Exercise non-contiguous memory layout while keeping logical axis order.
+            perm = list(reversed(range(target.ndim)))
+            target = np.ascontiguousarray(target.transpose(perm)).transpose(perm)
+        args = cirq.ApplyChannelArgs(
+            target_tensor=target,
+            out_buffer=np.full_like(target, np.nan),
+            auxiliary_buffer0=np.full_like(target, np.nan),
+            auxiliary_buffer1=np.full_like(target, np.nan),
+            left_axes=(axis,),
+            right_axes=(axis + total_qubits,),
+        )
+        actual = cirq.apply_channel(channel, args)
+        assert actual is target
+        assert actual.dtype == dtype
+        expected = sum(
+            cirq.targeted_conjugate_about(k.reshape((2, 2)), rho_tensor, (axis,))
+            for k in cirq.kraus(channel)
+        )
+        np.testing.assert_allclose(actual, expected, atol=atol)
 
 
 def test_phase_flip_channel() -> None:

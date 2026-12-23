@@ -147,7 +147,7 @@ class StrategyExecutorTransformer:
 
 
 class AcquaintanceOperation(ops.GateOperation):
-    """Represents an a acquaintance opportunity between a particular set of
+    """Represents an acquaintance opportunity between a particular set of
     logical indices on a particular set of physical qubits.
     """
 

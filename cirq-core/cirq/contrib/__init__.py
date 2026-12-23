@@ -12,15 +12,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Functionality that is not part of core supported Cirq apis.
+"""Community-contributed functionality that is not part of core supported Cirq APIs.
 
-Any contributions not ready for full production can be put in a subdirectory in
-this package.
+The Cirq contrib module serves as both a place to put ecosystem integrations and
+as a kind of incubator for experimental features. New modules that are not yet
+ready for full production use in Cirq can be introduced as contrib modules.
+
+Contrib modules do not carry guarantees of stability or backwards compatibility
+between releases of Cirq.
 """
 
+from cirq import _compat
 from cirq.contrib import acquaintance  # noqa: F401
 from cirq.contrib import graph_device  # noqa: F401
 from cirq.contrib import quirk  # noqa: F401
 from cirq.contrib.qcircuit import circuit_to_latex_using_qcircuit as circuit_to_latex_using_qcircuit
 from cirq.contrib import json  # noqa: F401
 from cirq.contrib.circuitdag import CircuitDag as CircuitDag, Unique as Unique
+
+_compat.deprecate_attributes(
+    __name__,
+    dict.fromkeys(
+        ["CircuitDag", "Unique"],
+        (
+            "v1.9",
+            (
+                "This object will be removed from the cirq.contrib module.\n"
+                "Please import it from the cirq.contrib.circuitdag module instead."
+            ),
+        ),
+    ),
+)

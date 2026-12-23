@@ -30,9 +30,16 @@ class RunContext(_message.Message):
     PARAMETER_SWEEPS_FIELD_NUMBER: _builtins.int
     DEVICE_PARAMETERS_OVERRIDE_FIELD_NUMBER: _builtins.int
     COMPRESSED_RUN_CONTEXT_FIELD_NUMBER: _builtins.int
+    OMIT_RESULT_PARAMS_FIELD_NUMBER: _builtins.int
     compressed_run_context: _builtins.bytes
     """If compression is desired, this field stores the gzipped bytes
     of the RunContext
+    """
+    omit_result_params: _builtins.bool
+    """If true, the server may omit ParameterizedResult.params.assignments in the
+    returned Result proto, since the client already holds the sweep parameters
+    and results are returned in 1:1 order with the expanded sweep. When a
+    server omits them, it should set Result.params_omitted to true.
     """
     @_builtins.property
     def parameter_sweeps(self) -> _containers.RepeatedCompositeFieldContainer[Global___ParameterSweep]:
@@ -53,10 +60,11 @@ class RunContext(_message.Message):
         parameter_sweeps: _abc.Iterable[Global___ParameterSweep] | None = ...,
         device_parameters_override: Global___DeviceParametersDiff | None = ...,
         compressed_run_context: _builtins.bytes = ...,
+        omit_result_params: _builtins.bool = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["device_parameters_override", b"device_parameters_override"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["compressed_run_context", b"compressed_run_context", "device_parameters_override", b"device_parameters_override", "parameter_sweeps", b"parameter_sweeps"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["compressed_run_context", b"compressed_run_context", "device_parameters_override", b"device_parameters_override", "omit_result_params", b"omit_result_params", "parameter_sweeps", b"parameter_sweeps"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -598,7 +606,7 @@ class Linspace(_message.Message):
     """A range of evenly-spaced values.
 
     Example: if the first_point is 1.0, the last_point is 2.0 ,
-    and the num_points is 5, thi corresponds to the points
+    and the num_points is 5, this corresponds to the points
       1.0, 1.25, 1.5, 1.75, 2.0
     """
 

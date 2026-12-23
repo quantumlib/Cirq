@@ -281,9 +281,9 @@ def estimate_parallel_single_qubit_readout_errors(
         probabilities as well as the number of repetitions used to estimate
         the probabilities. Also stores a timestamp indicating the time when
         data was finished being collected from the sampler.  Note that,
-        if there did not exist a trial where a given qubit was set to |0〉,
+        if there did not exist a trial where a given qubit was set to |0⟩,
         the zero-state error will be set to `NaN` (not a number).  Likewise
-        for qubits with no |1〉trial and one-state error.
+        for qubits with no |1⟩ trial and one-state error.
 
     Raises:
         ValueError: If the number of trials, repetitions, or trials_per batch is

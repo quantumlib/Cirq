@@ -78,7 +78,7 @@ class CircuitOpDeserializer(OpDeserializer):
             The deserialized CircuitOperation represented by `proto`.
 
         Raises:
-            ValueError: If the circuit operation proto cannot be deserialied because
+            ValueError: If the circuit operation proto cannot be deserialized because
                 it is malformed.
         """
         if len(deserialized_constants) <= proto.circuit_constant_index:
@@ -106,7 +106,7 @@ class CircuitOpDeserializer(OpDeserializer):
             repetitions = 1
 
         qubit_map = {
-            v2.qubit_from_proto_id(entry.key.id): v2.qubit_from_proto_id(entry.value.id)
+            arg_func_langs.qubit_from_proto(entry.key): arg_func_langs.qubit_from_proto(entry.value)
             for entry in proto.qubit_map.entries
         }
         measurement_key_map = {

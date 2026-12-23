@@ -741,7 +741,7 @@ def test_zero_readout_repetitions() -> None:
     circuits_to_pauli: dict[cirq.FrozenCircuit, list[cirq.PauliString]] = {}
     circuits_to_pauli[circuit] = [cirq.PauliString(dict.fromkeys(qubits, cirq.X))]
     with pytest.raises(
-        ValueError, match="Must provide positive readout_repetitions for readout" + " calibration."
+        ValueError, match="Must provide positive readout_repetitions for readout calibration."
     ):
         measure_pauli_strings(
             circuits_to_pauli, cirq.Simulator(), 300, 0, 300, np.random.default_rng()

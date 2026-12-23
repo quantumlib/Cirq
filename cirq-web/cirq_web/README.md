@@ -123,7 +123,7 @@ installed on their computer or not.
 ## Cirq TypeScript Development
 
 _This section contains the instructions for visualization tools in
-a web browser or Colab/Juptyer notebooks. We do this using Typescript._
+a web browser or Colab/Jupyter notebooks. We do this using Typescript._
 
 Visualizations run on [NodeJS](https://nodejs.org/en/), and we use
 [npm](https://www.npmjs.com/) for package management. To start developing,

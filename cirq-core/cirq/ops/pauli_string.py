@@ -1151,7 +1151,7 @@ def _validate_qubit_mapping(
 
 
 def _try_interpret_as_pauli_string(op: Any) -> PauliString | None:
-    """Return a reprepresentation of an operation as a Pauli string, if it is possible."""
+    """Return a representation of an operation as a Pauli string, if it is possible."""
     if not isinstance(op, raw_types.Operation):
         return None
 
@@ -1438,9 +1438,8 @@ class MutablePauliString(Generic[TKey]):
             and not isinstance(other, str)
             and not isinstance(other, linear_combinations.PauliSum)
         ):
-            if sign == +1:
-                other = iter(reversed(list(other)))
-            for item in other:
+            other_in_imul_order = reversed(list(other)) if sign == +1 else other
+            for item in other_in_imul_order:
                 if self._imul_helper(cast(PAULI_STRING_LIKE, item), sign) is NotImplemented:
                     return NotImplemented
         else:
@@ -1458,11 +1457,12 @@ class MutablePauliString(Generic[TKey]):
         return self._imul_helper(other, sign)
 
     def inplace_left_multiply_by(self, other: cirq.PAULI_STRING_LIKE) -> cirq.MutablePauliString:
-        """Left-multiplies a Pauli string into this Pauli string.
+        """Multiplies this Pauli string with other Pauli string in place.
+
+        Updates this Pauli string to the product of `self * other`.
 
         Args:
-            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to left-multiply
-                into `self`.
+            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to multiply into `self`.
 
         Returns:
             The `self` mutable Pauli string that was mutated.
@@ -1487,11 +1487,12 @@ class MutablePauliString(Generic[TKey]):
         return cls(pauli_int_dict=dict(pauli_int_dict), coefficient=coefficient)
 
     def inplace_right_multiply_by(self, other: cirq.PAULI_STRING_LIKE) -> cirq.MutablePauliString:
-        """Right-multiplies a Pauli string into this Pauli string.
+        """Multiplies other Pauli string with this Pauli string in place.
+
+        Updates this Pauli string to the product of `other * self`.
 
         Args:
-            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to right-multiply
-                into `self`.
+            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to multiply into `self`.
 
         Returns:
             The `self` mutable Pauli string that was mutated.
@@ -1538,11 +1539,12 @@ class MutablePauliString(Generic[TKey]):
         return result
 
     def __imul__(self, other: cirq.PAULI_STRING_LIKE) -> cirq.MutablePauliString:
-        """Left-multiplies a Pauli string into this Pauli string.
+        """Multiplies other Pauli string with this Pauli string in place.
+
+        Updates this Pauli string to the product of `other * self`.
 
         Args:
-            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to left-multiply
-                into `self`.
+            other: A Pauli string or `cirq.PAULI_STRING_LIKE` to multiply into `self`.
 
         Returns:
             The `self` mutable Pauli string that was successfully mutated.

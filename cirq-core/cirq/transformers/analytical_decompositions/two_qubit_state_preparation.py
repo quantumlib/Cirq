@@ -42,7 +42,7 @@ def _1q_matrices_to_ops(g0, g1, q0, q1, include_identity=False):
 def prepare_two_qubit_state_using_sqrt_iswap(
     q0: cirq.Qid, q1: cirq.Qid, state: cirq.STATE_VECTOR_LIKE, *, use_sqrt_iswap_inv: bool = True
 ) -> list[cirq.Operation]:
-    """Prepares the given 2q state from |00> using at-most 1 √iSWAP gate + single qubit rotations.
+    """Prepares the given 2q state from |00⟩ using at-most 1 √iSWAP gate + single qubit rotations.
 
     Entangled states are prepared using exactly 1 √iSWAP gate while product states are prepared
     using only single qubit rotations (0 √iSWAP gates)
@@ -54,7 +54,7 @@ def prepare_two_qubit_state_using_sqrt_iswap(
         use_sqrt_iswap_inv: If True, uses `cirq.SQRT_ISWAP_INV` instead of `cirq.SQRT_ISWAP`.
 
     Returns:
-        List of operations (at-most 1 √iSWAP + single qubit rotations) preparing `state` from |00>.
+        List of operations (at-most 1 √iSWAP + single qubit rotations) preparing `state` from |00⟩.
     """
     state_vector = qis.to_valid_state_vector(state, num_qubits=2)
     state_vector = state_vector / np.linalg.norm(state_vector)
@@ -77,7 +77,7 @@ def prepare_two_qubit_state_using_sqrt_iswap(
 def prepare_two_qubit_state_using_cz(
     q0: cirq.Qid, q1: cirq.Qid, state: cirq.STATE_VECTOR_LIKE
 ) -> list[cirq.Operation]:
-    """Prepares the given 2q state from |00> using at-most 1 CZ gate + single qubit rotations.
+    """Prepares the given 2q state from |00⟩ using at-most 1 CZ gate + single qubit rotations.
 
     Entangled states are prepared using exactly 1 CZ gate while product states are prepared
     using only single qubit rotations (0 CZ gates)
@@ -88,7 +88,7 @@ def prepare_two_qubit_state_using_cz(
         state: 4x1 matrix representing two qubit state vector, ordered as 00, 01, 10, 11.
 
     Returns:
-        List of operations (at-most 1 CZ + single qubit rotations) preparing `state` from |00>.
+        List of operations (at-most 1 CZ + single qubit rotations) preparing `state` from |00⟩.
     """
     state_vector = qis.to_valid_state_vector(state, num_qubits=2)
     state_vector = state_vector / np.linalg.norm(state_vector)
@@ -110,7 +110,7 @@ def prepare_two_qubit_state_using_cz(
 def prepare_two_qubit_state_using_iswap(
     q0: cirq.Qid, q1: cirq.Qid, state: cirq.STATE_VECTOR_LIKE, use_iswap_inv: bool = False
 ) -> list[cirq.Operation]:
-    """Prepares the given 2q state from |00> using at-most 1 ISWAP gate + single qubit rotations.
+    """Prepares the given 2q state from |00⟩ using at-most 1 ISWAP gate + single qubit rotations.
 
     Entangled states are prepared using exactly 1 ISWAP gate while product states are prepared
     using only single qubit rotations (0 ISWAP gates)
@@ -122,7 +122,7 @@ def prepare_two_qubit_state_using_iswap(
         use_iswap_inv: If True, uses `cirq.ISWAP_INV` instead of `cirq.ISWAP`.
 
     Returns:
-        List of operations (at-most 1 ISWAP + single qubit rotations) preparing state from |00>.
+        List of operations (at-most 1 ISWAP + single qubit rotations) preparing state from |00⟩.
     """
     state_vector = qis.to_valid_state_vector(state, num_qubits=2)
     state_vector = state_vector / np.linalg.norm(state_vector)

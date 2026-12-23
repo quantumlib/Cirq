@@ -62,7 +62,7 @@ class QPUResult:
 
         if key is not None and not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         targets = self._measurement_dict[key] if key is not None else range(self.num_qubits())
@@ -97,7 +97,7 @@ class QPUResult:
             return collections.Counter(self._counts)
         if not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         result: collections.Counter[int] = collections.Counter()
@@ -210,7 +210,7 @@ class SimulatorResult:
             return self._probabilities
         if not key in self._measurement_dict:
             raise ValueError(
-                f'Measurement key {key} is not a key for a measurement gate in the'
+                f'Measurement key {key} is not a key for a measurement gate in the '
                 'circuit that produced these results.'
             )
         targets = self._measurement_dict[key]
@@ -244,9 +244,9 @@ class SimulatorResult:
 
         Args:
             params: Any parameters which were used to generated this result.
-            seed: What to use for generating the randomness. If None, then `np.random` is used.
-                If an integer, `np.random.RandomState(seed) is used. Otherwise if another
-                randomness generator is used, it will be used.
+            seed: What to use for generating the randomness. If None, Cirq's default generator
+                is used. If an integer, `np.random.default_rng(seed)` is used. Otherwise must
+                be a `np.random.Generator` or `np.random.RandomState`.
             override_repetitions: Repetitions were supplied when the IonQ API ran the simulation,
                 but different repetitions can be supplied here and will override.
 
@@ -263,7 +263,7 @@ class SimulatorResult:
                 'Can convert to cirq results only if the circuit had measurement gates '
                 'with measurement keys.'
             )
-        rand = cirq.value.parse_random_state(seed)
+        rand = cirq.value.parse_random_generator(seed)
         measurements = {}
         values, weights = zip(*self.probabilities().items())
 

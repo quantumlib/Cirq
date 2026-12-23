@@ -31,7 +31,7 @@ class Calibration:
 
     def target(self) -> str:
         """The name of the QPU."""
-        return self._calibration_dict['target']
+        return self._calibration_dict['backend']
 
     def calibration_time(self, tz: datetime.tzinfo | None = None) -> datetime.datetime:
         """Return a Python datetime object for the calibration time.
@@ -42,11 +42,7 @@ class Calibration:
         Returns:
             A `datetime` object with the time.
         """
-        # Python datetime only like microseconds, not milliseconds, and does not like 'Z'.
-        first, second = self._calibration_dict['date'].split('.')
-        modified_date = f'{first}.{second[:3]}'
-        dt = datetime.datetime.strptime(modified_date, '%Y-%m-%dT%H:%M:%S.%f')
-        return dt.replace(tzinfo=datetime.timezone.utc).astimezone(tz=tz)
+        return datetime.datetime.fromisoformat(self._calibration_dict['date']).astimezone(tz=tz)
 
     def fidelities(self) -> dict:
         """Returns the metrics (fidelities)."""

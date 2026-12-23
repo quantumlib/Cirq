@@ -33,7 +33,7 @@ def test_permutation_gate_repr() -> None:
     cirq.testing.assert_equivalent_repr(QubitPermutationGate([0, 1]))
 
 
-rs = np.random.RandomState(seed=1234)
+rs = np.random.default_rng(seed=1234)
 
 
 @pytest.mark.parametrize('permutation', [rs.permutation(i) for i in range(3, 7)])

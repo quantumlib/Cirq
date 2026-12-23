@@ -67,6 +67,7 @@ from cirq._version import __version__ as __version__
 from cirq.circuits import (
     AbstractCircuit as AbstractCircuit,
     Alignment as Alignment,
+    CallFunctionOperation as CallFunctionOperation,
     Circuit as Circuit,
     CircuitFunction as CircuitFunction,
     CircuitOperation as CircuitOperation,
@@ -273,6 +274,7 @@ from cirq.ops import (
     PAULI_STRING_LIKE as PAULI_STRING_LIKE,
     PauliInteractionGate as PauliInteractionGate,
     PauliMeasurementGate as PauliMeasurementGate,
+    PauliRotationGate as PauliRotationGate,
     PauliString as PauliString,
     PauliStringGateOperation as PauliStringGateOperation,
     PauliStringPhasor as PauliStringPhasor,

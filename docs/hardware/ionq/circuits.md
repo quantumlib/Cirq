@@ -35,7 +35,7 @@ of qubits on the device minus one, inclusively.  To get the number of
 qubits on the device, you can query the calibration:
 
 ```python
-calibration = service.get_current_calibration()
+calibration = service.get_current_calibration(target='qpu.forte-1')
 num_qubits = calibration.num_qubits()
 print(num_qubits)
 ```

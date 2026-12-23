@@ -1,5 +1,8 @@
 # Runtime requirements for contrib.
 
+# keep in sync with dev_tools/requirements/deps/ipython.txt
+ipython>=8.31.0,<10.0.0.dev
+
 ply>=3.6
 pylatex~=1.4
 
