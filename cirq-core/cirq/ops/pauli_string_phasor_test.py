@@ -782,3 +782,12 @@ def test_all_identity_phasor_zero_exponent_pos() -> None:
     phasor = cirq.PauliStringPhasor(cirq.PauliString(), [q0, q1], exponent_neg=0.3, exponent_pos=0)
     assert not cirq.decompose_once(phasor)
     np.testing.assert_allclose(cirq.unitary(phasor), np.eye(4), atol=1e-7)
+
+
+@pytest.mark.parametrize('exponent_pos', [0.1, np.float64(0.1), np.float32(0.25), -0.3])
+def test_all_identity_phasor_numpy_exponent_pos(exponent_pos: float) -> None:
+    phasor = cirq.PauliStringPhasor(
+        cirq.PauliString(), [q0, q1], exponent_neg=0.3, exponent_pos=exponent_pos
+    )
+    expected = np.exp(1j * np.pi * float(exponent_pos)) * np.eye(4)
+    np.testing.assert_allclose(cirq.unitary(phasor), expected, atol=1e-6)
