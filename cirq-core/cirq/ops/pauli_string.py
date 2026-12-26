@@ -650,9 +650,8 @@ class PauliString(raw_types.Operation, Generic[TKey]):
             )
             ket = protocols.apply_unitary(pauli, args)
 
-        return self.coefficient * (
-            np.tensordot(state_vector.conj(), ket, axes=len(ket.shape)).item()
-        )
+        # np.sum adds pairwise. A BLAS dot product of large complex64 arrays loses accuracy.
+        return self.coefficient * np.sum(state_vector.conj() * ket).item()
 
     def expectation_from_density_matrix(
         self,
