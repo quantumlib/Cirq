@@ -989,3 +989,46 @@ def test_multi_asymmetric_depolarizing_channel_text_diagram() -> None:
 
 def test_reset_stabilizer() -> None:
     assert cirq.has_stabilizer_effect(cirq.reset(cirq.LineQubit(0)))
+
+
+@pytest.mark.parametrize("p", [0, 0.1, 0.5, 1])
+@pytest.mark.parametrize(
+    "channel",
+    [
+        cirq.bit_flip,
+        cirq.phase_flip,
+        cirq.phase_damp,
+        cirq.depolarize,
+        lambda p: cirq.depolarize(p, n_qubits=2),
+        lambda p: cirq.asymmetric_depolarize(p_x=p / 2, p_z=p / 4),
+        lambda p: cirq.asymmetric_depolarize(error_probabilities={"XX": p, "II": 1 - p}),
+    ],
+)
+def test_mixture_channels_are_consistent(channel, p) -> None:
+    cirq.testing.assert_implements_consistent_channel(channel(p))
+
+
+@pytest.mark.parametrize("gamma", [0, 0.1, 0.5, 1])
+@pytest.mark.parametrize(
+    "channel",
+    [
+        cirq.amplitude_damp,
+        lambda gamma: cirq.generalized_amplitude_damp(0.2, gamma),
+        lambda gamma: cirq.generalized_amplitude_damp(0.5, gamma),
+        lambda gamma: cirq.generalized_amplitude_damp(1, gamma),
+    ],
+)
+def test_damping_channels_are_consistent(channel, gamma) -> None:
+    # At special parameter values these channels are unital or have redundant Kraus operators.
+    is_generic = gamma > 0
+    is_balanced = channel(gamma) == cirq.generalized_amplitude_damp(0.5, gamma)
+    cirq.testing.assert_implements_consistent_channel(
+        channel(gamma),
+        check_minimal_kraus=is_generic,
+        check_unital_mixture=is_generic and not is_balanced,
+    )
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_reset_channel_is_consistent(dimension) -> None:
+    cirq.testing.assert_implements_consistent_channel(cirq.ResetChannel(dimension))

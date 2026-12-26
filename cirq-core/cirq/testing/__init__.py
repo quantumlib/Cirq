@@ -33,6 +33,11 @@ from cirq.testing.consistent_act_on import (
 from cirq.testing.consistent_channels import (
     assert_consistent_channel as assert_consistent_channel,
     assert_consistent_mixture as assert_consistent_mixture,
+    assert_has_consistent_channel_protocols as assert_has_consistent_channel_protocols,
+    assert_has_consistent_channel_representations as assert_has_consistent_channel_representations,
+    assert_implements_consistent_channel as assert_implements_consistent_channel,
+    assert_kraus_operators_are_minimal as assert_kraus_operators_are_minimal,
+    assert_unital_qubit_channel_has_mixture as assert_unital_qubit_channel_has_mixture,
 )
 
 from cirq.testing.consistent_controlled_gate_op import (
