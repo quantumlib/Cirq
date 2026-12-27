@@ -19,6 +19,7 @@ import sys
 import warnings
 from collections.abc import AsyncIterable, Awaitable, Callable
 from functools import cached_property
+from time import monotonic
 from typing import TYPE_CHECKING, TypeVar
 
 import duet
@@ -60,6 +61,7 @@ class EngineException(Exception):
 
 
 RETRYABLE_ERROR_CODES = [500, 503]
+_MAX_RETRY_SECONDS = 3600
 
 
 class EngineClient:
@@ -75,7 +77,7 @@ class EngineClient:
         self,
         service_args: dict | None = None,
         verbose: bool | None = None,
-        max_retry_delay_seconds: int = 3600,  # 1 hour
+        max_retry_delay_seconds: float = _MAX_RETRY_SECONDS,
     ) -> None:
         """Constructs a client for the Quantum Engine API.
 
@@ -84,8 +86,13 @@ class EngineClient:
                 configure options on the underlying gRPC client.
             verbose: Suppresses stderr messages when set to False. Default is
                 true.
-            max_retry_delay_seconds: The maximum number of seconds to retry when
-                a retryable error code is returned.
+            max_retry_delay_seconds: Total time in seconds allowed for retries, not
+                the delay between attempts. Defaults to 3600 seconds (one hour),
+                which is also the maximum. Larger values trigger a warning and are
+                capped at one hour. The window includes request time and backoff
+                from the start of the first attempt. If the next retry would start
+                at or after the deadline, the client raises TimeoutError instead
+                of waiting. The deadline does not cancel in-flight requests.
         """
         self.max_retry_delay_seconds = max_retry_delay_seconds
         if verbose is None:
@@ -96,6 +103,22 @@ class EngineClient:
             service_args = {}
 
         self._service_args = service_args
+
+    @property
+    def max_retry_delay_seconds(self) -> float:
+        """Total retry window in seconds, capped at one hour."""
+        return self._max_retry_delay_seconds
+
+    @max_retry_delay_seconds.setter
+    def max_retry_delay_seconds(self, value: float) -> None:
+        if value > _MAX_RETRY_SECONDS:
+            warnings.warn(
+                f'max_retry_delay_seconds={value} exceeds the maximum of '
+                f'{_MAX_RETRY_SECONDS} seconds; using {_MAX_RETRY_SECONDS} seconds instead.',
+                stacklevel=2,
+            )
+            value = _MAX_RETRY_SECONDS
+        self._max_retry_delay_seconds = value
 
     @property
     def _executor(self) -> AsyncioExecutor:
@@ -139,9 +162,8 @@ class EngineClient:
         return await self._run_retry_async(new_func, request)
 
     async def _run_retry_async(self, func: Callable[[_M], Awaitable[_R]], request: _M) -> _R:
-        """Runs an asyncio callable and retries with exponential backoff."""
-        # Start with a 100ms retry delay with exponential backoff to
-        # max_retry_delay_seconds
+        """Retries with exponential backoff until the per-request deadline."""
+        deadline = monotonic() + self.max_retry_delay_seconds
         current_delay = 0.1
 
         while True:
@@ -154,13 +176,18 @@ class EngineClient:
                 if err.code not in RETRYABLE_ERROR_CODES:
                     raise EngineException(message, err.code) from err
 
-            if current_delay > self.max_retry_delay_seconds:
-                raise TimeoutError(f'Reached max retry attempts for error: {message}')
+            if monotonic() + current_delay >= deadline:
+                break
             if self.verbose:
                 print(message, file=sys.stderr)
                 print(f'Waiting {current_delay} seconds before retrying.', file=sys.stderr)
             await duet.sleep(current_delay)
+            # The scheduler may resume us later than requested.
+            if monotonic() >= deadline:
+                break
             current_delay *= 2
+
+        raise TimeoutError(f'Reached max retry attempts for error: {message}')
 
     async def create_program_async(
         self,

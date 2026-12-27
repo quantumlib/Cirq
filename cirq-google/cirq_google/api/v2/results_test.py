@@ -414,3 +414,49 @@ def test_results_from_proto_default_ordering():
             dtype=bool,
         ),
     )
+
+
+def test_results_to_and_from_proto_omit_params() -> None:
+    measurements = [v2.MeasureInfo('m', [q(0, 0)], instances=1, invert_mask=[False], tags=[])]
+    sweep = cirq.Points('x', [0.0, 0.5, 1.0])
+    trial_results = [
+        cirq.ResultDict(
+            params=resolver, measurements={'m': np.array([[i % 2], [(i + 1) % 2]], dtype=bool)}
+        )
+        for i, resolver in enumerate(sweep)
+    ]
+
+    proto_with_params = v2.results_to_proto([trial_results], measurements)
+    assert proto_with_params.params_omitted is False
+    # Non-empty assignments in the proto take precedence over supplied sweeps.
+    other_sweep = cirq.Points('x', [9.0, 8.0, 7.0])
+    preserved = v2.results_from_proto(proto_with_params, measurements, sweeps=[other_sweep])
+    assert [r.params for r in preserved[0]] == [r.params for r in trial_results]
+
+    proto = v2.results_to_proto([trial_results], measurements, omit_params=True)
+    assert proto.params_omitted is True
+    for pr in proto.sweep_results[0].parameterized_results:
+        assert len(pr.params.assignments) == 0
+
+    reconstructed = v2.results_from_proto(proto, measurements, sweeps=[sweep])
+    assert len(reconstructed) == 1
+    assert reconstructed[0] == trial_results
+
+    # Single sweep broadcasts across multiple sweep_results (e.g., keyed multi-circuit batches).
+    multi_proto = v2.results_to_proto(
+        [trial_results, trial_results], measurements, omit_params=True
+    )
+    reconstructed_multi = v2.results_from_proto(multi_proto, measurements, sweeps=[sweep])
+    assert reconstructed_multi == [trial_results, trial_results]
+
+    # Mismatched sweep count raises ValueError.
+    with pytest.raises(ValueError, match='Number of sweeps'):
+        v2.results_from_proto(proto, measurements, sweeps=[])
+    with pytest.raises(ValueError, match='Number of sweeps'):
+        v2.results_from_proto(proto, measurements, sweeps=[sweep, sweep])
+    with pytest.raises(ValueError, match='Number of sweeps'):
+        v2.results_from_proto(v2.result_pb2.Result(), measurements, sweeps=[sweep])
+
+    # Mismatched per-sweep length raises ValueError.
+    with pytest.raises(ValueError, match='Sweep length'):
+        v2.results_from_proto(proto, measurements, sweeps=[cirq.Points('x', [0.0, 0.5])])

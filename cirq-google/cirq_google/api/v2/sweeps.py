@@ -423,6 +423,7 @@ def run_context_to_proto(
     out: run_context_pb2.RunContext | None = None,
     compress_proto: bool = False,
     use_float64: bool = False,
+    omit_result_params: bool = False,
 ) -> run_context_pb2.RunContext:
     """Populates a RunContext Protobuf message.
 
@@ -436,6 +437,9 @@ def run_context_to_proto(
             store the contents in the bytes field.
         use_float64: If true, float64 is used to encode the floating value. If false,
             float32 is used instead. Default: False.
+        omit_result_params: If true, asks the server to omit
+            `ParameterizedResult.params.assignments` in the returned `Result`
+            proto to avoid echoing large sweep parameter tables. Default: False.
 
     Returns:
         Populated RunContext Protobuf message.
@@ -445,6 +449,7 @@ def run_context_to_proto(
     if compress_proto:
         uncompressed_wrapper = out
         out = run_context_pb2.RunContext()
+    out.omit_result_params = omit_result_params
 
     sweeps_list = cirq.to_sweeps(sweepable)
     if isinstance(repetitions, Sequence) and not isinstance(repetitions, str):
@@ -468,5 +473,6 @@ def run_context_to_proto(
     if compress_proto:
         raw_bytes = out.SerializeToString()
         uncompressed_wrapper.compressed_run_context = gzip.compress(raw_bytes)
+        uncompressed_wrapper.omit_result_params = omit_result_params
         return uncompressed_wrapper
     return out

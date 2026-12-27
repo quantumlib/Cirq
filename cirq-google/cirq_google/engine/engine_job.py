@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import datetime
+import gzip
 import warnings
 from collections.abc import Awaitable, Callable, Sequence
 from http import HTTPStatus
@@ -77,6 +78,7 @@ class EngineJob(abstract_job.AbstractJob):
             duet.AwaitableFuture[quantum.QuantumResult | quantum.QuantumJob] | None
         ) = None,
         recreate_job: Callable[[], Awaitable[EngineJob]] | None = None,
+        sweeps: Sequence[cirq.Sweep] | None = None,
     ) -> None:
         """A job submitted to the engine.
 
@@ -89,6 +91,11 @@ class EngineJob(abstract_job.AbstractJob):
             job_result_future: A future to be completed when the job result is available.
                 If set, EngineJob will await this future when a caller asks for the job result. If
                 the future is completed with a `QuantumJob`, it is assumed that the job has failed.
+            recreate_job: Optional async callable used to recreate the job via unary RPCs if a
+                streamed job fails with a retryable `StreamError`.
+            sweeps: Optional sequence of local `cirq.Sweep` objects submitted with the job, used to
+                reconstruct trial parameters when `Result.params_omitted` is set without fetching
+                the `RunContext` from the server.
         """
         self.project_id = project_id
         self.program_id = program_id
@@ -99,6 +106,7 @@ class EngineJob(abstract_job.AbstractJob):
         self._batched_results: Sequence[Sequence[EngineResult]] | None = None
         self._job_result_future = job_result_future
         self._recreate_job = recreate_job
+        self._sweeps: list[cirq.Sweep] | None = list(sweeps) if sweeps is not None else None
 
     def id(self) -> str:
         """Returns the job id."""
@@ -380,7 +388,10 @@ class EngineJob(abstract_job.AbstractJob):
                 or result_type == 'cirq.api.google.v2.Result'
             ):
                 v2_parsed_result = v2.result_pb2.Result.FromString(result.value)
-                self._batched_results = self._get_batched_job_results_v2(v2_parsed_result)
+                sweeps = await self._resolve_sweeps_for_result_async(v2_parsed_result)
+                self._batched_results = self._get_batched_job_results_v2(
+                    v2_parsed_result, sweeps=sweeps
+                )
                 self._results = _flatten(self._batched_results)
             elif (
                 result_type == 'cirq.google.api.v2.QuantumCircuitCalibration'
@@ -487,6 +498,21 @@ class EngineJob(abstract_job.AbstractJob):
                 )
         return trial_results
 
+    async def _resolve_sweeps_for_result_async(
+        self, result: v2.result_pb2.Result
+    ) -> Sequence[cirq.Sweep] | None:
+        if not result.params_omitted:
+            return None
+        if self._sweeps is not None:
+            return self._sweeps
+        if not (self._job is not None and self._job.run_context and self._job.run_context.type_url):
+            self._job = await self._get_job_async(return_run_context=True)
+        if self._job.run_context and self._job.run_context.type_url:
+            _, sweeps = _deserialize_run_context(self._job.run_context)
+            self._sweeps = sweeps
+            return self._sweeps
+        return None
+
     def _get_job_results_v2(self, result: v2.result_pb2.Result) -> Sequence[EngineResult]:
         sweep_results = v2.results_from_proto(result)
         job_id = self.id()
@@ -499,9 +525,9 @@ class EngineJob(abstract_job.AbstractJob):
         ]
 
     def _get_batched_job_results_v2(
-        self, result: v2.result_pb2.Result
+        self, result: v2.result_pb2.Result, sweeps: Sequence[cirq.Sweep] | None = None
     ) -> Sequence[Sequence[EngineResult]]:
-        sweep_results = v2.results_from_proto(result)
+        sweep_results = v2.results_from_proto(result, sweeps=sweeps)
         job_id = self.id()
         return [
             [EngineResult.from_result(r, job_id=job_id) for r in sweep_result]
@@ -529,6 +555,10 @@ def _deserialize_run_context(run_context: any_pb2.Any) -> tuple[list[int], list[
         or run_context_type == 'cirq.api.google.v2.RunContext'
     ):
         v2_run_context = v2.run_context_pb2.RunContext.FromString(run_context.value)
+        if v2_run_context.compressed_run_context:
+            v2_run_context = v2.run_context_pb2.RunContext.FromString(
+                gzip.decompress(v2_run_context.compressed_run_context)
+            )
         return [s.repetitions for s in v2_run_context.parameter_sweeps], [
             v2.sweep_from_proto(s.sweep) for s in v2_run_context.parameter_sweeps
         ]

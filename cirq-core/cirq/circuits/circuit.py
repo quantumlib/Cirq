@@ -1874,7 +1874,9 @@ class Circuit(AbstractCircuit):
         new_circuit._tags = tuple(tags)
         return new_circuit
 
-    def _load_contents_with_earliest_strategy(self, contents: cirq.OP_TREE):
+    def _load_contents_with_earliest_strategy(
+        self, flattened_contents: Sequence[_MOMENT_OR_OP]
+    ) -> None:
         """Optimized algorithm to load contents quickly.
 
         The default algorithm appends operations one-at-a-time, letting them
@@ -1887,11 +1889,9 @@ class Circuit(AbstractCircuit):
         moment.
 
         Args:
-            contents: The initial list of moments and operations defining the
-                circuit. You can also pass in operations, lists of operations,
-                or generally anything meeting the `cirq.OP_TREE` contract.
-                Non-moment entries will be inserted according to the EARLIEST
-                insertion strategy.
+            flattened_contents: The flattened sequence of moments or operations
+                defining the circuit.  Operations are inserted according to the
+                EARLIEST insertion strategy and may get merged to preceding moments.
         """
         # PlacementCache holds dicts from the qubit/key to the greatest moment index that has it.
         placement_cache = cast(_PlacementCache, self._placement_cache)
@@ -1902,7 +1902,7 @@ class Circuit(AbstractCircuit):
         moments_by_index: dict[int, cirq.Moment] = {}
 
         # "mop" means current moment-or-operation
-        for mop in ops.flatten_to_ops_or_moments(contents):
+        for mop in flattened_contents:
             # Identify the index of the moment to place this `mop` into.
             placement_index = placement_cache.append(mop)
             if isinstance(mop, Moment):
@@ -1913,10 +1913,15 @@ class Circuit(AbstractCircuit):
         # Finally, once everything is placed, we can construct and append the actual moments for
         # each index.
         for i in range(placement_cache._length):
-            if i in moments_by_index:
-                self._moments.append(moments_by_index[i].with_operations(op_lists_by_index[i]))
+            op_list = op_lists_by_index[i]
+            if (moment := moments_by_index.get(i)) is not None:
+                if op_list:
+                    # moment needs to be combined with extra operations
+                    moment = Moment.from_ops(*moment.operations, *op_list)
             else:
-                self._moments.append(Moment(op_lists_by_index[i]))
+                # moment is None - there are only operations at this index
+                moment = Moment.from_ops(*op_list)
+            self._moments.append(moment)
 
     def __copy__(self) -> cirq.Circuit:
         return self.copy()

@@ -116,7 +116,8 @@ class EngineProgram(abstract_program.AbstractProgram):
 
         if not job_id:
             job_id = engine_base._make_random_id('job-')
-        run_context = self.context._serialize_run_context(params, repetitions)
+        sweeps = cirq.to_sweeps(params)
+        run_context = self.context._serialize_run_context(sweeps, repetitions)
 
         created_job_id, job = await self.context.client.create_job_async(
             project_id=self.project_id,
@@ -131,7 +132,12 @@ class EngineProgram(abstract_program.AbstractProgram):
             device_config_name=device_config_name,
         )
         return engine_job.EngineJob(
-            self.project_id, self.program_id, created_job_id, self.context, job
+            self.project_id,
+            self.program_id,
+            created_job_id,
+            self.context,
+            job,
+            sweeps=sweeps if self.context.omit_result_params else None,
         )
 
     run_sweep = duet.sync(run_sweep_async)
