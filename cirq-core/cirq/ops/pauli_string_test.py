@@ -2178,3 +2178,15 @@ def test_variable_qid_resolution():
 
     with pytest.raises(ValueError, match="Duplicate qubits"):
         cirq.resolve_parameters(qxqy_xy, cirq.ParamResolver({x: 0, y: 0}))
+
+
+def test_expectation_from_large_complex64_state_vector_is_accurate() -> None:
+    qubits = cirq.LineQubit.range(24)
+    # <Z> on the first qubit is 0.8; every other qubit is in an equal superposition.
+    state = np.empty(2**24, dtype=np.complex64)
+    state[: 2**23] = np.sqrt(0.9 / 2**23)
+    state[2**23 :] = np.sqrt(0.1 / 2**23)
+    value = cirq.Z(qubits[0]).expectation_from_state_vector(
+        state, {q: i for i, q in enumerate(qubits)}, check_preconditions=False
+    )
+    np.testing.assert_allclose(value, 0.8, atol=1e-5)
