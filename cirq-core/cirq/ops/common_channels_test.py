@@ -471,6 +471,91 @@ def test_amplitude_damping_channel() -> None:
     assert not cirq.has_mixture(d)
 
 
+@pytest.mark.parametrize('gamma', [0.0, 0.1, 0.5, 0.9, 1.0])
+def test_amplitude_damp_consistency(gamma: float) -> None:
+    cirq.testing.assert_has_consistent_apply_channel(cirq.amplitude_damp(gamma))
+
+
+@pytest.mark.parametrize('gamma', [0.0, 0.1, 0.5, 0.9, 1.0])
+@pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+@pytest.mark.parametrize('qubit_axis', [0, 1])
+def test_amplitude_damping_apply_channel_dtype(gamma: float, dtype, qubit_axis: int) -> None:
+    channel = cirq.amplitude_damp(gamma)
+    rng = np.random.default_rng(0)
+    state = rng.normal(size=4) + 1j * rng.normal(size=4)
+    rho = np.outer(state, state.conj())
+    rho = (rho / np.trace(rho)).astype(dtype)
+    target = rho.reshape(2, 2, 2, 2).copy()
+
+    args = cirq.ApplyChannelArgs(
+        target_tensor=target,
+        out_buffer=np.full_like(target, np.nan),
+        auxiliary_buffer0=np.full_like(target, np.nan),
+        auxiliary_buffer1=np.full_like(target, np.nan),
+        left_axes=[qubit_axis],
+        right_axes=[qubit_axis + 2],
+    )
+    actual = channel._apply_channel_(args)
+    assert actual is target
+    actual = actual.reshape(4, 4)
+    if qubit_axis == 0:
+        kraus_ops = [np.kron(k, np.eye(2)) for k in cirq.kraus(channel)]
+    else:
+        kraus_ops = [np.kron(np.eye(2), k) for k in cirq.kraus(channel)]
+    expected = sum(k @ rho @ k.conj().T for k in kraus_ops)
+
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
+    assert actual.dtype == dtype
+
+
+@pytest.mark.parametrize('gamma', [0.0, 0.0008, 0.01, 0.1, 0.5, 0.7, 0.9, 1.0])
+def test_amplitude_damping_apply_channel_trace_preservation(gamma: float) -> None:
+    channel = cirq.amplitude_damp(gamma)
+    rng = np.random.default_rng(0)
+    state = rng.normal(size=2) + 1j * rng.normal(size=2)
+    rho = np.outer(state, state.conj())
+    target = (rho / np.trace(rho)).astype(np.complex64)
+    args = cirq.ApplyChannelArgs(
+        target_tensor=target,
+        out_buffer=np.full_like(target, np.nan),
+        auxiliary_buffer0=np.full_like(target, np.nan),
+        auxiliary_buffer1=np.full_like(target, np.nan),
+        left_axes=[0],
+        right_axes=[1],
+    )
+    for _ in range(1000):
+        result = channel._apply_channel_(args)
+    assert result is target
+    assert abs(np.trace(target).real - 1.0) < 1e-5
+
+
+@pytest.mark.parametrize('gamma', [0.3, 1.0])
+def test_amplitude_damping_apply_channel_non_contiguous(gamma: float) -> None:
+    channel = cirq.amplitude_damp(gamma)
+    rng = np.random.default_rng(0)
+    state = rng.normal(size=4) + 1j * rng.normal(size=4)
+    rho = np.outer(state, state.conj())
+    rho = (rho / np.trace(rho)).astype(np.complex64)
+    base = rho.reshape(2, 2, 2, 2)
+    target = np.ascontiguousarray(base.transpose(3, 2, 1, 0)).transpose(3, 2, 1, 0)
+    assert not target.flags.c_contiguous
+
+    args = cirq.ApplyChannelArgs(
+        target_tensor=target,
+        out_buffer=np.full_like(target, np.nan),
+        auxiliary_buffer0=np.full_like(target, np.nan),
+        auxiliary_buffer1=np.full_like(target, np.nan),
+        left_axes=[1],
+        right_axes=[3],
+    )
+    actual = channel._apply_channel_(args)
+    assert actual is target
+    kraus_ops = [np.kron(np.eye(2), k) for k in cirq.kraus(channel)]
+    expected = sum(k @ rho @ k.conj().T for k in kraus_ops)
+
+    np.testing.assert_allclose(actual.reshape(4, 4), expected, atol=1e-6)
+
+
 def test_amplitude_damping_channel_repr() -> None:
     cirq.testing.assert_equivalent_repr(cirq.AmplitudeDampingChannel(0.3))
 

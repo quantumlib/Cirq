@@ -615,6 +615,37 @@ class AmplitudeDampingChannel(raw_types.Gate):
     def _has_kraus_(self) -> bool:
         return True
 
+    def _apply_channel_(self, args: cirq.ApplyChannelArgs) -> np.ndarray:
+        if self._gamma == 0:
+            return args.target_tensor
+        target = args.target_tensor
+        left, right = args.left_axes[0], args.right_axes[0]
+        idx: list[int | slice] = [slice(None)] * target.ndim
+        idx[left], idx[right] = 0, 0
+        s00 = tuple(idx)
+        idx[left], idx[right] = 0, 1
+        s01 = tuple(idx)
+        idx[left], idx[right] = 1, 0
+        s10 = tuple(idx)
+        idx[left], idx[right] = 1, 1
+        s11 = tuple(idx)
+        # Round `keep` to the target's real precision so `keep + (1 - keep) == 1`
+        # in that precision (exact by Sterbenz's lemma for gamma <= 0.5).
+        keep = float(target.real.dtype.type(1.0 - self._gamma))
+        decay = 1.0 - keep
+        if keep == 0.0:
+            target[s00] += target[s11]
+            target[s01] = 0
+            target[s10] = 0
+            target[s11] = 0
+        else:
+            scale = math.sqrt(keep)
+            target[s00] += decay * target[s11]
+            target[s01] *= scale
+            target[s10] *= scale
+            target[s11] *= keep
+        return target
+
     def _value_equality_values_(self):
         return self._gamma
 
