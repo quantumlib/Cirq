@@ -158,6 +158,7 @@ def _rewrite_and_run_notebook(notebook_path, cloned_env, papermill_scheduler):
         "quantum_virtual_machine.ipynb",
         "qvm_basic_example.ipynb",
         "qvm_builder_code.ipynb",
+        "repetition_code.ipynb",
     )
     if notebook_file in notebooks_that_call_qsimcirq_simulator:
         env["ALLOW_DEPRECATION_IN_TEST"] = "True"

@@ -141,6 +141,7 @@ def test_notebooks_against_cirq_head(
         "quantum_virtual_machine.ipynb",
         "qvm_basic_example.ipynb",
         "qvm_builder_code.ipynb",
+        "repetition_code.ipynb",
     )
     if notebook_file in notebooks_that_call_qsimcirq_simulator:
         env_with_temporary_pip_target["ALLOW_DEPRECATION_IN_TEST"] = "True"
