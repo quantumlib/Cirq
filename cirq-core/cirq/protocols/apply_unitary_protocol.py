@@ -491,6 +491,10 @@ def _strat_apply_unitary_from_decompose(val: Any, args: ApplyUnitaryArgs) -> np.
     operations, qubits, _ = _try_decompose_into_operations_and_qubits(val)
     if operations is None:
         return NotImplemented
+    from cirq.protocols import has_unitary_protocol
+
+    if not all(has_unitary_protocol.has_unitary(op) for op in operations):
+        return None
     all_qubits = frozenset([q for op in operations for q in op.qubits])
     ancilla = tuple(sorted(all_qubits.difference(qubits)))
     if not len(ancilla):
