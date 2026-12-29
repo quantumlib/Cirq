@@ -195,6 +195,8 @@ upper_tabs:
               path: /cirq/experiments/fourier_checking
             - title: "Hidden Linear Function problem"
               path: /cirq/experiments/hidden_linear_function
+            - title: "Repetition Code"
+              path: /cirq/experiments/repetition_code
             - include: /cirq/experiments/_toc.yaml
 
         - name: "Contribute"

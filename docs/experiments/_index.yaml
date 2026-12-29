@@ -40,6 +40,10 @@ landing_page:
         - heading: Hidden Linear Function problem
           description: An example showing quantum separation with a constant-depth solution.
           path: /cirq/experiments/hidden_linear_function
+        - heading: Repetition Code
+          description: End-to-end quantum error correction memory experiment with stabilizer
+            measurements, spacetime detectors, and MWPM decoding using PyMatching.
+          path: /cirq/experiments/repetition_code
 
     - heading: ReCirq Experiments
       description: Research experiments that use additional library code that resides
