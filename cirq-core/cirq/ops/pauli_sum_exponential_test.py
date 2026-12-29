@@ -97,16 +97,50 @@ def test_pauli_sum_exponential_parameterized_matrix_raises() -> None:
 @pytest.mark.parametrize(
     'psum_exp, expected_unitary',
     (
+        (cirq.PauliSumExponential(0, np.pi / 2), np.array([[1]])),
         (cirq.PauliSumExponential(cirq.X(q0), np.pi / 2), np.array([[0, 1j], [1j, 0]])),
         (
             cirq.PauliSumExponential(2j * cirq.X(q0) + 3j * cirq.Z(q1), np.pi / 2),
             np.array([[1j, 0, 0, 0], [0, -1j, 0, 0], [0, 0, 1j, 0], [0, 0, 0, -1j]]),
+        ),
+        (
+            cirq.PauliSumExponential(3j * cirq.Z(q1) + 2j * cirq.X(q0), np.pi / 2),
+            np.array([[1j, 0, 0, 0], [0, -1j, 0, 0], [0, 0, 1j, 0], [0, 0, 0, -1j]]),
+        ),
+        (
+            cirq.PauliSumExponential(cirq.Z(q0) + 2 * cirq.Z(q1), np.pi / 4),
+            np.diag(np.exp(1j * np.pi / 4 * np.array([3, -1, 1, -3]))),
+        ),
+        (
+            cirq.PauliSumExponential(2 * cirq.Z(q1) + cirq.Z(q0), np.pi / 4),
+            np.diag(np.exp(1j * np.pi / 4 * np.array([3, -1, 1, -3]))),
+        ),
+        (
+            cirq.PauliSumExponential(cirq.Z(q0) + 2 * cirq.Z(q0) * cirq.Z(q1), np.pi / 4),
+            np.diag(np.exp(1j * np.pi / 4 * np.array([3, -1, -3, 1]))),
         ),
     ),
 )
 def test_pauli_sum_exponential_has_correct_unitary(psum_exp, expected_unitary) -> None:
     assert cirq.has_unitary(psum_exp)
     assert np.allclose(cirq.unitary(psum_exp), expected_unitary)
+
+
+@pytest.mark.parametrize(
+    'psum_exp',
+    (
+        cirq.PauliSumExponential(cirq.X(q0) * cirq.X(q1) + cirq.Z(q0) * cirq.Z(q1), np.pi / 4),
+        cirq.PauliSumExponential(cirq.PauliString({q1: cirq.X, q0: cirq.Z}), np.pi / 4),
+        cirq.PauliSumExponential(
+            cirq.Z(q2) + 2 * cirq.Z(q0) * cirq.Z(q2) + 3 * cirq.Z(q1), np.pi / 5
+        ),
+    ),
+)
+def test_pauli_sum_exponential_matrix_matches_circuit(psum_exp) -> None:
+    expected = cirq.Circuit(psum_exp).unitary(qubit_order=psum_exp.qubits)
+    assert cirq.has_unitary(psum_exp)
+    assert np.allclose(psum_exp.matrix(), expected)
+    assert np.allclose(cirq.unitary(psum_exp), expected)
 
 
 @pytest.mark.parametrize(
