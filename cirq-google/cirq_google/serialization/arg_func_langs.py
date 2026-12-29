@@ -23,6 +23,7 @@ import numpy as np
 import sympy
 import tunits
 
+from cirq.ops import raw_types, variable_qid
 from cirq.qis import CliffordTableau
 from cirq.value import BitMaskKeyCondition, Condition, KeyCondition, MeasurementKey, SympyCondition
 from cirq_google.api import v2
@@ -506,6 +507,8 @@ def condition_from_proto(condition: v2.program_pb2.Arg) -> Condition:
         return KeyCondition(
             key=MeasurementKey(key.string_key, path=tuple(key.path)), index=key.index
         )
+    elif which == 'symbol':
+        return SympyCondition(sympy.Symbol(condition.symbol))
     elif which == 'func':
         if condition.func.type == "bitmask==" or condition.func.type == "bitmask!=":
             key = condition.func.args[0].measurement_key
@@ -611,3 +614,41 @@ def clifford_tableau_from_proto(msg: v2.program_pb2.CliffordTableau) -> Clifford
         xs=np.array(msg.xs, dtype=bool).reshape((2 * msg.num_qubits, -1)) if msg.xs else None,
         zs=np.array(msg.zs, dtype=bool).reshape((2 * msg.num_qubits, -1)) if msg.zs else None,
     )
+
+
+def qubit_to_proto(
+    qubit: raw_types.Qid, *, out: v2.program_pb2.Qubit | None = None
+) -> v2.program_pb2.Qubit:
+    """Writes a `cirq.Qid` (including variable qids) into a Qubit proto."""
+    msg = v2.program_pb2.Qubit() if out is None else out
+    if isinstance(qubit, variable_qid.VariableLineQid):
+        arg_to_proto(qubit.x, out=msg.variable_line_qid.x)
+        msg.variable_line_qid.dimension = qubit.dimension
+    elif isinstance(qubit, variable_qid.VariableGridQid):
+        arg_to_proto(qubit.row, out=msg.variable_grid_qid.row)
+        arg_to_proto(qubit.col, out=msg.variable_grid_qid.col)
+        msg.variable_grid_qid.dimension = qubit.dimension
+    else:
+        msg.id = v2.qubit_to_proto_id(qubit)
+    return msg
+
+
+def qubit_from_proto(proto: v2.program_pb2.Qubit) -> raw_types.Qid:
+    """Extracts a `cirq.Qid` (including variable qids) from a Qubit proto."""
+    which = proto.WhichOneof('variable_qid')
+    if which == 'variable_line_qid':
+        vq = proto.variable_line_qid
+        x = _check_sympy_arg(arg_from_proto(vq.x, required_arg_name='x'))
+        if not isinstance(x, sympy.Expr):
+            raise ValueError(f'VariableLineQid x must be a sympy.Expr, got {type(x)}.')
+        return variable_qid.VariableLineQid(x=x, dimension=vq.dimension)
+    if which == 'variable_grid_qid':
+        vq = proto.variable_grid_qid
+        row = _check_sympy_arg(arg_from_proto(vq.row, required_arg_name='row'))
+        col = _check_sympy_arg(arg_from_proto(vq.col, required_arg_name='col'))
+        if not isinstance(row, (sympy.Expr, int)) or isinstance(row, bool):
+            raise ValueError(f'VariableGridQid row must be a sympy.Expr or int, got {type(row)}.')
+        if not isinstance(col, (sympy.Expr, int)) or isinstance(col, bool):
+            raise ValueError(f'VariableGridQid col must be a sympy.Expr or int, got {type(col)}.')
+        return variable_qid.VariableGridQid(row=row, col=col, dimension=vq.dimension)
+    return v2.qubit_from_proto_id(proto.id)

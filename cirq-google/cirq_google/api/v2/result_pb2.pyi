@@ -26,6 +26,12 @@ class Result(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
     SWEEP_RESULTS_FIELD_NUMBER: _builtins.int
+    PARAMS_OMITTED_FIELD_NUMBER: _builtins.int
+    params_omitted: _builtins.bool
+    """If true, the server omitted ParameterizedResult.params.assignments (in
+    response to RunContext.omit_result_params) and clients should reconstruct
+    them from the job's RunContext sweeps.
+    """
     @_builtins.property
     def sweep_results(self) -> _containers.RepeatedCompositeFieldContainer[Global___SweepResult]:
         """The results for each ParameterSweep. These will be in the same order
@@ -37,10 +43,11 @@ class Result(_message.Message):
         self,
         *,
         sweep_results: _abc.Iterable[Global___SweepResult] | None = ...,
+        params_omitted: _builtins.bool = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["sweep_results", b"sweep_results"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["params_omitted", b"params_omitted", "sweep_results", b"sweep_results"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

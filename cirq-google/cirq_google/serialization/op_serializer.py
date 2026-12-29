@@ -23,7 +23,11 @@ import numpy as np
 import cirq
 from cirq.circuits import circuit_operation
 from cirq_google.api import v2
-from cirq_google.serialization.arg_func_langs import arg_to_proto, condition_to_proto
+from cirq_google.serialization.arg_func_langs import (
+    arg_to_proto,
+    condition_to_proto,
+    qubit_to_proto,
+)
 
 
 class OpSerializer(abc.ABC):
@@ -110,8 +114,8 @@ class CircuitOpSerializer(OpSerializer):
 
         for q1, q2 in op.qubit_map.items():
             entry = msg.qubit_map.entries.add()
-            entry.key.id = v2.qubit_to_proto_id(q1)
-            entry.value.id = v2.qubit_to_proto_id(q2)
+            qubit_to_proto(q1, out=entry.key)
+            qubit_to_proto(q2, out=entry.value)
 
         for mk1, mk2 in op.measurement_key_map.items():
             entry = msg.measurement_key_map.entries.add()
