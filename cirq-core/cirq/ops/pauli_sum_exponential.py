@@ -108,10 +108,16 @@ class PauliSumExponential:
         """
         if protocols.is_parameterized(self._exponent):
             raise ValueError("Exponent should not parameterized.")
-        ret = np.ones(1)
-        for pauli_string_exp in self:
-            ret = np.kron(ret, protocols.unitary(pauli_string_exp))
-        return ret
+        qubits = self.qubits
+        num_qubits = len(qubits)
+        side_len = 1 << num_qubits
+        state = np.eye(side_len, dtype=np.complex128).reshape((2,) * (2 * num_qubits))
+        args = protocols.ApplyUnitaryArgs(
+            target_tensor=state, available_buffer=np.empty_like(state), axes=range(num_qubits)
+        )
+        result = protocols.apply_unitaries(self, qubits, args)
+        assert result is not None
+        return result.reshape((side_len, side_len))
 
     @_compat.cached_method
     def _has_unitary_(self) -> bool:
