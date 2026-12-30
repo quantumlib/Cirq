@@ -539,6 +539,11 @@ def test_gphase_gate() -> None:
         '(-1) * pi',
         '(+1) * pi',
         '-3 * 5 + 2',
+        'pi / -4 * 3',  # precedence of unary -
+        '2 ^ -2 * 2',  # precedence of unary -
+        '1 - -2 * 3',  # precedence of unary -
+        '-2 ^ 2',  # precedence of unary -
+        '2 / +2 * 2',  # precedence of unary +
         '(+4 * (-3) ^ 5 - 2)',
         'tan(123123.2132312)',
         'ln(pi)',
