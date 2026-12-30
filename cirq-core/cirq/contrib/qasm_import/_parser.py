@@ -827,7 +827,12 @@ class QasmParser:
     tokens = QasmLexer.tokens
     start = 'start'
 
-    precedence = (('left', '+', '-'), ('left', '*', '/'), ('right', '^'))
+    precedence = (
+        ('left', '+', '-'),
+        ('left', '*', '/'),
+        ('right', 'UNARY'),  # unary plus and minus, see p_expr_unary
+        ('right', '^'),
+    )
 
     def p_start(self, p):
         """start : qasm"""
@@ -1053,8 +1058,8 @@ class QasmParser:
         p[0] = self.functions[func](p[3])
 
     def p_expr_unary(self, p):
-        """expr : '-' expr
-        | '+' expr"""
+        """expr : '-' expr %prec UNARY
+        | '+' expr %prec UNARY"""
         if p[1] == '-':
             p[0] = -p[2]
         else:
