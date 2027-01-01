@@ -92,8 +92,8 @@ def _validate_map_input(
         pauli_map_to = {p: trans for p, trans in xyz_to.items() if trans is not None}
     elif x_to is not None or y_to is not None or z_to is not None:
         raise ValueError(
-            '{} can take either pauli_map_to or a combination'
-            ' of x_to, y_to, and z_to but both were given'
+            'Either pauli_map_to or a combination of x_to, y_to, and z_to'
+            ' can be given, but both were given'
         )
     if len(pauli_map_to) != required_transform_count:
         # pylint: disable=consider-using-f-string

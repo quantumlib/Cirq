@@ -287,7 +287,7 @@ def test_init_invalid() -> None:
         cirq.SingleQubitCliffordGate.from_single_map()
     with pytest.raises(ValueError):
         cirq.SingleQubitCliffordGate.from_single_map({})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='^Either pauli_map_to or .* but both were given'):
         cirq.SingleQubitCliffordGate.from_single_map(
             {cirq.X: (cirq.X, False)}, y_to=(cirq.Y, False)
         )
