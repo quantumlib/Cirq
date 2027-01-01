@@ -554,7 +554,9 @@ def sub_state_vector(
     if len(set(keep_indices)) != len(keep_indices):
         raise ValueError(f"keep_indices were {keep_indices} but must be unique.")
     if any(ind < 0 or ind >= n_qubits for ind in keep_indices):
-        raise ValueError("keep_indices {} are an invalid subset of the input state vector.")
+        raise ValueError(
+            f"keep_indices {keep_indices} are an invalid subset of the input state vector."
+        )
 
     # The permutation moves the specified qubits to the start of the qubit order.
     keeps = frozenset(keep_indices)
