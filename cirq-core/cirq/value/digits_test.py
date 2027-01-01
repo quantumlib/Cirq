@@ -64,6 +64,16 @@ def test_big_endian_digits_to_int():
     assert isinstance(result, int)
 
 
+def test_big_endian_digits_to_int_numpy_base():
+    digits = [1] * 10
+    base = [np.int8(2)] * 10
+
+    result = cirq.big_endian_digits_to_int(digits, base=base)
+
+    assert result == 1023
+    assert isinstance(result, int)
+
+
 def test_big_endian_int_to_bits():
     assert cirq.big_endian_int_to_bits(2, bit_count=4) == [0, 0, 1, 0]
     assert cirq.big_endian_int_to_bits(18, bit_count=8) == [0, 0, 0, 1, 0, 0, 1, 0]
